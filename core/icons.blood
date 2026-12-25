@@ -1,0 +1,32 @@
+/// The signs the app speaks with instead of words: thin lines in a square of 24.
+namespace bloodbeat.core
+
+@derive(Copy, Eq)
+enum Sign { Song, Play, Pause }
+
+/// Draws `sign`, `size` dp a side.
+fn icon(mut v: ui.View<Msg>, sign: Sign, size: f32) {
+    let k = size / 24.0
+    let pen = ui.canvas.StrokeStyle { width: 1.5 * k, ink: ui.Color.from_rgb(RED, 1.0), caps: ui.CAP_ROUND }
+    v.canvas_static("sign", ui.Size { w: size, h: size }) { mut c =>
+        match sign {
+            // A quaver: its head, stem and flag.
+            .Song => {
+                c.arc(at(9.0, 17.5, k), 3.0 * k, 0.0, 2.0 * std.f32.PI, pen)
+                c.line(at(12.0, 17.5, k), at(12.0, 4.0, k), pen)
+                c.quad_bezier(at(12.0, 4.0, k), at(12.5, 8.0, k), at(17.5, 9.5, k), pen)
+            }
+            .Play => {
+                c.line(at(8.0, 5.0, k), at(19.0, 12.0, k), pen)
+                c.line(at(19.0, 12.0, k), at(8.0, 19.0, k), pen)
+                c.line(at(8.0, 19.0, k), at(8.0, 5.0, k), pen)
+            }
+            .Pause => {
+                c.line(at(8.5, 5.0, k), at(8.5, 19.0, k), pen)
+                c.line(at(15.5, 5.0, k), at(15.5, 19.0, k), pen)
+            }
+        }
+    }
+}
+
+fn at(x: f32, y: f32, k: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x * k, y * k) }

@@ -1,0 +1,79 @@
+/// The screen: the songs, and the one playing at the foot.
+namespace bloodbeat.core
+
+const BLACK: u32 = 0x0A0A0A
+const RED: u32 = 0xE8304F
+const TEXT: u32 = 0xE6E1E2
+const SOFT: u32 = 0x9A8F91
+const BLANK: u32 = 0x1C1718
+const PRESSED: u32 = 0x1A1213
+
+@derive(Copy)
+struct Look {
+    title: ui.StyleId
+    lit: ui.StyleId
+    soft: ui.StyleId
+    row: ui.StyleId
+    blank: ui.StyleId
+    clip: ui.StyleId
+}
+
+fn ink(mut v: ui.View<Msg>, rgb: u32, size: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(ui.Color.from_rgb(rgb, 1.0)), font: ui.Font.sized(size, face) })
+}
+
+fn fill(rgb: u32) -> Option<ui.Color> { .Some(ui.Color.from_rgb(rgb, 1.0)) }
+
+fn screen(a: App, mut v: ui.View<Msg>) {
+    let look = Look {
+        title: ink(mut v, TEXT, 16.0, ui.FACE_REGULAR)
+        lit: ink(mut v, RED, 16.0, ui.FACE_REGULAR)
+        soft: ink(mut v, SOFT, 13.0, ui.FACE_REGULAR)
+        row: v.style(ui.Style { pressed_bg: fill(PRESSED) })
+        blank: v.style(ui.Style { bg: fill(BLANK), radius: 4.0 })
+        clip: v.style(ui.Style { clip_children: true })
+    }
+    let page = v.style(ui.Style { bg: fill(BLACK) })
+    let edges = ui.Insets { left: 0.0, top: a.top, right: 0.0, bottom: a.bottom }
+    v.col("page", ui.Box { h: .Fill, style: page, pad: edges }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(HEAD), align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+            icon(mut v, .Song, 36.0)
+        }
+        let at = a.list.shown()
+        v.list("tracks", ui.Box { h: .Fill }, at) { mut v =>
+            for i in at.first..at.end { line(a, mut v, i, look) }
+        }
+        if a.playing is .Some(i) { strip(a, mut v, i, look) }
+    }
+}
+
+fn line(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
+    let lit = a.playing is .Some(p) && p == i
+    let place = ui.Box { h: .Fixed(ROW), gap: 14.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0), style: look.row }
+    v.row_ix(i, place) { mut v =>
+        v.on_click(.Play(i))
+        song(a, mut v, i, if lit { look.lit } else { look.title }, look)
+    }
+}
+
+/// Its cover, and its title over its artist.
+fn song(a: App, mut v: ui.View<Msg>, i: u64, title: ui.StyleId, look: Look) {
+    let t = a.tracks.view_of()[i]
+    if a.covers.get_view(t.album) is .Some(image) {
+        v.image("cover", ui.Size { w: COVER, h: COVER }, image)
+    } else {
+        v.rect("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.blank })
+    }
+    v.col("words", ui.Box { gap: 3.0, style: look.clip }) { mut v =>
+        v.text_box("title", t.title, .Fill, .Fixed(21.0), title)
+        v.text_box("artist", t.artist, .Fill, .Fixed(17.0), look.soft)
+    }
+}
+
+fn strip(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
+    v.row("strip", ui.Box { h: .Fixed(STRIP), gap: 14.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0), style: look.row }) { mut v =>
+        v.on_click(.Pause)
+        song(a, mut v, i, look.title, look)
+        icon(mut v, if a.paused { .Play } else { .Pause }, 28.0)
+    }
+}

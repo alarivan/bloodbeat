@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A note whose head is a drop of blood, on the water of Bloodypipe's icon, and its reflection. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M49.7,39.7C48.2,44.6 43.8,47.7 43.8,51.4A5.9,5.9 0 0 0 55.6,51.4C55.6,47.7 51.2,44.6 49.7,39.7Z" android:strokeColor="#E8324C" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M55.6,51.4V28.5Q56.9,35.3 64.2,37.8" android:strokeColor="#E8324C" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M36,61.5H72" android:strokeColor="#80E8324C" android:strokeWidth="1.4" android:strokeLineCap="round" />
+    <path android:pathData="M44.5,66H55M46.5,69.5H50.5M54,69.5H57.5M54.5,73H62.5M55,76.5H58" android:strokeColor="#59E8324C" android:strokeWidth="1.6" android:strokeLineCap="round" />
+</vector>

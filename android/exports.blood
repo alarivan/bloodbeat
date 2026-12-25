@@ -1,0 +1,98 @@
+/// What `BloodView` calls (`native/android/AndroidApp.h`): one app and its surface behind a handle, all on one thread.
+namespace bloodbeat.android
+
+extern service Bridge {
+    fn view(vm: u64) -> i32 = "blood_android_register_view";
+    fn load(vm: u64) -> i32 = "bloodbeat_load";
+    /// Asks for an album's cover, which comes back as a `COVER` event.
+    fn cover(album: u64) = "bloodbeat_cover";
+}
+
+struct Phone {
+    app: bloodbeat.core.App
+    surface: ui.android.Surface<bloodbeat.core.Msg>
+    /// The screen's height, in dp.
+    height: f32 = 0.0
+}
+
+/// `Covers.java`'s event: the album's number, then its cover, `SIDE` pixels a side.
+const COVER: i32 = 1
+const SIDE: u64 = 144
+
+@export("JNI_OnLoad")
+pub fn jni_on_load(vm: u64, _reserved: u64) -> i32 {
+    provide { Bridge } {
+        let version = Bridge.load(vm)
+        if version < 0 { version } else { Bridge.view(vm) }
+    }
+}
+
+@export("blood_android_open")
+pub fn open(_snapshot: [u8]) -> u64 {
+    std.hot.box_new<Phone>(Phone { app: bloodbeat.core.App.of(trial(2000)), surface: ui.android.Surface.new<bloodbeat.core.Msg>(512, .Dark) })
+}
+
+@export("blood_android_close")
+pub fn close(handle: u64) -> bool { std.hot.try_box_drop<Phone>(handle) }
+
+/// Nothing is worth keeping yet.
+@export("blood_android_snapshot")
+pub fn snapshot(_handle: u64, mut _out: [u8]) -> u64 { 0 }
+
+@export("blood_android_event")
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce: bool, text: [u8]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Phone>(handle) else { return 0 }
+    defer { std.hot.box_put<Phone>(handle, move p) }
+    provide { ui.WindowHost, Bridge } {
+        p.surface.inner.window.prefer(if reduce { .Instant } else { .Full })
+        if kind == ui.android.EV_EXTERNAL {
+            if a == COVER { cover(mut p, handle, text) }
+        } else if kind == ui.android.EV_EDGES {
+            if ui.android.Edges.decode(text) is .Some(edges) {
+                let _ = p.surface.set_insets(edges.combined())
+                fit(mut p)
+            }
+        } else if kind != ui.android.EV_PINCH && kind != ui.android.EV_TEXT_SCALE {
+            ui.android.route(mut p.surface.inner.window, mut p.app, ui.engine.HostEvent { kind, mods, a, b, t_ns: now })
+            if kind == ui.engine.EV_RESIZE {
+                p.height = b.to_f32() / 16.0
+                fit(mut p)
+            }
+            if kind == ui.engine.EV_SCROLL && p.app.scroll(-b.to_f32() / 16.0) { p.surface.inner.window.invalidate() }
+            if kind == ui.engine.EV_TICK {
+                p.surface.frame(p.app, handle)
+                for album in p.app.wanted() { Bridge.cover(album) }
+            }
+        }
+        p.surface.requests(0, false)
+    }
+}
+
+fn fit(mut p: Phone) {
+    p.app.fit(p.height, p.surface.insets.top, p.surface.insets.bottom)
+    p.surface.inner.window.invalidate()
+}
+
+fn cover(mut p: Phone, handle: u64, data: [u8]) needs { ui.WindowHost } {
+    if data.len() != 8 + SIDE * SIDE * 4 { return }
+    let image = ui.WindowHost.image(handle, 0, data[8..data.len()], SIDE, SIDE)
+    if p.app.cover(std.bytes.load_u64_le(data, 0), ui.ImageId { raw: image.to_u32() }) is .Some(old) {
+        let _ = ui.WindowHost.release_image(handle, old.raw.to_u64())
+    }
+    p.surface.inner.window.invalidate()
+}
+
+/// Made-up songs, until the phone's own are read.
+fn trial(n: u64) -> Vec<bloodbeat.core.Track> {
+    let first = ["Paper", "Slow", "Midnight", "Glass", "Northern", "Hollow", "Golden", "Electric", "Quiet", "Broken", "Distant"]
+    let second = ["Harbour", "Machines", "Weather", "Horses", "Signal", "Gardens", "Letters", "Fires", "Tides", "Rooms", "Satellites", "Summer", "Wolves"]
+    let out: Vec<bloodbeat.core.Track> = []
+    for i in 0..n {
+        let title = "${first[i % first.len()]} ${second[i % second.len()]}"
+        if i % 17 == 3 { title.push(" (Live at the Old Royal Observatory, Second Night, 2019 Remaster)") }
+        // Neighbours have different covers, as in a list by name.
+        let album = i * 37 % 285
+        out.push(bloodbeat.core.Track { title: move title, artist: "The ${first[album * 5 % first.len()]} ${second[album * 3 % second.len()]}", album })
+    }
+    out
+}

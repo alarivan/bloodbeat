@@ -1,0 +1,105 @@
+/// What Bloodbeat knows, decides and shows. No platform code, so `blood test` runs on this machine.
+namespace bloodbeat.core
+
+/// Heights of the parts of the screen, in dp.
+const HEAD: f32 = 96.0
+const ROW: f32 = 64.0
+const STRIP: f32 = 72.0
+
+pub const COVER: f32 = 48.0
+
+/// Covers kept uploaded. The renderer holds 16 MiB of pictures; one of 144 x 144 pixels takes 83 kB.
+const KEPT: u64 = 160
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Play(u64)
+    Pause
+}
+
+pub struct Track {
+    pub title: str
+    pub artist: str
+    /// Whose cover it has.
+    pub album: u64
+}
+
+pub struct App {
+    tracks: Vec<Track> = []
+    list: ui.VList
+    /// What the system bars cover, and the screen's height.
+    top: f32 = 0.0
+    bottom: f32 = 0.0
+    height: f32 = 0.0
+    playing: Option<u64> = .None
+    paused: bool = false
+    covers: Map<u64, ui.ImageId> = Map.new()
+    /// The albums in `covers`, the one longest out of sight first.
+    seen: Vec<u64> = []
+    asked: Set<u64> = Set.new()
+}
+
+pub fn App.of(move tracks: Vec<Track>) -> App {
+    let heights: Vec<i64> = [ui.engine.height_units(ROW) for _t in tracks]
+    let heads: Vec<bool> = [false for _t in tracks]
+    let n = tracks.len()
+    App { tracks: move tracks, list: ui.VList.from(n, 0, heights, heads, 0.0, 2.0 * ROW) }
+}
+
+/// The screen's height, or what its system bars cover, changed.
+pub fn App.fit(mut a: App, height: f32, top: f32, bottom: f32) {
+    a.height = height
+    a.top = top
+    a.bottom = bottom
+    let foot = if a.playing is .Some(_) { STRIP } else { 0.0 }
+    a.list.view = ui.engine.height_units(std.num.max<f32>(height - top - HEAD - foot - bottom, 0.0))
+    // The end of the list may have been in view.
+    let _ = a.list.scroll_by(0.0)
+}
+
+/// Moves the list up by `dy`; false when it cannot go further.
+pub fn App.scroll(mut a: App, dy: f32) -> bool { a.list.scroll_by(dy) }
+
+/// The albums in view, the playing one too, whose covers have to be fetched, each named once until it came.
+pub fn App.wanted(mut a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at = a.list.shown()
+    let rows = [i for i in at.first..at.end]
+    if a.playing is .Some(i) { rows.push(i) }
+    for i in rows {
+        let album = a.tracks[i].album
+        if a.covers.contains(album) {
+            a.seen.retain({ x => x != album })
+            a.seen.push(album)
+        } else if a.asked.insert(album) { out.push(album) }
+    }
+    out
+}
+
+/// Keeps a cover that came. Returns the one to give up for it, if any.
+pub fn App.cover(mut a: App, album: u64, image: ui.ImageId) -> Option<ui.ImageId> {
+    let _ = a.asked.remove(album)
+    // The renderer had no room: asked for again when next in view.
+    if image.is_none() { return .None }
+    let old = a.covers.remove(album)
+    a.covers.insert(album, image)
+    a.seen.retain({ x => x != album })
+    a.seen.push(album)
+    if old is .Some(_) || a.seen.len() <= KEPT { return old }
+    let first = a.seen[0]
+    a.seen.retain({ x => x != first })
+    a.covers.remove(first)
+}
+
+impl ui.App<Msg> for App {
+    fn draw(a: App, mut v: ui.View<Msg>) { screen(a, mut v) }
+
+    fn on(mut a: App, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg {
+            .Play(i) => { a.playing = .Some(i); a.paused = false }
+            .Pause => a.paused = !a.paused
+        }
+        // The strip takes room from the list as it appears.
+        a.fit(a.height, a.top, a.bottom)
+    }
+}
