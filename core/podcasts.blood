@@ -149,7 +149,7 @@ fn App.cast_rows(a: App, mut p: Page, dir: str, deep: u64) {
     if deep > 0 && p.rows.len() == start { p.rows.push(.Empty) }
 }
 
-/// Why a directory's page is empty.
+/// Why a directory is empty.
 fn App.cast_says(a: App) -> str { if a.casts.folder.is_empty() { "Podcasts have a folder of their own, apart from the music." } else if a.casts.reading { "Reading ${a.casts.folder}" } else { "No episodes here" } }
 
 /// To the directory of this episode.

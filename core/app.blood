@@ -292,6 +292,8 @@ pub struct App {
     shown: u64 = FEW
     /// A playlist's order is being changed: its songs have handles.
     orders: bool = false
+    /// The parts Fold all found open, while its menu stays: the second tap opens these again.
+    unfolds: Vec<str> = []
     /// Today, in seconds as `Song.added` has them; 0 until the phone said so.
     pub today: u64 = 0
     /// What the system bars cover, and the screen's size.
@@ -849,8 +851,14 @@ fn App.act(mut a: App, act: Act) {
         .New => a.begin([])
         .Album => a.to_album()
         // The menu stays, so that a second tap undoes the first.
-        .FoldAll | .OpenAll | .FoldPicture | .OpenPicture => a.fold_all()
-        .Order => { a.shut(); a.orders = !a.orders; a.lay() }
+        .FoldAll | .OpenAll | .Reopen | .FoldPicture | .OpenPicture => a.fold_all()
+        .Order => {
+            a.shut()
+            a.orders = !a.orders
+            // The lines to drag are to be seen.
+            if a.orders && !a.opened("list:songs", true) { a.keep_open("list:songs", true); a.wishes.push(.Keep) }
+            a.lay()
+        }
         .Search => {
             if a.top_place() is .Search { a.shut_now() } else {
                 a.clear_search()
@@ -876,6 +884,8 @@ fn App.act(mut a: App, act: Act) {
             a.kept.similar = !a.kept.similar
             a.wishes.push(.Keep)
             a.goes_on()
+            // Its folded row says how this stands.
+            a.repage(.Settings, false)
         }
         .Clear => a.clear_queue()
         .Earlier => a.words_shift(false)
@@ -942,6 +952,8 @@ fn App.act(mut a: App, act: Act) {
             }
             let .List(id) = a.pages[a.pages.len() - 1].place else { return }
             let .Some(at) = a.list_at(id) else { return }
+            // Its page is laid for the last time while there is a list to lay it from.
+            a.rolled()
             a.done("Deleted ${a.kept.lists[at].name}", .Some(a.kept.lists.clone()), .None)
             a.kept.lists = [l.clone() for l in a.kept.lists if l.id != id]
             a.shut_now()

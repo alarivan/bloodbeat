@@ -59,7 +59,7 @@ pub enum Act {
     /// Of the words.
     Earlier, Later
     /// Of the page's parts, or its picture; and of a playlist's songs.
-    FoldAll, OpenAll, FoldPicture, OpenPicture, Order
+    FoldAll, OpenAll, Reopen, FoldPicture, OpenPicture, Order
 }
 
 /// The row over what plays: what is done with the page most.
@@ -96,7 +96,9 @@ fn App.here(a: App) -> Vec<Act> {
     }
     // Last, right over More.
     let (parts, open) = a.foldable()
-    if !parts.is_empty() { row.push(if open { .FoldAll } else { .OpenAll }) } else {
+    if !parts.is_empty() {
+        row.push(if !open.is_empty() { .FoldAll } else if !a.unfolds.is_empty() && a.unfolds.len() < parts.len() { .Reopen } else { .OpenAll })
+    } else {
         let id = a.head_id(p.place)
         if !id.is_empty() { row.push(if a.opened(id, true) { .FoldPicture } else { .OpenPicture }) }
     }
@@ -145,6 +147,7 @@ fn App.shut_now(mut a: App) {
 }
 
 fn App.let_go(mut a: App) {
+    a.unfolds.clear()
     a.held = .None
     a.picking = .None
     // The pages were not laid anew while a name was typed.

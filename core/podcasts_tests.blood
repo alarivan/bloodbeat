@@ -34,7 +34,7 @@ fn listed(a: App) -> Vec<str> {
     for r in p.rows {
         match r {
             .Sect(i) => out.push("${p.sects[i].name}/${p.sects[i].many}")
-            .Empty => out.push("No episodes here")
+            .Empty => out.push(a.cast_says())
             .Song(i) => out.push(a.tracks[p.songs[i]].title.clone())
             .Says => out.push(a.says(p))
             _ => {}

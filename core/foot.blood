@@ -355,6 +355,7 @@ fn said(act: Act) -> (str, Sign) {
         .Later => ("Later", .Later)
         .FoldAll => ("Fold all", .FoldUp)
         .OpenAll => ("Open all", .OpenUp)
+        .Reopen => ("Open again", .OpenUp)
         .FoldPicture => ("Fold photo", .FoldUp)
         .OpenPicture => ("Open photo", .OpenUp)
         .Order => ("Order", .Order)

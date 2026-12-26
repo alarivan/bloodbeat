@@ -431,3 +431,135 @@ test "without the one sure match nobody is asked who is like him" {
     fails(mut a, asked(a, "deezer", "works"), "nothing")
     assert asked(a, "deezer", "alike") == std.u64.MAX && a.pages[1].pieces == [Piece.Yours, .Albums]
 }
+
+test "a playlist deleted while its parts still fold is gone, and Library is under it" {
+    let a = playlist(6)?
+    does(mut a, .Fold)
+    later(mut a, 320)
+    does(mut a, .Do(.FoldAll))
+    later(mut a, 60)
+    a.wishes.clear()
+    does(mut a, .Do(.Delete))
+    assert a.pages.len() == 1 && a.top_place() is .Library && a.kept.lists.is_empty() && a.wishes.contains(Wish.Keep)
+    does(mut a, .Undo)
+    assert a.kept.lists.len() == 1
+}
+
+test "a playlist left while its order is changed has neither the handles nor their words when one comes back" {
+    let a = playlist(6)?
+    player_at(mut a, "phone:0", 0)
+    does(mut a, .Fold)
+    does(mut a, .Do(.Order))
+    later(mut a, 320)
+    assert a.pages[1].rows.contains(Row.Order)
+    a.go(.Player)
+    does(mut a, .Back)
+    assert a.top_place() is .List(_) && !a.pages[1].rows.contains(Row.Order) && !a.orders
+    // Order is what turns it on again, and shows the songs where they were folded.
+    folds(mut a, "Songs")
+    assert !a.pages[1].rows.contains(Row.Song(0))
+    does(mut a, .Do(.Order))
+    assert a.orders && a.pages[1].rows.contains(Row.Order) && a.pages[1].rows.contains(Row.Song(0))
+}
+
+test "after Fold all a second tap opens what was open, and with the menu shut in between all of it" {
+    let a = holding(made(7, 2))?
+    a.go(.Album("al0"))
+    assert a.opened("album:songs", true) && part_of(a, "More by Artist 0") != std.u64.MAX
+    does(mut a, .Fold)
+    later(mut a, 320)
+    let at = a.here().len() - 1
+    does(mut a, .Do(.FoldAll))
+    later(mut a, 400)
+    assert !a.opened("album:songs", true) && a.here()[at] == .Reopen
+    does(mut a, .Do(.Reopen))
+    later(mut a, 400)
+    assert a.open() && a.opened("album:songs", true) && !a.opened("album:by", false) && a.here()[at] == .FoldAll
+    does(mut a, .Do(.FoldAll))
+    later(mut a, 400)
+    does(mut a, .Fold)
+    later(mut a, 400)
+    assert !a.open() && a.here()[at] == .OpenAll
+    does(mut a, .Do(.OpenAll))
+    later(mut a, 400)
+    assert a.opened("album:songs", true) && a.opened("album:by", false)
+}
+
+/// Search with 40 songs found, 20 of them shown, and what else the source had.
+fn found_many(move albums: Vec<bloodbeat.sources.Album>) -> App fails { std.json.Bad } {
+    let a = holding([])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:$i", "Song $i", "A", 1000) for i in 0..40], albums: move albums, more: "t1" })
+    does(mut a, .Further)
+    a
+}
+
+test "a long part of Search folds and opens under its own row" {
+    let a = found_many([])?
+    let _ = a.pages[1].list.scroll_to(0)
+    let top = part_top(a, "Songs")
+    folds(mut a, "Songs")
+    does(mut a, .Sect(part_of(a, "Songs")))
+    later(mut a, 300)
+    let near = part_top(a, "Songs")
+    later(mut a, 200)
+    assert !a.busy() && (part_top(a, "Songs") - near).abs() < 40.0 && part_top(a, "Songs") >= a.top - 1.0 && a.pages[1].rows.contains(Row.Song(19))
+    // Folding it does not move its row either, until there is too little to scroll.
+    let _ = a.pages[1].list.scroll_to(0)
+    assert part_top(a, "Songs") == top
+    does(mut a, .Sect(part_of(a, "Songs")))
+    assert part_top(a, "Songs") == top
+}
+
+test "every album a search counts can be slid to" {
+    let a = found_many([bloodbeat.sources.Album { id: "youtube:al$i", title: "Album $i", artist: "A" } for i in 0..23])?
+    let s = a.pages[1].sects[part_of(a, "Albums")]
+    assert s.many == "23" && s.count == 23
+}
+
+test "when further songs do not come that is said, what was found stays, and Try again asks for just those" {
+    let a = found_many([])?
+    does(mut a, .Further)
+    does(mut a, .Further)
+    fails(mut a, asked(a, "youtube", "more"), "offline")
+    assert a.pages[1].songs.len() == 40 && a.says(a.pages[1]) == "More songs could not be fetched." && a.pages[1].rows.contains(Row.Press)
+    does(mut a, .Ask)
+    assert a.questions.get_view(asked(a, "youtube", "more")) is .Some(q) && q.text == "t1"
+    assert asked(a, "youtube", "search") == std.u64.MAX && !a.pages[1].rows.contains(Row.Press) && a.pages[1].songs.len() == 40
+    answer(mut a, asked(a, "youtube", "more"), bloodbeat.sources.Found { songs: [far("youtube:77", "Song 77", "A", 1000)] })
+    assert a.pages[1].songs.len() == 41 && !a.pages[1].rows.contains(Row.Says)
+}
+
+test "Play waits for the popular songs, but on Yours plays one's own at once" {
+    let a = holding(made(1, 3))?
+    a.go(.Artist("Artist 0"))
+    assert a.pages[1].piece == .Popular && a.meant().is_empty()
+    does(mut a, .Do(.Play))
+    assert a.playing is .None
+    does(mut a, .Piece(.Yours))
+    does(mut a, .Do(.Play))
+    assert a.queue == ["phone:0", "phone:1", "phone:2"]
+}
+
+test "Library says that the podcasts are being read, not that there are none" {
+    let a = holding(made(1, 3))?
+    hears_of(mut a, Podcasts { folder: "Talks", reading: true })?
+    folds(mut a, "Podcasts")
+    assert holds_row(a, { r => r == Row.Empty }) && a.cast_says() == "Reading Talks"
+    hears_of(mut a, Podcasts { folder: "Talks" })?
+    assert holds_row(a, { r => r == Row.Empty }) && a.cast_says() == "No episodes here"
+}
+
+test "the Settings under the player know what is changed there" {
+    let a = playing(3, 0)?
+    let was = a.kept.similar
+    a.pages = []
+    a.go(.Library)
+    does(mut a, .Do(.Settings))
+    let before = [s.peek.clone() for s in a.pages[1].sects]
+    a.go(.Player)
+    a.go(.Queue)
+    does(mut a, .Do(.Continue))
+    assert a.kept.similar != was && a.pages[1].place is .Settings && [s.peek.clone() for s in a.pages[1].sects] != before
+}

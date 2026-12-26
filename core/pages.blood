@@ -113,6 +113,7 @@ fn App.search_rows(a: App, mut p: Page) {
     p.lists = a.hits.lists.clone()
     let some = !p.songs.is_empty() || !p.albums.is_empty() || !p.artists.is_empty() || !p.lists.is_empty()
     if !some { if a.seeks || a.type_at.is_some() { p.rows.push(.Wait) } else { a.nothing(mut p) }; return }
+    if a.missed() { a.nothing(mut p) }
     // No source answered: what stands here is one's own.
     if !a.seeks && !a.batches.is_empty() && !a.batches.any({ b => b.trouble.is_empty() || b.trouble == "nothing" }) { a.nothing(mut p) }
     a.rail(mut p, Sect { id: "search:lists", name: "Playlists", many: "${p.lists.len()}", open: false, wide: ROUND, peek: .Says("") }, [Tile.FarList(i) for i in 0..p.lists.len()])
@@ -126,7 +127,7 @@ fn App.search_rows(a: App, mut p: Page) {
         }
         a.closes(mut p, i)
     }
-    let albums = [Tile.FarAlbum(i) for i in 0..std.num.min<u64>(10, p.albums.len())]
+    let albums = [Tile.FarAlbum(i) for i in 0..p.albums.len()]
     let peek = Peek.Covers([p.albums[i].cover.clone() for i in 0..std.num.min<u64>(3, p.albums.len()) if !p.albums[i].cover.is_empty()])
     a.rail(mut p, Sect { id: "search:albums", name: "Albums", many: "${p.albums.len()}", wide: ROUND, peek }, move albums)
     if !p.artists.is_empty() { p.rows.push(.Best) }
@@ -501,7 +502,8 @@ fn App.go(mut a: App, place: Place) {
         a.pages.retain({ p => !of_song(p.place) })
     }
     if place is .Queue | .Words && a.top_place() is .Queue | .Words { a.pops() }
-    a.orders = false
+    // The playlist under this page has its handles no more.
+    if a.orders { a.orders = false; a.lay() }
     let .Some(p) = a.page(place) else { return }
     if place is .Search { let _ = p.list.scroll_by(1.0e7) }
     a.pages.push(move p)

@@ -45,6 +45,7 @@ test "new music keeps each page and the playing song, and drops an album that is
     options(mut a, 0)
     does(mut a, .Do(.Artist))
     assert a.pages.len() == 3
+    does(mut a, .Piece(.Yours))
     let songs = made(4, 3)
     songs.truncate(9)
     assert a.music(json(songs))?
@@ -296,6 +297,7 @@ test "an artist's text is taken apart where it surely names several, and a band 
     // The library has each of them, with the song.
     assert [x.name.clone() for x in a.artists] == ["Simon & Garfunkel", "Ana", "Bo", "Cy", "Little Feat"]
     a.go(.Artist("Bo"))
+    does(mut a, .Piece(.Yours))
     assert [a.tracks[i].id.clone() for i in a.pages[a.pages.len() - 1].songs] == ["phone:1"]
 }
 

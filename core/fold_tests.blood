@@ -373,6 +373,7 @@ test "a held song's sheet fits the page it is on" {
     assert acts_on(mut a, 0) == [Act.Artist, .AddTo, .After]
     options(mut a, 0)
     does(mut a, .Do(.Artist))
+    does(mut a, .Piece(.Yours))
     assert a.top_place() is .Artist(_) && acts_on(mut a, 0) == [Act.Album, .AddTo, .After]
 }
 

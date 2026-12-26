@@ -316,8 +316,8 @@ fn App.artist_rows(a: App, mut p: Page, move w: Works) {
         if !singles.is_empty() { parts.push(if singles.len() == 1 { "1 single or EP" } else { "${singles.len()} singles and EPs" }) }
         if parts.is_empty() { if w.own.is_empty() { "" } else { count(w.own.len(), "song") } } else { std.text.join(parts, ", ") }
     }
-    // Play and Shuffle are for the popular ones, but on one's own for those.
-    p.songs = if popular.is_empty() || (p.piece == .Yours && !w.own.is_empty()) { std.mem.take(mut w.own) } else { move popular }
+    // Play and Shuffle are for the popular ones, and wait for them; but on one's own for those.
+    p.songs = if (popular.is_empty() && !w.waits) || (p.piece == .Yours && !w.own.is_empty()) { std.mem.take(mut w.own) } else { move popular }
     if !p.pieces.is_empty() {
         match p.piece {
             .Yours => {
@@ -426,20 +426,27 @@ fn App.unrolls(mut a: App, move ids: Vec<str>, open: bool) {
     let at = a.pages[a.pages.len() - 1].list.offset()
     a.unroll = Unroll { ids: move ids, at: Fold {}, from: at, to: at }
     a.unroll.at.go(1.0, a.clock)
-    a.lay()
+    a.relay(at)
 }
 
-/// The page's own parts, and whether any stands open.
-fn App.foldable(a: App) -> (Vec<str>, bool) {
+/// Lays the pages anew, the one on top scrolled to `at`: what is over a part does not move with it, on Search neither.
+fn App.relay(mut a: App, at: i64) {
+    a.lay()
+    let n = a.pages.len() - 1
+    let _ = a.pages[n].list.scroll_to(at)
+}
+
+/// The page's own parts, and those of them that stand open.
+fn App.foldable(a: App) -> (Vec<str>, Vec<str>) {
     let p = a.pages.view_of()[a.pages.len() - 1]
     let ids: Vec<str> = []
-    let some = false
+    let open: Vec<str> = []
     for s in p.sects {
         if s.deep > 0 { continue }
         ids.push(s.id.clone())
-        if a.opened(s.id, s.open) { some = true }
+        if a.opened(s.id, s.open) { open.push(s.id.clone()) }
     }
-    (move ids, some)
+    (move ids, move open)
 }
 
 /// What the picture in a head is remembered by; nothing where a page has none.
@@ -449,15 +456,18 @@ fn App.head_id(a: App, place: Place) -> str {
 
 /// Fold all and Open all; where a page has no parts, its picture.
 fn App.fold_all(mut a: App) {
-    let (ids, some) = a.foldable()
+    let (ids, open) = a.foldable()
     if ids.is_empty() {
         let id = a.head_id(a.top_place())
         if id.is_empty() { return }
         let to = !a.opened(id, true)
         a.unrolls([move id], to)
+    } else if open.is_empty() {
+        let before = std.mem.take(mut a.unfolds)
+        return a.unrolls(if before.is_empty() { move ids } else { move before }, true)
     } else {
-        a.unrolls(move ids, !some)
-        if !some { return }
+        a.unfolds = move open
+        a.unrolls(move ids, false)
     }
     // From the page's top, where the names of the parts are.
     let n = a.pages.len() - 1
@@ -470,18 +480,16 @@ fn App.fold_all(mut a: App) {
 fn App.rolled(mut a: App) {
     if a.unroll.ids.is_empty() { return }
     a.unroll = Unroll {}
-    if a.naming is .None { a.lay() }
+    if a.naming is .None { a.relay(a.pages[a.pages.len() - 1].list.offset()) }
 }
 
 /// A frame of it. True while anything moves.
 fn App.unrolling(mut a: App, still: bool) -> bool {
     if !a.unroll.at.tick(a.clock, still) { return false }
     if a.unroll.at.still() {
-        let to = a.unroll.to
-        let moved = to != a.unroll.from
+        let to = if a.unroll.to != a.unroll.from { a.unroll.to } else { a.pages[a.pages.len() - 1].list.offset() }
         a.unroll = Unroll {}
-        if a.naming is .None { a.lay() }
-        if moved { let n = a.pages.len() - 1; let _ = a.pages[n].list.scroll_to(to) }
+        if a.naming is .None { a.relay(to) }
         return true
     }
     a.reroom()

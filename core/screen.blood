@@ -150,7 +150,7 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Rail(i) => rail_row(a, mut v, p, r, i, look)
         // In the queue an episode is a song like any other; in its directory it has its place and bin.
         .Song(i) => if p.songs[i] != GONE && is_cast(a.tracks[p.songs[i]].id) && !(p.place is .Queue) { episode_row(a, mut v, p, r, i, look) } else { song_row(a, mut v, p, r, i, phones, look) }
-        .Empty => says_row(a, mut v, p, r, "No episodes here", look)
+        .Empty => says_row(a, mut v, p, r, a.cast_says(), look)
         .About(_) => about_row(a, mut v, p, r, look)
         .Tiles { at, across } => tile_row(a, mut v, p, r, at, across, look)
         .Squares(across) => squares_row(a, mut v, p, r, across, look)

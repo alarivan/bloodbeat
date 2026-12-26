@@ -10,6 +10,8 @@ struct SearchBatch {
     found: bloodbeat.sources.Found = bloodbeat.sources.Found {}
     more: str = ""
     trouble: str = ""
+    /// The rest that was asked for and did not come.
+    missed: str = ""
     source: str
     addon: Option<bloodbeat.sources.eclipse.Addon> = .None
 }
@@ -209,6 +211,9 @@ fn App.end_of_search(mut a: App, dy: f32) -> bool {
     a.ask_more()
 }
 
+/// Whether a source's further songs did not come.
+fn App.missed(a: App) -> bool { a.batches.any({ b => !b.missed.is_empty() }) }
+
 /// Asks the first source that has more for it.
 fn App.ask_more(mut a: App) -> bool {
     for i in 0..a.batches.len() {
@@ -287,7 +292,8 @@ fn App.merge_hits(mut a: App) {
 
 fn App.receive_search(mut a: App, i: u64, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
     if hears(a, q) {
-        a.batches[i].trouble = answer.trouble.clone()
+        // What it found before still stands when the rest does not come.
+        if q.what != "more" { a.batches[i].trouble = answer.trouble.clone() } else if !answer.trouble.is_empty() && answer.trouble != "nothing" { a.batches[i].missed = q.text.clone() }
         if answer.trouble.is_empty() {
             for song in answer.found.songs { let _ = a.meet(song) }
             if answer.found.more != q.text || q.what != "more" { a.batches[i].more = answer.found.more.clone() }
@@ -885,6 +891,7 @@ fn App.says(a: App, p: Page) -> str {
     if p.place is .List(_) { return "Add songs from the dots beside them." }
     if p.place is .Artist(_) && p.piece == .Similar { return "Similar artists could not be fetched." }
     if p.place is .Artist(_) || (a.artist_page(p.place) && !p.songs.is_empty()) { return "The rest of this artist could not be fetched." }
+    if p.place is .Search && a.missed() { return "More songs could not be fetched." }
     if p.place is .Search && !p.songs.is_empty() { return "No source answered. This is what you have yourself." }
     if p.place is .Library {
         return if a.reading == .Waiting { "" } else if a.folder.is_empty() { "Nothing here yet. Bloodbeat only sees the folder you choose." } else if a.reading == .Busy { "Reading ${a.folder}" } else if a.phone_count == 0 { "No music in ${a.folder}" } else { "Nothing here yet" }
@@ -904,7 +911,7 @@ fn App.remedy(a: App, p: Page) -> (str, Sign) {
         if a.reading != .Done || a.phone_count > 0 { return ("", .Folder) }
         return (if a.folder.is_empty() { "Choose your music folder" } else { "Choose another folder" }, .Folder)
     }
-    if p.place is .Artist(_) { return ("Try again", .Repeat) }
+    if p.place is .Artist(_) || (p.place is .Search && a.missed()) { return ("Try again", .Repeat) }
     if p.place is .Far(_) | .Search { return match a.trouble_on(p) { "off" | "nothing" | "" => ("", .Repeat), _ => ("Try again", .Repeat) } }
     ("", .Repeat)
 }
@@ -915,6 +922,10 @@ fn App.retry(mut a: App) {
     if place is .Far(id) {
         a.ask_shelf(id)
         a.repage(.Far(id.clone()), false)
+    } else if place is .Search && a.missed() {
+        for b in mut a.batches { if !b.missed.is_empty() { b.more = std.mem.take(mut b.missed) } }
+        let _ = a.ask_more()
+        a.repage(.Search, false)
     } else if place is .Search {
         if !a.search_text.is_empty() { a.typing_query(); a.start_search() }
     } else if place is .Artist(_) {

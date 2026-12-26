@@ -35,7 +35,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
 - **Nothing repeats.** More holds only what no row above it has. It opens between what plays and the places, in two parts: "Go to"
   (Settings, Podcasts, Artists, Albums, Playlists) and "Actions" (a playlist: Delete, Rename, Order, Play next; an album or an
   artist: Add to list, Play next; Library and the playlists: New list; the songs: Shuffle). Last there, right over More, stands Fold all,
-  which becomes Open all; the menu stays, so that a second tap undoes the first. On a page without parts it is Fold photo. The page
+  which becomes Open all; the menu stays, so that a second tap undoes the first: where only some parts were open it is Open again, and
+  opens those. On a page without parts it is Fold photo. The page
   darkens, More has become Close, and a tap beside it shuts it.
 - **A slide down puts the places away, a slide up brings them back,** on what plays or on the places, and they go with the finger.
   One slide is one step: up once more on what plays opens the player; down with the menu open shuts only that. 24 dp count, or less
@@ -108,7 +109,7 @@ has nothing for is not there. It begins with Popular.
 - **Everything of the artist, not only one's own:** Popular are his top songs, one's own copy in the place of the same one, marked.
   Yours are all songs one has, eight of them until the rest is asked for, and under them the albums one has. A record one has songs
   of opens from one's own tile.
-- Play, Shuffle, Play next and Add to list are for the popular songs, but on Yours for those.
+- Play, Shuffle, Play next and Add to list are for the popular songs, and wait until these are there; but on Yours for those.
 - While the rest is fetched its places breathe. When it could not be had only Yours is there, and under it that is said, with a button
   to try again.
 
@@ -137,7 +138,7 @@ are over (Dismiss does not save it). Deleting the one that plays stops it, and n
 The app begins with it: a little of everything in parts that fold, each with All: Playlists (open), Albums, Artists (the newest eight, as
 sideways rows), Songs (five), Podcasts (their directories, once a folder is chosen). Playlists, Albums and Artists each have a page of
 their own, too: covers in threes, **from the top, the newest first**; Back leads from there to Library. Songs has a place of its own,
-in parts by when they came: Saved, Added this week, Earlier this month, Before that; within each by name. Where all came at one time
+in parts by when they came: Saved, Added this week, Earlier this month, Before that. What was saved last comes first, the phone's songs go by name. Where all came at one time
 there are no parts. A new playlist is made with New list behind More; while there is none, its tile stands on the page. Where there is
 nothing, the page says why, with a button to choose the folder.
 
