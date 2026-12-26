@@ -66,7 +66,8 @@ final class Eye extends MediaCodecVideoRenderer {
             from = position;
         }
         if (!seen && getCodec() != null) {
-            if (skipSource(position) == 0 && !atEnd()) return;
+            // At the end all is read before all is due: the last pictures are still inside.
+            if (skipSource(position) == 0 && !(atEnd() && position > getLargestQueuedPresentationTimeUs())) return;
             releaseCodec();
         }
         super.render(position, now);
