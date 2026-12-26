@@ -750,15 +750,17 @@ fn undo_bar(a: App, mut v: ui.View<Msg>, look: Look) {
     v.col("bar", ui.Box { h: .Fixed(BAR), pad: ui.Insets.xy(8.0, 4.0) }) { mut v =>
         v.row("band", ui.Box { h: .Fixed(BAR - 8.0), gap: 4.0, align: .Center, pad: ui.Insets { left: 14.0, top: 0.0, right: 0.0, bottom: 0.0 }, style: band }) { mut v =>
             v.text_box("done", u.says, .Fill, .Fixed(20.0), look.title)
-            v.stack("take", ui.Box { w: .Fixed(112.0), h: .Fixed(48.0) }) { mut v =>
-                let solid = v.style(ui.Style { bg: fill(look.accent.main), corners: .Capsule })
-                v.row("mark", ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, justify: .Center, style: solid }) { mut v =>
-                    sign_in(mut v, .Undo, 22.0, BLACK)
-                    let dark = ink(mut v, BLACK, 17.0, ui.FACE_REGULAR, .Left)
-                    v.text_box("says", "Undo", .Hug, .Fixed(22.0), dark)
-                    v.decorative()
+            if a.undoable() {
+                v.stack("take", ui.Box { w: .Fixed(112.0), h: .Fixed(48.0) }) { mut v =>
+                    let solid = v.style(ui.Style { bg: fill(look.accent.main), corners: .Capsule })
+                    v.row("mark", ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, justify: .Center, style: solid }) { mut v =>
+                        sign_in(mut v, .Undo, 22.0, BLACK)
+                        let dark = ink(mut v, BLACK, 17.0, ui.FACE_REGULAR, .Left)
+                        v.text_box("says", "Undo", .Hug, .Fixed(22.0), dark)
+                        v.decorative()
+                    }
+                    v.button_box("press", "Undo", .Fixed(112.0), .Fixed(48.0), look.press, .Undo)
                 }
-                v.button_box("press", "Undo", .Fixed(112.0), .Fixed(48.0), look.press, .Undo)
             }
             button(mut v, "dismiss", .Wipe, 24.0, false, .Dismiss, "Dismiss", look)
         }
@@ -797,7 +799,7 @@ fn names(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
             v.text_box("title", e.title, .Fill, .Fixed(18.0), lit)
             v.text_box("artist", e.artist, .Fill, .Fixed(18.0), right)
         }
-    } else if !a.undoable() && a.undo is .Some(u) {
+    } else if a.bar() == 0.0 && a.undo is .Some(u) {
         // What has no way back is only said here; the rest has its bar.
         v.text_box("done", u.says, .Fill, .Fixed(18.0), look.soft)
         if a.full() > a.peek() { v.spacer("other", .Fill, .Fixed(1.0)) }

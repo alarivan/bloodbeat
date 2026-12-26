@@ -16,8 +16,8 @@ android {
         applicationId = "app.bloodbeat"
         minSdk = 30
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5"
+        versionCode = 6
+        versionName = "0.5.1"
         ndk { abiFilters += "arm64-v8a" }
     }
     sourceSets["main"].apply {

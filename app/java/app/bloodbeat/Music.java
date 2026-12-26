@@ -61,7 +61,7 @@ final class Music {
 
     static MediaItem song(String id) {
         MediaItem found = songs.get(id);
-        // A song that is gone keeps its place in the queue, so the others keep theirs; it fails to open and is passed over.
+        // A song that is gone keeps its place in the queue, so the others keep theirs; it fails to open, and playing stops there.
         return found != null ? found : new MediaItem.Builder().setMediaId(id).setUri("file:///gone").build();
     }
 
@@ -238,7 +238,7 @@ final class Music {
         Phone.tell(Phone.FOLDER, ((busy ? "1" : "0") + name).getBytes(StandardCharsets.UTF_8));
     }
 
-    /** {@code all}: what is not among them is gone, and passed over when it plays. */
+    /** {@code all}: what is not among them is gone, and does not play. */
     private static void tell(Map<String, JSONObject> from, boolean all) {
         List<JSONObject> list = new ArrayList<>();
         Map<String, MediaItem> found = new HashMap<>();

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Region;
+import android.net.Uri;
 import android.media.MediaRouter2;
 import android.os.Build;
 import android.os.Bundle;
@@ -116,18 +117,20 @@ public final class MainActivity extends Activity {
 
     /** Android's own list of folders: what is chosen there is all the app may see. */
     void ask() {
-        startActivityForResult(folders("primary:Music"), 0);
+        startActivityForResult(folders(Music.tree(this), "primary:Music"), 0);
     }
 
     /** The podcasts' folder; written to, as episodes are deleted from it. */
     void askPodcasts() {
-        startActivityForResult(folders("primary:Podcasts").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+        startActivityForResult(folders(Podcasts.tree(this), "primary:Podcasts").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION), 1);
     }
 
-    private static Intent folders(String at) {
-        return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI,
-                DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", at));
+    /** The list, open at the folder already chosen, so that it can be seen to have been taken; else at the usual one. */
+    private static Intent folders(Uri chosen, String usual) {
+        Uri at = chosen == null ? DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", usual)
+                : DocumentsContract.buildDocumentUriUsingTree(chosen, DocumentsContract.getTreeDocumentId(chosen));
+        return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, at);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {

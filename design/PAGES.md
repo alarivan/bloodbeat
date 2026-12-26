@@ -114,6 +114,8 @@ Behind the arrow: Shuffle, Play next, Download, Rename, Delete. A song's own men
 changes place.
 - Add to list, anywhere, turns the menu into one's playlists, as the library has them but smaller; a tap adds.
 - A song that is no longer to be found stays in its playlist, faint, and is passed over.
+- A song that will not play stops there: no other is started or asked for, and the bar says "Could not play …", with only its
+  close. Play tries the same song again.
 - A name is typed in the menu's place, just above the keyboard.
 - Nothing asks "are you sure": what was done stands in the bar of Undo for ten seconds.
 

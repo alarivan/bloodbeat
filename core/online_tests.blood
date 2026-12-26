@@ -302,7 +302,7 @@ test "an album at a source waits, says when it did not come, asks again, and the
     does(mut a, .Song(1))
     assert a.queue == ["youtube:1", "youtube:2"] && a.wishes.contains(Wish.Start(1))
     a.silent("youtube:2")
-    assert a.undo is .Some(u) && u.says == "Isobel is not to be had now" && !a.undoable()
+    assert a.undo is .Some(u) && u.says == "Could not play Isobel" && !a.undoable() && a.bar() > 0.0
 }
 
 test "an artist at a source shows fifty songs, then albums, singles and who is alike" {
@@ -625,4 +625,13 @@ test "an album at a source has his own copy in its track's place, before it answ
     assert on_page(a, 1) == ["phone:1"] && a.pages[1].rows == [Row.Head, .Song(0), .Wait]
     answer(mut a, asked(a, "youtube", "album"), bloodbeat.sources.Found { songs: [far("youtube:1", "Hunter", "Björk", 180_000), far("youtube:2", "Jóga", "Björk", 181_000)] })
     assert on_page(a, 1) == ["youtube:1", "phone:1"]
+}
+
+test "a Russian title is found by its own letters, in any case" {
+    let a = holding([own(1, "Группа крови", "Кино", 285_000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "кино")
+    assert a.pages[top(a)].rows.contains(Row.Song(0))
+    seek(mut a, "крови")
+    assert a.pages[top(a)].rows.contains(Row.Song(0))
 }

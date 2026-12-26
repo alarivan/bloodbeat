@@ -9,7 +9,6 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
-import androidx.media3.common.Timeline;
 import androidx.media3.common.util.Util;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -38,12 +37,8 @@ final class Playback {
     private static ExoPlayer player;
     private static Context app;
     private static DefaultMediaSourceFactory local;
-    private static Object offline;
-    private static long offlineMs;
     /** Kept for a player made later. */
     private static int repeating = Player.REPEAT_MODE_OFF;
-    /** Songs passed over in a row. */
-    private static int failures;
 
     private Playback() {}
 
@@ -53,8 +48,6 @@ final class Playback {
 
     static void start(Context context, String[] songs, int at) {
         if (player == null) make(context);
-        offline = null;
-        failures = 0;
         player.setMediaSources(items(songs), at, 0);
         repeatFor(player.getCurrentMediaItem().mediaId);
         player.prepare();
@@ -116,8 +109,6 @@ final class Playback {
 
     /** To the start of the song at this place, and it plays. */
     static void jump(long at) {
-        offline = null;
-        failures = 0;
         if (player == null || at < 0 || at >= player.getMediaItemCount()) return;
         player.seekTo((int) at, 0);
         Util.handlePlayButtonAction(player);
@@ -169,84 +160,33 @@ final class Playback {
                 player.setWakeMode(Sound.online(song) ? C.WAKE_MODE_NETWORK : C.WAKE_MODE_LOCAL);
             }
 
-            @Override public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_READY) {
-                    offline = null;
-                    failures = 0;
-                }
-            }
-
             @Override public void onPlayerError(PlaybackException error) {
                 failed(error);
             }
         });
     }
 
+    /**
+     * It stops on the song that failed: nothing else is asked for in its place, and the screen says which it was. Play
+     * tries it again.
+     */
     private static void failed(PlaybackException error) {
-        // An episode is a file of the phone's and plays alone: nothing to wait for or pass on to.
-        if (cast(player.getCurrentMediaItem().mediaId)) {
-            player.pause();
-            return;
-        }
         Throwable cause = error.getCause();
-        while (cause != null && !(cause instanceof Sound.Failure || cause instanceof Sound.Changed)) cause = cause.getCause();
-        if (cause instanceof Sound.Changed) {
+        while (cause != null && !(cause instanceof Sound.Changed)) cause = cause.getCause();
+        // Only the address was old: the same song again.
+        if (cause != null) {
             player.prepare();
             return;
         }
-        boolean noStream = cause instanceof Sound.Failure f && f.noStream;
-        if (cause instanceof Sound.Failure f && f.offline) {
-            if (waitForNetwork()) {
-                if (noStream) silent();
-                return;
-            }
-        } else offline = null;
-        if (noStream) silent();
-        // A file that cannot be played is passed over; the last one stops.
-        // Counted, as a repeated queue has no last song to stop at.
-        if (player.hasNextMediaItem() && ++failures < player.getMediaItemCount()) {
-            player.seekToNextMediaItem();
-            player.prepare();
-        } else player.pause();
-    }
-
-    private static void silent() {
+        player.pause();
         Phone.tell(Phone.SILENT, player.getCurrentMediaItem().mediaId.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** A second offline song stops on the first one, even if the queue changed underneath it. */
-    private static boolean waitForNetwork() {
-        Timeline timeline = player.getCurrentTimeline();
-        Timeline.Window window = new Timeline.Window();
-        if (offline == null) {
-            if (Sound.disconnected(app) || !player.hasNextMediaItem()) {
-                player.pause();
-                return true;
-            }
-            offline = timeline.getWindow(player.getCurrentMediaItemIndex(), window).uid;
-            offlineMs = player.getCurrentPosition();
-            return false;
-        }
-        player.pause();
-        for (int i = 0; i < timeline.getWindowCount(); i++) {
-            if (offline.equals(timeline.getWindow(i, window).uid)) {
-                player.seekTo(i, offlineMs);
-                break;
-            }
-        }
-        offline = null;
-        return true;
-    }
-
     static void toggle() {
-        offline = null;
-        failures = 0;
         if (player != null) Util.handlePlayPauseButtonAction(player);
     }
 
     static void next() {
-        offline = null;
-        failures = 0;
         if (player == null) return;
         // Repeating one, the last song's next is lit but leads nowhere for the player.
         if (player.getRepeatMode() == Player.REPEAT_MODE_ONE && !player.hasNextMediaItem()) player.seekTo(0, 0);
@@ -255,8 +195,6 @@ final class Playback {
 
     /** To the start of the song, or within its first three seconds to the one before. */
     static void previous() {
-        offline = null;
-        failures = 0;
         if (player != null) player.seekToPrevious();
     }
 
@@ -266,8 +204,6 @@ final class Playback {
 
     /** Nothing is left to play: the player stops, its notification goes, and NOW says there is nothing. */
     private static void clear() {
-        offline = null;
-        failures = 0;
         player.stop();
         player.clearMediaItems();
     }
@@ -277,8 +213,6 @@ final class Playback {
         main.removeCallbacks(telling);
         if (player != null) player.release();
         player = null;
-        offline = null;
-        failures = 0;
     }
 
     /** The music was read anew: a song no longer on the phone is passed over, as the screen has no name for it. */

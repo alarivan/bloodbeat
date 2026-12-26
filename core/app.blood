@@ -230,6 +230,8 @@ struct Undo {
     queue: Option<Before> = .None
     /// The episode on its way to be deleted.
     erased: Option<str> = .None
+    /// Nothing to take back, but not to be missed: it stands in the bar all the same.
+    loud: bool = false
 }
 
 /// The finger on the screen.
@@ -393,10 +395,10 @@ pub fn App.typed(mut a: App) { if a.top_place() is .Search && a.query.value.trim
 /// An answer came to the question of this number.
 pub fn App.answered(mut a: App, n: u64, answer: str) { a.receive(n, answer) }
 
-/// None of a song's questions had its sound.
+/// The song would not play: none of its questions had its sound, or what came could not be played. It has stopped there.
 pub fn App.silent(mut a: App, id: str) {
-    let title = if a.places.lookup(id) is .Some(i) { a.tracks[i].title.clone() } else { "This song" }
-    a.done("$title is not to be had now", .None, .None)
+    let title = if a.places.lookup(id) is .Some(i) { a.tracks[i].title.clone() } else { "this song" }
+    a.say(.Some(Undo { says: "Could not play $title", until: a.clock + UNDO_NS, loud: true }))
 }
 
 /// What the player is given for a song: its id when it is on the phone, else its `Order` as JSON.
@@ -671,7 +673,7 @@ fn App.say(mut a: App, move undo: Option<Undo>) {
 }
 
 /// The height of the bar of Undo, while there is one.
-fn App.bar(a: App) -> f32 { if a.undoable() { BAR } else { 0.0 } }
+fn App.bar(a: App) -> f32 { if a.undo is .Some(u) && (u.loud || a.undoable()) { BAR } else { 0.0 } }
 
 /// The songs a deed is for: the held one, the playing one in the player, or all of the page.
 fn App.meant(a: App) -> Vec<u64> {
