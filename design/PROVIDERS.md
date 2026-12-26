@@ -9,10 +9,12 @@ length beside the id. A cover is an address, on the phone or the web.
 - **YouTube Music** (`youtube.blood`): search, albums, artists, playlists, streams, and finding a song known from elsewhere.
   It is asked as its website: a request with Android's own name gets a page without the songs' lengths.
 - **Eclipse addons** (`eclipse.blood`), all of the protocol: manifest, search, stream, album, artist, playlist, resolve-isrc,
-  resolve and catalog. An addon is added by its address in Settings. Playlist, resolve-isrc, resolve and catalog were only
-  seen in the documentation, the rest at a real addon. No page shows a catalog yet, and HLS and DASH streams do not play.
+  resolve and catalog. An addon is added by its address in Settings. Playlists play in the app from a practice addon written
+  after the documentation; resolve-isrc, resolve and catalog were only seen in the documentation, the rest at a real addon.
+  No page shows a catalog yet: its rows belong on Home. HLS and DASH streams do not play.
 - **TorBox** (`torbox.blood`): plays what is in the owner's account. It has no search any more, so it finds nothing new by
-  itself; where torrents would come from is not decided. Only the refusal of a wrong key was seen live: no key yet.
+  itself; where torrents would come from is not decided. Only the refusal of a wrong key was seen live: no key yet. It is
+  asked after YouTube Music, so with that on it is heard only when YouTube has no sound for the song.
 
 `desk.blood` takes each question to its source.
 

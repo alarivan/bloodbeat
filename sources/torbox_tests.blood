@@ -151,3 +151,18 @@ test "an account without the song gives nothing" {
     assert refused(stream("k", song("Creep", "Radiohead", "")), empty, 200) == .Some(bloodbeat.sources.Trouble.Nothing)
     assert refused(stream("k", song("Creep", "Radiohead", "")), empty, 404) == .Some(bloodbeat.sources.Trouble.Nothing)
 }
+
+/// The Slip, free to share, as the Internet Archive's torrent names it: a good one to try an account with.
+test "an album from the Internet Archive" {
+    let files: Vec<File> = []
+    for song in ["01_999999", "02_1000000", "03_letting_you", "04_discipline", "05_echoplex", "06_head_down", "07_lights_in_the_sky", "09_the_four_of_us_are_dying"] {
+        for end in ["_64kb.mp3", ".flac", ".mp3", "_vbr.mp3", ".ogg", ".png"] { files.push(File { path: "nine_inch_nails_the_slip/nine_inch_nails_the_slip/$song$end", size: 1 }) }
+    }
+    let .Some(a) = pick(song("Discipline", "Nine Inch Nails", "The Slip"), files) else { assert false; return }
+    let .Some(b) = pick(song("Echoplex", "Nine Inch Nails", "The Slip"), files) else { assert false; return }
+    let .Some(c) = pick(song("The Four of Us Are Dying", "Nine Inch Nails", "The Slip"), files) else { assert false; return }
+    assert files[a].path.ends_with("/04_discipline.flac")
+    assert files[b].path.ends_with("/05_echoplex.flac")
+    assert files[c].path.ends_with("/09_the_four_of_us_are_dying.flac")
+    assert pick(song("Demon Seed", "Nine Inch Nails", "The Slip"), files) is .None
+}

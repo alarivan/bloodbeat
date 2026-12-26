@@ -13,14 +13,26 @@ Being built: the queue, and lyrics to sing along to.
 
 What the app knows, decides and draws is written in [Blood](https://blood-lang.org) (`core/`, and `sources/` for where music comes from). A thin layer of Java (`app/`) plays it on Android. How each page is meant is in [design/PAGES.md](design/PAGES.md).
 
+## Install
+
+You need Android 11 or newer on a 64-bit ARM phone.
+
+1. On the phone, download the APK from the [latest release](https://github.com/alarivan/bloodbeat/releases/latest).
+2. Open it. Android asks once whether your browser may install apps.
+
+A newer version installs over the old one and keeps your playlists.
+
 ## Build it
 
-You need Android 11 or newer on a 64-bit ARM phone, and on the computer Blood 0.0.22, the Android SDK with its NDK, and JDK 21.
+You need [Blood](https://github.com/anomalyco/blood) 0.0.22, the Android SDK with platform 36 and the NDK, and JDK 21.
 
 ```sh
+./build.sh        # builds app/build/outputs/apk/release/app-release.apk
 ./build.sh run    # builds it, installs it on the connected phone and opens it
 blood test --engine vm
 ```
+
+An APK you built is signed with your own key, so the released app has to be uninstalled first, which deletes its data.
 
 ## Licence
 
