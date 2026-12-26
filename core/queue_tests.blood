@@ -288,6 +288,37 @@ test "a song carried to the top of a scrolled queue moves it on" {
     assert a.queue[0] == "phone:0" && a.queue.len() == 40
 }
 
+test "on a low screen a carried song rests in the middle of the queue, and moves it at both ends" {
+    for (w, h) in [(800.0f32, 360.0f32), (412.0, 440.0)] {
+        let a = playing(40, 0)?
+        a.fit(w, h, 24.0, 20.0)
+        let _ = a.scroll(-600.0)
+        let first = a.above(.Queue)
+        let foot = a.height - a.bottom - a.foot_height(.Queue)
+        assert foot - first < 2.0 * EDGE
+        let middle = (first + foot) / 2.0
+        let i: u64 = 0
+        while on_song(a, i) < first + 20.0 { i += 1 }
+        let _ = a.down(on_song(a, i))
+        later(mut a, 500)
+        // Off its own row, then to where it is to go.
+        let _ = a.scroll(-ROW)
+        let _ = a.scroll(middle - a.y)
+        let at = a.pages[1].list.offset()
+        for _step in 0..100 { later(mut a, 16) }
+        assert a.finger is .Holds { moved: true } && a.pages[1].list.offset() == at
+        let _ = a.scroll(foot - 5.0 - a.y)
+        for _step in 0..10 { later(mut a, 16) }
+        let low = a.pages[1].list.offset()
+        assert low > at
+        let _ = a.scroll(first + 5.0 - a.y)
+        for _step in 0..20 { later(mut a, 16) }
+        assert a.pages[1].list.offset() < low
+        let _ = a.up()
+        assert a.queue[0] == "phone:0" && a.queue.len() == 40
+    }
+}
+
 test "the player's parts fit what there is of the screen, with the bar of Undo too" {
     let a = playing(5, 1)?
     // Upright, half of an upright screen, and on its side; the least with one row of buttons is 488 wide.
@@ -313,5 +344,11 @@ test "the player's dots are there only for a song that leads somewhere" {
     assert a.leads(i).is_empty()
     does(mut a, .Fold)
     assert !a.open()
+    // Nor beside it in the queue, where the next one has them, and another song that plays.
+    let b = playing(2, 0)?
+    assert b.dotted(b.pages[1], 0) && b.dotted(b.pages[1], 1)
+    b.tracks[b.pages[1].songs[0]].artist = ""
+    b.tracks[b.pages[1].songs[0]].album = ""
+    assert !b.dotted(b.pages[1], 0) && b.dotted(b.pages[1], 1)
     assert a.leads(a.places.lookup("phone:0") ?? GONE) == [Act.Artist, .Album]
 }

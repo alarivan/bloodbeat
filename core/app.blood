@@ -655,7 +655,9 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     if a.finger is .Holds { moved } && moved {
         let foot = a.height - a.bottom - a.foot_height(a.top_place())
         let first = std.num.max<f32>(a.above(a.top_place()), a.top)
-        let by: f32 = if a.y < first + EDGE { -8.0 } else if a.y > foot - EDGE { 8.0 } else { 0.0 }
+        // On a low screen they are less, so that there is a place between them where the list rests.
+        let edge = std.num.min<f32>(EDGE, (foot - first) / 3.0)
+        let by: f32 = if a.y < first + edge { -8.0 } else if a.y > foot - edge { 8.0 } else { 0.0 }
         if by != 0.0 && a.scroll_page(by) { let _ = a.carry(); anew = true }
     }
     if a.fold.tick(a.clock, still) {

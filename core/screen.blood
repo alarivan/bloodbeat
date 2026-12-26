@@ -426,10 +426,13 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
                 if !t.artist.is_empty() { who_line(mut v, t.artist, .Who(.Song(i)), phone, wide, ROW - above - 21.0, look) }
             }
             if length > 0.0 { line(mut v, "length", long, length, 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR) }
-            dots(mut v, i, t.title, look)
+            if a.dotted(p, i) { dots(mut v, i, t.title, look) }
         }
     }
 }
+
+/// Whether there is anything to do with this song: what plays, on top of the queue, may lead nowhere.
+fn App.dotted(a: App, p: Page, i: u64) -> bool { !(p.place is .Queue) || i > 0 || !a.leads(p.songs[i]).is_empty() }
 
 /// Opens a song's sheet; as tall as its row.
 fn dots(mut v: ui.View<Msg>, i: u64, title: str, look: Look) {

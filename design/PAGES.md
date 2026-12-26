@@ -58,7 +58,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   the place of its number, and its name in the page's colour.
 - **An artist's name opens the artist's page wherever it stands:** in the player, on what plays, in the lists, on albums and under
   their covers. Back returns. Where there are several, a sheet offers them. In a list the rest of the row still plays the song.
-- Each song has three dots beside it (48 dp wide, as tall as its row; "Options for" and its title to a screen reader). They bring up
+- Each song has three dots beside it, but for what plays on top of Up next when it leads nowhere (48 dp wide, as tall as its row; "Options for" and its title to a screen reader). They bring up
   its sheet: to the artist, to the album, out of this playlist or the queue, Save, Add to list, Play next. Holding a song opens
   nothing: it is for carrying it within a playlist or the queue.
 - One sign, one meaning, one word: Save and Saved (a plus, a tick), Play next, Add to list, Shuffle, Repeat, Artist, Search, Library,
