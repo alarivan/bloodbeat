@@ -45,7 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** The podcasts in their own folder: what is in it, where each episode was left, and their deleting. */
 final class Podcasts {
     /** How long a deletion can be taken back, and how often a playing episode's position is written. */
-    private static final long WAIT_MS = 6_500, KEEP_MS = 5_000;
+    private static final long WAIT_MS = 10_500, KEEP_MS = 5_000;
     private static final ExecutorService thread = Executors.newSingleThreadExecutor();
     /** Positions only: they must not wait for a folder to be read. */
     private static final ExecutorService writer = Executors.newSingleThreadExecutor();
@@ -85,19 +85,38 @@ final class Podcasts {
         return kept == null ? null : Uri.parse(kept);
     }
 
-    /** From now on the podcasts come from here. It is written to as well, to delete from it. */
-    static void choose(Context context, Intent chosen) {
-        Uri tree = chosen.getData(), old = tree(context);
+    private static final int BOTH = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+
+    /**
+     * From now on the podcasts come from here. It is written to as well, to delete from it. False, with nothing changed,
+     * for a folder that holds the music: its songs would be listed with a bin each.
+     */
+    static boolean choose(Context context, Intent chosen) {
+        Uri tree = chosen.getData(), old = tree(context), music = Music.tree(context);
+        if (music != null && Objects.equals(music.getAuthority(), tree.getAuthority())
+                && Rules.within(DocumentsContract.getTreeDocumentId(tree), DocumentsContract.getTreeDocumentId(music))) return false;
         ContentResolver resolver = context.getContentResolver();
-        int both = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-        resolver.takePersistableUriPermission(tree, chosen.getFlags() & both);
+        resolver.takePersistableUriPermission(tree, chosen.getFlags() & BOTH);
         context.getSharedPreferences("podcasts", Context.MODE_PRIVATE).edit().putString("tree", tree.toString()).apply();
         if (old != null && !old.equals(tree)) {
             try {
-                resolver.releasePersistableUriPermission(old, both);
+                resolver.releasePersistableUriPermission(old, BOTH);
             } catch (SecurityException e) {
                 // It is not held any more.
             }
+        }
+        read(context);
+        return true;
+    }
+
+    /** No podcast folder any more; where its episodes were left stays. */
+    static void forget(Context context) {
+        Uri old = tree(context);
+        context.getSharedPreferences("podcasts", Context.MODE_PRIVATE).edit().remove("tree").apply();
+        try {
+            context.getContentResolver().releasePersistableUriPermission(old, BOTH);
+        } catch (SecurityException e) {
+            // It is not held any more.
         }
         read(context);
     }

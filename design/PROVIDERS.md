@@ -21,11 +21,15 @@ length beside the id. A cover is an address, on the phone or the web.
   for 30 days, so they are there offline.
 - **Deezer** (`deezer.blood`): for an album's page its genre and label; **MusicBrainz** (`musicbrainz.blood`) checks when it
   first came out, since Deezer can give a reissue's date. Both are told the album's title and artist, including albums from the phone.
+  Deezer also gives the whole track list of an album one has songs of, and an artist's top songs, albums, singles and EPs:
+  it is told the album's title and artist, or the artist's name, when the page opens. Which songs one has is compared on the
+  phone and not sent. It has no sound for us: its songs are played by the sources that find one by its ISRC or names.
+  An album saved from YouTube Music or an addon is asked for there, by its id.
 
 `desk.blood` takes each question to its source.
 
 ## Built and tested by themselves (`sources/`), not yet joined to the app
-- Deezer's artists, albums and ISRCs; MusicBrainz when Deezer has none.
+- MusicBrainz's artists and albums, for when Deezer has none, and finding a song's ISRC.
 
 ## What they ask of the phone
 - Sending a `Request` as it is, `HEAD` too, and giving the `Reply`; the stream's headers when playing; covers from the web.

@@ -52,7 +52,7 @@ test "play next, remove and clear change the queue, and Undo puts it back" {
     let a = playing(5, 1)?
     chooses(mut a, 3, .After)
     assert a.queue == phones([0, 1, 4, 2, 3]) && a.wishes == [Wish.Arrange(1)] && a.held is .None
-    assert a.undo is .Some(u) && u.says == "Moved"
+    assert a.undo is .Some(u) && u.says == "Plays next: Song 4"
     does(mut a, .Undo)
     assert a.queue == phones([0, 1, 2, 3, 4]) && a.at == 1
     a.wishes.clear()
@@ -234,4 +234,38 @@ test "a failure is not asked about again; an answer not wanted any more is dropp
     b.start([0, 1], 0)
     found(mut b, old, [like("youtube:a", "A")], "")
     assert b.queue == phones([0, 1])
+}
+
+test "what can be undone has a bar over the foot for ten seconds; Dismiss puts it away and undoes nothing" {
+    let a = playing(5, 1)?
+    let room = a.room(.Queue)
+    chooses(mut a, 3, .After)
+    assert a.bar() == BAR && a.room(.Queue) == room - BAR
+    later(mut a, 9_999)
+    assert a.bar() == BAR
+    later(mut a, 1)
+    assert a.bar() == 0.0 && a.room(.Queue) == room && a.undo is .None
+    chooses(mut a, 2, .Remove)
+    a.wishes.clear()
+    does(mut a, .Dismiss)
+    assert a.bar() == 0.0 && a.room(.Queue) == room && a.queue == phones([0, 1, 4, 3]) && a.wishes.is_empty()
+    does(mut a, .Undo)
+    assert a.queue == phones([0, 1, 4, 3])
+}
+
+test "the player's Shuffle and Repeat switch, they are not in its menu, and an episode has neither" {
+    let a = playing(8, 2)?
+    does(mut a, .Open)
+    assert a.mixes()
+    for row in a.menu() { assert !row.contains(Act.Mix) && !row.contains(Act.Repeat) }
+    does(mut a, .Do(.Mix))
+    assert a.order is .Some(_) && a.wishes == [Wish.Arrange(2)]
+    does(mut a, .Do(.Mix))
+    assert a.order is .None && a.queue == phones([0, 1, 2, 3, 4, 5, 6, 7])
+    for want in [Repeat.All, .One, .Off] {
+        does(mut a, .Do(.Repeat))
+        assert a.repeat == want
+    }
+    a.tracks[2].id = "cast:a"
+    assert !a.mixes()
 }

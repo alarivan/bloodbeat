@@ -61,8 +61,9 @@ fn App.queue_next(mut a: App, i: u64) {
     if i < 2 || a.at + i >= a.queue.len() { return }
     let before = a.before()
     shift(mut a.queue, a.at + i, a.at + 1)
+    let says = "Plays next: ${a.title_of(a.queue[a.at + 1])}"
     a.arrange()
-    a.kept_queue("Moved", move before)
+    a.kept_queue(says, move before)
 }
 
 /// A song of the queue's page is taken out of it.
@@ -71,12 +72,13 @@ fn App.queue_remove(mut a: App, i: u64) {
     a.held = .None
     if i == 0 || a.at + i >= a.queue.len() { return }
     let before = a.before()
+    let says = "Removed ${a.title_of(a.queue[a.at + i])}"
     let rest = a.queue.slice(a.at + i + 1, a.queue.len())
     a.queue.truncate(a.at + i)
     for id in rest { a.queue.push(id.clone()) }
     // Not `Drop`: the player may have passed the song, and then its queue would keep what this one lost.
     a.arrange()
-    a.kept_queue("Removed", move before)
+    a.kept_queue(says, move before)
 }
 
 /// The held song at `from` of the page goes where the finger is, `App.y`. True when anything moved.
@@ -127,7 +129,8 @@ fn App.mix(mut a: App) {
     // Episodes are heard in their own order.
     if a.at >= a.queue.len() || is_cast(a.queue[a.at]) { return }
     // What was done before would be taken back into the wrong places.
-    if a.undo is .Some(u) && (u.queue is .Some(_) || u.added is .Some(_)) { a.undo = .None }
+    let stale = a.undo is .Some(u) && (u.queue is .Some(_) || u.added is .Some(_))
+    if stale { a.say(.None) }
     if std.mem.replace<Option<Vec<str>>>(mut a.order, .None) is .Some(order) { a.unmix(order) }
     else {
         a.order = .Some(a.queue.clone())
@@ -196,14 +199,19 @@ fn App.clear_queue(mut a: App) {
     a.queue = [move plays]
     a.at = 0
     a.arrange()
-    a.kept_queue("Cleared", move before)
+    a.kept_queue("Queue cleared", move before)
+}
+
+/// The title of the song with this id, for what was done to it.
+fn App.title_of(a: App, id: str) -> str {
+    if a.places.lookup(id) is .Some(i) { a.tracks[i].title.clone() } else { "a song" }
 }
 
 fn App.before(a: App) -> Before { Before { queue: a.queue.clone(), at: a.at } }
 
 /// Says what was done to the queue, with a way back.
 fn App.kept_queue(mut a: App, says: str, move before: Before) {
-    a.undo = .Some(Undo { says: says.clone(), queue: .Some(move before), until: a.clock + UNDO_NS })
+    a.say(.Some(Undo { says: says.clone(), queue: .Some(move before), until: a.clock + UNDO_NS }))
 }
 
 /// Puts the queue back as it was. What plays goes on; what has played since stays behind it, and what came since stays.

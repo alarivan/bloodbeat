@@ -167,7 +167,8 @@ fn App.erase(mut a: App, id: str) {
     a.erased.push(id.clone())
     a.count_casts()
     if a.playing is .Some(i) && a.tracks[i].id == id { a.hush() } else { a.lay() }
-    a.undo = .Some(Undo { says: "Deleted", erased: .Some(id.clone()), until: a.clock + UNDO_NS })
+    let says = if a.episode_at(id) is .Some(n) { "Deleted ${a.casts.episodes[n].title}" } else { "Deleted" }
+    a.say(.Some(Undo { says, erased: .Some(id.clone()), until: a.clock + UNDO_NS }))
     a.wishes.push(.Erase(id.clone()))
 }
 

@@ -65,9 +65,18 @@ final class Music {
         return found != null ? found : new MediaItem.Builder().setMediaId(id).setUri("file:///gone").build();
     }
 
+    /** The chosen folder; null when none is. */
+    static Uri tree(Context app) {
+        Uri casts = Podcasts.tree(app);
+        return app.getContentResolver().getPersistedUriPermissions().stream().map(UriPermission::getUri)
+                .filter(u -> !u.equals(casts)).findFirst().orElse(null);
+    }
+
     /** From now on the music comes from here, and from nowhere else. */
     static void choose(Context app, Uri tree) {
         var resolver = app.getContentResolver();
+        // What was chosen last is what is meant: a podcast folder that holds all of it would leave no music to show.
+        if (Podcasts.inside(app, tree, DocumentsContract.getTreeDocumentId(tree))) Podcasts.forget(app);
         resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         Uri casts = Podcasts.tree(app);
         for (UriPermission old : resolver.getPersistedUriPermissions()) {
@@ -85,9 +94,7 @@ final class Music {
     }
 
     private static void scan(Context app, int mine) {
-        Uri casts = Podcasts.tree(app);
-        Uri tree = app.getContentResolver().getPersistedUriPermissions().stream().map(UriPermission::getUri)
-                .filter(u -> !u.equals(casts)).findFirst().orElse(null);
+        Uri tree = tree(app);
         if (!Objects.equals(tree, of)) {
             of = tree;
             known = tree == null ? new ConcurrentHashMap<>() : recall(app, tree);

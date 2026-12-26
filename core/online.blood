@@ -50,6 +50,8 @@ fn App.question(mut a: App, move q: bloodbeat.sources.Question) -> u64 {
 }
 
 fn App.for_source(a: App, what: str, id: str) -> Option<bloodbeat.sources.Question> {
+    // Deezer's catalogue gives pages, no sound.
+    if id.starts_with("deezer:") && what != "stream" { return .Some(bloodbeat.sources.Question { source: "deezer", what: what.clone(), text: id.clone() }) }
     if id.starts_with("youtube:") && a.kept.youtube {
         return .Some(bloodbeat.sources.Question { source: "youtube", what: what.clone(), text: id.clone() })
     }
@@ -374,8 +376,155 @@ fn App.receive_shelf(mut a: App, q: bloodbeat.sources.Question, answer: bloodbea
         if s.songs.is_empty() && s.albums.is_empty() && s.alike.is_empty() { s.trouble = "nothing" }
     }
     a.shelves.insert(id.clone(), move s)
-    if a.pages.any({ p => p.place == .Far(id.clone()) }) { a.ask_about(.Far(id.clone())) }
+    if a.pages.any({ p => p.place == .Far(id.clone()) }) {
+        a.ask_about(.Far(id.clone()))
+        a.ask_whole(.Far(id.clone()))
+    }
     a.repage(.Far(id.clone()), false)
+}
+
+/// What a catalogue has of an album or artist, asked once a session.
+struct Whole {
+    /// The question out for it; 0 once it is answered.
+    n: u64
+    /// The songs' ids, in the catalogue's order.
+    songs: Vec<str> = []
+    albums: Vec<bloodbeat.sources.Album> = []
+}
+
+/// What the page's catalogue answer is kept by; nothing where there is nothing to ask. A phone's album goes by its names:
+/// the phone numbers them anew now and then.
+fn App.whole_key(a: App, place: Place) -> str {
+    match place {
+        .Album(id) => {
+            for x in a.albums {
+                if x.id != id { continue }
+                if online_id(x.id) { return "album ${x.id}" }
+                return if x.title.is_empty() || x.artist.is_empty() { "" } else { "album ${name_key(x.title, x.artist)}" }
+            }
+            ""
+        }
+        .Artist(name) => "artist $name"
+        // Deezer's own artist page has everything already.
+        .Far(id) => if a.shelves.get_view(id) is .Some(s) && s.kind == "artist" && !s.waits && s.trouble.is_empty() && !id.starts_with("deezer:") { "far $id" } else { "" }
+        _ => ""
+    }
+}
+
+/// Asks for the rest of what the owner has songs of. Only names are sent, or the album's own id to its source.
+fn App.ask_whole(mut a: App, place: Place) {
+    let key = a.whole_key(place)
+    if key.is_empty() || a.wholes.contains(key) { return }
+    let q = bloodbeat.sources.Question { source: "deezer", what: "works" }
+    match place {
+        .Album(id) => for x in a.albums {
+            if x.id != id { continue }
+            if online_id(x.id) && a.for_source("album", x.id) is .Some(own) {
+                q = own.clone()
+            } else {
+                if x.title.is_empty() || x.artist.is_empty() { return }
+                q.what = "whole"
+                q.song = .Some(bloodbeat.sources.Song { id: "", title: "", artist: x.artist.clone(), record: x.title.clone() })
+                q.have = [a.tracks[i].clone() for i in x.songs]
+            }
+        }
+        .Artist(name) => {
+            q.text = name.clone()
+            q.have = [a.tracks[i].clone() for i in a.songs_by(name)]
+        }
+        .Far(id) => {
+            let .Some(s) = a.shelves.get_view(id) else { return }
+            q.text = s.name.clone()
+            q.have = [a.tracks[i].clone() for i in a.songs_by(s.name)]
+            // What its own source showed tells the artist from another of the name, too.
+            for song in s.songs { if a.places.lookup(song) is .Some(i) { q.have.push(a.tracks[i].clone()) } }
+        }
+        _ => return
+    }
+    let n = a.question(move q)
+    a.wholes.insert(move key, Whole { n })
+}
+
+/// A failure says nothing and is asked again at the next opening; what the catalogue has not got is not.
+fn App.receive_whole(mut a: App, key: str, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
+    if !hears(a, q) || (!answer.trouble.is_empty() && answer.trouble != "nothing") {
+        let _ = a.wholes.remove(key)
+    } else {
+        let w = Whole { n: 0, albums: answer.found.albums.clone() }
+        let seen: Set<str> = Set.new()
+        for song in answer.found.songs {
+            if song.id.is_empty() || !seen.insert(song.id.clone()) { continue }
+            let _ = a.meet(song)
+            w.songs.push(song.id.clone())
+        }
+        a.wholes.insert(key.clone(), move w)
+    }
+    let shown = [p.place.clone() for p in a.pages if a.whole_key(p.place) == key]
+    for place in shown { a.repage(place, false) }
+}
+
+/// Where the catalogue's songs for this page are among the tracks.
+fn App.whole_songs(a: App, key: str) -> Vec<u64> {
+    let .Some(w) = a.wholes.get_view(key) else { return [] }
+    [a.places.lookup(id) ?? GONE for id in w.songs]
+}
+
+/// The owner's songs under this artist's name.
+fn App.songs_by(a: App, name: str) -> Vec<u64> {
+    let who = sound_word(name)
+    for x in a.artists { if x.name == name { return x.songs.clone() } }
+    for x in a.artists { if sound_word(x.name) == who { return x.songs.clone() } }
+    []
+}
+
+/// The owner's songs of the album called `title` by `by`, in any edition.
+fn App.songs_on(a: App, title: str, by: str) -> Vec<u64> {
+    if title.is_empty() || by.is_empty() { return [] }
+    let all = a.songs_by(by)
+    if all.is_empty() { all = a.songs_by(bloodbeat.sources.deezer.lead(by)) }
+    let tracks = a.tracks.view_of()
+    all.retain({ i => !tracks[i].record.is_empty() && bloodbeat.sources.deezer.standing(title, tracks[i].record) > 0 })
+    all
+}
+
+/// An album's tracks in order, each of the owner's in its track's place; those of his that are not among them come after.
+fn App.placed(a: App, move theirs: Vec<u64>, move own: Vec<u64>) -> Vec<u64> {
+    if theirs.is_empty() { return own }
+    let used: Set<u64> = Set.new()
+    for k in 0..theirs.len() {
+        if theirs[k] == GONE { continue }
+        for i in own {
+            if !used.contains(i) && (i == theirs[k] || bloodbeat.sources.deezer.same_track(a.tracks.view_of()[i], a.tracks.view_of()[theirs[k]])) {
+                theirs[k] = i
+                let _ = used.insert(i)
+                break
+            }
+        }
+    }
+    for i in own { if !used.contains(i) && !theirs.contains(i) { theirs.push(i) } }
+    theirs
+}
+
+/// An artist's songs: the owner's first, so that they do not move when the others come, then those he has not.
+fn App.topped(a: App, move own: Vec<u64>, move theirs: Vec<u64>) -> Vec<u64> {
+    if theirs.is_empty() { return own }
+    // The lengths of those of one title.
+    let had: Map<str, Vec<u64>> = Map.new()
+    let out: Vec<u64> = []
+    for n in 0..own.len() + theirs.len() {
+        let i = if n < own.len() { own[n] } else { theirs[n - own.len()] }
+        if i == GONE { continue }
+        let t = a.tracks.view_of()[i]
+        let title = bloodbeat.sources.lrclib.titled(t.title)
+        let lengths = had.remove(title) ?? []
+        // All of his own stay, two of one title too.
+        if n < own.len() || !lengths.any({ ms => bloodbeat.sources.deezer.near(ms, t.ms) }) {
+            out.push(i)
+            lengths.push(t.ms)
+        }
+        had.insert(move title, move lengths)
+    }
+    out
 }
 
 /// Asks Deezer once about an album whose songs are there. The last twenty answers are kept, and no longer.
@@ -646,6 +795,11 @@ fn App.receive(mut a: App, n: u64, text: str) {
     for i in 0..a.batches.len() {
         if a.batches[i].n == n { return a.receive_search(i, q, answer) }
     }
+    let kept = ""
+    for key in a.wholes.keys_view() {
+        if a.wholes.get_view(key) is .Some(w) && w.n == n { kept = key.clone() }
+    }
+    if !kept.is_empty() { return a.receive_whole(kept, q, answer) }
     if q.what == "about" { return a.receive_about(q, answer) }
     if q.what == "similar" { return a.receive_similar(q, answer) }
     if q.what == "lyrics" { return a.receive_words(q, answer) }
@@ -743,7 +897,8 @@ fn App.submit_source(mut a: App, what: Typing, text: str) {
 
 fn App.remove_addon(mut a: App, i: u64) {
     let gone = a.kept.addons.remove(i) catch { std.NotFound { .. } => return }
-    a.undo = .Some(Undo { says: "Removed ${gone.addon.name}", addon: .Some((i, move gone)), until: a.clock + UNDO_NS })
+    let says = "Removed ${gone.addon.name}"
+    a.say(.Some(Undo { says, addon: .Some((i, move gone)), until: a.clock + UNDO_NS }))
     a.shut_now()
     a.wishes.push(.Keep)
     a.repage(.Settings, false)
@@ -782,6 +937,10 @@ fn App.save(mut a: App) {
     let .Some(item) = a.save_target() else { return }
     let saved = a.is_saved(item)
     let before = SavedMusic { songs: a.kept.songs.clone(), albums: a.kept.albums.clone(), artists: a.kept.artists.clone() }
+    let what = match item {
+        .Song(i) => a.tracks[i].title.clone()
+        .Album(id) | .Artist(id) => if a.shelves.get_view(id) is .Some(s) { s.name.clone() } else { "" }
+    }
     match item {
         .Song(i) => {
             let song = a.tracks.view_of()[i].clone()
@@ -804,7 +963,7 @@ fn App.save(mut a: App) {
             }
         }
     }
-    a.undo = .Some(Undo { says: if saved { "Taken out" } else { "Saved" }, saved: .Some(move before), until: a.clock + UNDO_NS })
+    a.say(.Some(Undo { says: "${if saved { "Taken out:" } else { "Saved" }} $what", saved: .Some(move before), until: a.clock + UNDO_NS }))
     a.wishes.push(.Keep)
     a.shut_now()
     a.library_changed()

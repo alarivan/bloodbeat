@@ -136,7 +136,7 @@ test "an erased episode is gone at once, and Undo brings it back with its positi
     let a = casting("Show")?
     hears_of(mut a, casts)?
     does(mut a, .Erase(place_of(a, "cast:Show/Ep 9")))
-    assert listed(a) == ["season 9/1", "Season 10/1", "Ep 10"] && says_now(a) == "Deleted" && a.undoable()
+    assert listed(a) == ["season 9/1", "Season 10/1", "Ep 10"] && says_now(a) == "Deleted Ep 9" && a.undoable()
     assert a.wishes == [.Erase("cast:Show/Ep 9")]
     a.wishes.clear()
     does(mut a, .Undo)
@@ -175,6 +175,13 @@ test "what is told during the wait does not bring it back, and after it nothing 
     assert a.erased.is_empty()
 }
 
+test "a dismissed deletion is still carried out" {
+    let a = casting("Other")?
+    does(mut a, .Erase(0))
+    does(mut a, .Dismiss)
+    assert a.bar() == 0.0 && a.wishes == [.Erase("cast:Other/Ep 9")] && listed(a) == ["No episodes here"]
+}
+
 test "Undo is for the last of two, and a refused one is shown again" {
     let a = casting("Show")?
     does(mut a, .Erase(place_of(a, "cast:Show/Ep 9")))
@@ -183,11 +190,11 @@ test "Undo is for the last of two, and a refused one is shown again" {
     assert listed(a) == ["season 9/1", "Season 10/1"]
     // The first could not be deleted while the second can still be taken back.
     a.refused("cast:Show/Ep 9")
-    assert listed(a) == ["season 9/1", "Season 10/1", "Ep 9"] && says_now(a) == "Deleted"
+    assert listed(a) == ["season 9/1", "Season 10/1", "Ep 9"] && says_now(a) == "Deleted Ep 10"
     does(mut a, .Undo)
     assert listed(a) == ["season 9/1", "Season 10/1", "Ep 9", "Ep 10"]
     does(mut a, .Erase(place_of(a, "cast:Show/Ep 9")))
-    later(mut a, 6_500)
+    later(mut a, 10_500)
     a.refused("cast:Show/Ep 9")
     assert listed(a) == ["season 9/1", "Season 10/1", "Ep 9", "Ep 10"] && says_now(a) == "Could not be deleted" && !a.undoable()
 }

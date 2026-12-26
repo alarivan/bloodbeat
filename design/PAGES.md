@@ -10,7 +10,11 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
 - **Every button is within the thumb's reach, on every page:** in the lowest third of the screen, nothing to press at the
   top. A page that does not fill the screen stands on the foot, not under the status bar. Each target is at least 48 dp.
 - Shape says the kind: a square is an album, a circle an artist, a stack a playlist.
-- **The foot,** from its top: the arrow, with the held song or what was just done and Undo beside it; the card of what plays, and
+- **The bar of Undo:** what can be taken back is said in a band of its own over the foot, filled and bordered in the accent: what
+  was done and to what ("Deleted …", "Plays next: …"), a large Undo, and an X (Dismiss). It stands for ten seconds on every page
+  that has the foot, and on Search over the keyboard. It takes its own room, so it covers nothing and nothing below it moves.
+  Dismiss only puts it away: what was done stays done. What cannot be taken back is said beside the arrow, without a bar.
+- **The foot,** from its top: the bar of Undo when there is one; the arrow, with the held song beside it; the card of what plays, and
   right under it a thin line for how far it is, without times; back (or search), pause, next, and the queue in the corner. The
   player, the queue and the lyrics have the song's line on top instead, to move in the song, and the times beside the arrow. On
   the bottom row, Playlists, Albums, Artists, Songs and Podcasts when available, are one tap away, with the line under the
@@ -24,6 +28,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   Add to list and the speakers (Android's own choice of them). The cover and title open the player; the artist's name opens the artist.
 - **There is always a picture:** where a song has no cover, or it has not come yet, a grey note stands in its place, a
   microphone for an episode.
+- While an episode plays, a small soft-grey microphone stands on the card after the folder's name and in the full player before
+  "From …", with no word beside it, cover or none. A screen reader says "podcast". A song has none.
 - The arrow, tapped or pulled, folds the menu up from above the card as one piece (320 ms up, 220 ms down), as Bloodypipe's:
   what can be done with the page, then search and settings.
 - What is chosen in the menu (a part of the library, a section of an artist) or switched on (Shuffle, Repeat, Continue) has
@@ -71,12 +77,22 @@ rises: the keyboard stays, and the page moves only if the song would be covered.
 
 ## 3 Artist
 The photo and name, then songs, albums newest first, singles smaller, and similar artists as circles.
+- **Everything of the artist, not only one's own:** one's own songs first, marked, then the top songs; then all the albums,
+  and all singles and EPs. A record one has songs of opens from one's own tile.
+- One's own are there at once and do not move; the rest comes under them.
 
 ## 4 Album
 The cover across the top with the title and artist on it, and in one line under them what it is, its year, how many songs and how
 long ("Album · 2008 · 10 songs · 43 min"). Then the songs with number, phone sign and length; the one playing is in the accent. A
 tap plays from there. Below the last song, what else is known: the day it came out, genre, label, and a few words about it with
 who wrote them. What is not known is left out, never shown as empty; the page never waits or jumps for it.
+- **The whole album, wherever it is opened from:** all its tracks in their order, with numbers and artists. One's own copy takes
+  its track's place and keeps the phone sign; the others play, queue and go into playlists like a search result. The line
+  under the title counts the whole album, and Play next and Add to list take all that is shown.
+- One's own songs are there at once, a pulsing row under them while the rest is fetched; the song at the top of the screen
+  stays where it is. Without a connection, or when no album by that artist and of that title has all of them, only one's own
+  show: never another artist's or edition's songs as theirs. What was fetched is kept until the app closes.
+
 Behind the arrow: Save, Play next, Add to list, Download, Artist.
 
 ## Podcasts
@@ -84,8 +100,8 @@ From a folder of their own, chosen in Settings; the music never shows them. Once
 library's parts at the bottom. The page is the folder as it is ordered on the phone: a directory's directories, then its files,
 by name. A tap plays that one episode from where it was left; at its end it stops, and no other starts. Under each name what is left, with
 a thin line; "Heard" at the end. The place is kept all the time, also when the phone kills the app.
-A bin stands where songs have their dots, and on the card: one press deletes the file from the phone, once the six seconds of Undo
-are over. Deleting the one that plays stops it, and nothing else starts. Nothing is ever deleted by itself, and directories never.
+A bin stands where songs have their dots, and on the card: one press deletes the file from the phone, once the ten seconds of Undo
+are over (Dismiss does not save it). Deleting the one that plays stops it, and nothing else starts. Nothing is ever deleted by itself, and directories never.
 
 ## 5 Library
 Four parts: Playlists, Albums, Artists, Songs, the first when it opens; they stand at the bottom of every page. Covers in
@@ -99,17 +115,17 @@ changes place.
 - Add to list, anywhere, turns the menu into one's playlists, as the library has them but smaller; a tap adds.
 - A song that is no longer to be found stays in its playlist, faint, and is passed over.
 - A name is typed in the menu's place, just above the keyboard.
-- Nothing asks "are you sure": what was done stands where the song's name is for six seconds, with Undo.
+- Nothing asks "are you sure": what was done stands in the bar of Undo for ten seconds.
 
 ## 7 Now playing
 The cover from edge to edge, the song and artist under it, then where its sound comes from ("From" the folder's name,
 YouTube Music, TorBox or the addon's name: the one that gave it, not the one it was found at), and the line being sung with
-the next one. At the foot: back, previous, pause, next, queue. Previous and
+the next one. Right over the foot, Shuffle on the left and Repeat on the right (all, then one with its own sign, then off), each
+with the short line under it while on; an episode has neither. At the foot: back, previous, pause, next, queue. Previous and
 next stand on the same sides for both hands, on every page.
 - The cover goes with the finger sideways, to the song before or after.
 - Previous goes to the start of the song, or to the song before within its first three seconds. A swipe always changes song.
-- Behind the arrow: Save, Add to list, Download, Artist, Shuffle, Repeat (all, then one, then off). Shuffle off puts the
-  queue back in its order.
+- Behind the arrow: Save, Add to list, Download, Artist. Shuffle off puts the queue back in its order.
 - The queue is the same page further down: Queue or a pull upwards brings it, Queue or back leaves it. What plays is on
   top in red, then what comes; few songs stand on the foot. A tap plays from there. A song's menu also has Remove, and
   Play next moves it to the front; held and moved, it changes place.

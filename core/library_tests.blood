@@ -137,7 +137,7 @@ fn change(mut a: App, which: u64) {
     }
 }
 
-test "rename, remove, add again and delete are each undone once, and only for six seconds" {
+test "rename, remove, add again and delete are each undone once, and only for ten seconds" {
     let a = holding(made(1, 3))?
     with_list(mut a, [0, 1])
     for which in 0..4 {
@@ -158,7 +158,7 @@ test "rename, remove, add again and delete are each undone once, and only for si
         open_list(mut a, 0)
         change(mut a, which)
         let after = a.written()
-        later(mut a, 6000)
+        later(mut a, 10_000)
         does(mut a, .Undo)
         assert a.written() == after
         whole(a)

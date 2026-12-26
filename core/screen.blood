@@ -85,7 +85,8 @@ fn screen(a: App, mut v: ui.View<Msg>) {
         if a.naming is .Some(n) { naming(a, mut v, n.what, look) } else {
             if foot_h > 0.0 {
                 v.col("under", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: a.bottom } }) { mut v => foot(a, mut v, look) }
-                handles(a, mut v, p.place, bottom, look)
+                // The arrow is under the bar of Undo.
+                if !a.aside(p.place) { handles(a, mut v, p.place, bottom - a.bar(), look) }
             }
             // The search's field is the menu's first row: it rises, and the rest comes up under it.
             let field = if p.place is .Search { a.peek() } else { 0.0 }
@@ -287,6 +288,7 @@ fn row_style(a: App, r: Row, look: Look) -> ui.StyleId {
 /// Search and pages from a source distinguish what is on the phone; so do mixed playlists.
 fn marks_phones(a: App, p: Page) -> bool {
     if p.place is .Search | .Far(_) { return true }
+    if p.place is .Album(_) | .Artist(_) { return p.songs.any({ i => i != GONE && !phone_id(a.tracks[i].id) }) }
     if p.place is .List(id) && a.list_at(id) is .Some(at) {
         for e in a.kept.lists[at].songs { if !e.id.starts_with("phone:") { return true } }
     }
@@ -312,8 +314,10 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
             let numbered = a.album_page(p.place)
             if numbered {
                 let no = ink(mut v, if lit { look.accent.lit } else { SOFT }, 14.0, ui.FACE_REGULAR, .Right)
-                // Its place, where the file does not say its number.
-                v.text_box("no", "${if t.number > 0 { t.number } else { i + 1 }}", .Fixed(22.0), .Fixed(18.0), no)
+                // Its place, where the file does not say its number, or where the catalogue's whole album is shown: a file's
+                // own number there may be another song's.
+                let whole = a.wholes.get_view(a.whole_key(p.place)) is .Some(w) && !w.songs.is_empty()
+                v.text_box("no", "${if t.number > 0 && !whole { t.number } else { i + 1 }}", .Fixed(22.0), .Fixed(18.0), no)
             } else {
                 framed(a, mut v, "cover", .Row, t.cover, COVER, look.square, look)
             }
@@ -512,7 +516,11 @@ fn setting_named(a: App, mut v: ui.View<Msg>, r: u64, setting: Setting, name: st
         let folder = if setting == .Folder { a.folder.clone() } else if setting == .Podcasts { a.casts.folder.clone() } else { "" }
         let chosen = setting is .Folder | .Podcasts
         let set = if chosen { !folder.is_empty() } else { !a.kept.torbox.is_empty() }
-        let key = if chosen { if set { folder.clone() } else { "Choose" } } else if set { "Key is kept" } else { "Add key" }
+        // How much was found in it, so that a folder with nothing to play does not look like a choice not taken.
+        let (n, what) = if setting == .Folder { (a.phone_count, "song") } else { (a.casts.episodes.len(), "episode") }
+        let busy = if setting == .Folder { a.reading == .Busy } else { a.casts.reading }
+        let found = if busy { "reading" } else { "$n $what${if n == 1 { "" } else { "s" }}" }
+        let key = if chosen { if set { "$folder · $found" } else { "Choose" } } else if set { "Key is kept" } else { "Add key" }
         v.row("mark", ui.Box { h: .Fixed(h), gap: 14.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             v.text_box("name", name, .Fill, .Fixed(21.0), look.title)
             if checked is .Some(on) {
@@ -612,10 +620,11 @@ fn player(a: App, mut v: ui.View<Msg>, look: Look) {
     let artist = ink(mut v, SOFT, 16.0, ui.FACE_REGULAR, .Left)
     // On a low screen the cover gives way to the words; upright, to the line being sung too.
     let line: f32 = if a.height > a.width { 48.0 } else { 0.0 }
-    let side = std.num.max<f32>(std.num.min<f32>(a.width, a.room(.Player) - 110.0 - line), 0.0)
+    let modes: f32 = if a.mixes() { BUTTONS } else { 0.0 }
+    let side = std.num.max<f32>(std.num.min<f32>(a.width, a.room(.Player) - 110.0 - line - modes), 0.0)
     // The words stand clear of the open menu where there is room for it.
-    let free = std.num.max<f32>(a.room(.Player) - side - 110.0, 0.0)
-    let under = std.num.min<f32>(free, 2.0 * MENU)
+    let free = std.num.max<f32>(a.room(.Player) - side - 110.0 - modes, 0.0)
+    let under = std.num.min<f32>(free, 2.0 * MENU - modes)
     v.spacer("above", .Fill, .Fixed(free - under))
     v.row("cover", ui.Box { h: .Fixed(side), justify: .Center }) { mut v =>
         // The row's small one stands in until the large one is here.
@@ -627,11 +636,12 @@ fn player(a: App, mut v: ui.View<Msg>, look: Look) {
             v.text_box("title", t.title, .Fill, .Fixed(34.0), title)
             v.text_box("artist", t.artist, .Fill, .Fixed(22.0), artist)
             let from = a.from()
-            if !from.is_empty() {
+            let cast = is_cast(t.id)
+            if cast || !from.is_empty() {
                 let said = ink(mut v, SOFT, 14.0, ui.FACE_REGULAR, .Left)
                 v.row("from", ui.Box { h: .Fixed(19.0), gap: 5.0, align: .Center }) { mut v =>
-                    if phone_id(t.id) { sign_in(mut v, .Phone, 15.0, SOFT) }
-                    v.text_box("name", "From $from", .Fill, .Fixed(19.0), said)
+                    if cast { sign_in(mut v, .Podcast, 15.0, SOFT) } else if phone_id(t.id) { sign_in(mut v, .Phone, 15.0, SOFT) }
+                    if !from.is_empty() { v.text_box("name", "From $from", .Fill, .Fixed(19.0), said) }
                 }
             }
         }
@@ -639,11 +649,39 @@ fn player(a: App, mut v: ui.View<Msg>, look: Look) {
         if !t.artist.is_empty() {
             let wide = who_width(mut v, t.artist, 16.0, a.width - 40.0)
             v.col("who", ui.Box { pad: ui.Insets { left: 20.0, top: 45.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                v.button_box("press", "${if is_cast(t.id) { "Folder" } else { "Artist" }}, ${t.artist}", .Fixed(wide), .Fixed(48.0), look.press, .Who(.Playing))
+                // The microphone below is drawn only, so it is said here.
+                let spoken = if is_cast(t.id) { "Folder, ${t.artist}, podcast" } else { "Artist, ${t.artist}" }
+                v.button_box("press", spoken, .Fixed(wide), .Fixed(48.0), look.press, .Who(.Playing))
             }
         }
     }
     sung(a, mut v, under, look)
+    if a.mixes() {
+        // Over the arrow's strip, above Back and above Queue: the buttons under them stay where they are.
+        v.row("modes", ui.Box { h: .Fixed(BUTTONS), align: .Center, pad: ui.Insets.xy(32.0, 0.0) }) { mut v =>
+            let shuffled = a.order is .Some(_)
+            marked(mut v, "shuffle", .Shuffle, false, shuffled, .Do(.Mix), if shuffled { "Shuffle, on" } else { "Shuffle, off" }, look)
+            v.spacer("between", .Fill, .Fixed(1.0))
+            let (sign, name): (Sign, str) = match a.repeat {
+                .Off => (.Repeat, "Repeat, off")
+                .All => (.Repeat, "Repeat, all")
+                .One => (.RepeatOne, "Repeat, one")
+            }
+            marked(mut v, "repeat", sign, false, a.repeat != .Off, .Do(.Repeat), name, look)
+        }
+    }
+}
+
+/// Whether the player has Shuffle and Repeat: episodes are heard in their own order, one at a time.
+fn App.mixes(a: App) -> bool { a.playing is .Some(i) && !is_cast(a.tracks[i].id) }
+
+/// A button of the foot's size; what is switched on has its line.
+priv fn marked(mut v: ui.View<Msg>, key: str, sign: Sign, faint: bool, on: bool, msg: Msg, name: str, look: Look) {
+    v.stack(key, ui.Box { w: .Fixed(56.0), h: .Fixed(56.0) }) { mut v =>
+        if on { underline(mut v, 44.0, look) }
+        button(mut v, "button", sign, 28.0, faint, msg, name, look)
+        if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
+    }
 }
 
 /// The song's line, the names' strip, the playing song's card, the buttons and the library's parts. Pause never moves,
@@ -653,6 +691,8 @@ fn foot(a: App, mut v: ui.View<Msg>, look: Look) {
     let open = of_song(p.place)
     let none = a.playing is .None
     v.col("foot", ui.Box { h: .Fixed(a.foot_height(p.place)) }) { mut v =>
+        if a.bar() > 0.0 { undo_bar(a, mut v, look) }
+        if a.aside(p.place) { return }
         if open { track(a, mut v, true, LINE, 24.0, look) }
         // The gap is the arrow's place.
         v.row("names", ui.Box { h: .Fixed(if open { NAMES } else { HANDLE }), gap: 56.0, align: .Center, pad: ui.Insets.xy(if open { 24.0 } else { 16.0 }, 0.0) }) { mut v => names(a, mut v, p, look) }
@@ -673,12 +713,7 @@ fn foot(a: App, mut v: ui.View<Msg>, look: Look) {
             v.spacer("c", .Fill, .Fixed(1.0))
             button(mut v, "next", .Next, 28.0, none || (a.last && !a.more_comes()), .Next, "Next", look)
             v.spacer("d", .Fixed(5.0), .Fixed(1.0))
-            v.stack("queue", ui.Box { w: .Fixed(56.0), h: .Fixed(56.0) }) { mut v =>
-                let shown = p.place is .Queue
-                if shown { underline(mut v, 44.0, look) }
-                button(mut v, "button", .Queue, 28.0, none, .Queue, "Queue", look)
-                if shown { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
-            }
+            marked(mut v, "queue", .Queue, none, p.place is .Queue, .Queue, "Queue", look)
         }
         if a.parted(p.place) { parts(a, mut v, p.place, look) }
     }
@@ -708,33 +743,38 @@ fn parts(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
     }
 }
 
-/// The arrow and Undo stay inside the small player's strip. On song pages they reach past the times, which need less room.
-fn handles(a: App, mut v: ui.View<Msg>, place: Place, bottom: f32, look: Look) {
-    let open = of_song(place)
-    // Where the strip begins, and how high it is.
-    let (top, tall): (f32, f32) = if open { (LINE, NAMES) } else { (0.0, HANDLE) }
-    if a.full() > a.peek() {
-        let from = top
-        v.col("arrow", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: bottom - from - 48.0 } }) { mut v =>
-            v.stack("fold", ui.Box { w: .Fixed(56.0), h: .Fixed(48.0) }) { mut v =>
-                v.col("mark", ui.Box { pad: ui.Insets { left: 17.0, top: top - from + if open { 0.0 } else { (HANDLE - 22.0) / 2.0 }, right: 17.0, bottom: 0.0 } }) { mut v => icon(mut v, if a.open() { .Down } else { .Up }, 22.0, false, look) }
-                v.button_box("press", "Menu", .Fixed(56.0), .Fixed(48.0), look.press, .Fold)
+/// What was just done, in a band of its own over the foot: what it was, the way back, and a way to put the band away.
+fn undo_bar(a: App, mut v: ui.View<Msg>, look: Look) {
+    let .Some(u) = a.undo else { return }
+    let band = v.style(ui.Style { bg: fill(look.accent.trace), border_w: 1.4, border: fill(look.accent.main), radius: 8.0 })
+    v.col("bar", ui.Box { h: .Fixed(BAR), pad: ui.Insets.xy(8.0, 4.0) }) { mut v =>
+        v.row("band", ui.Box { h: .Fixed(BAR - 8.0), gap: 4.0, align: .Center, pad: ui.Insets { left: 14.0, top: 0.0, right: 0.0, bottom: 0.0 }, style: band }) { mut v =>
+            v.text_box("done", u.says, .Fill, .Fixed(20.0), look.title)
+            v.stack("take", ui.Box { w: .Fixed(112.0), h: .Fixed(48.0) }) { mut v =>
+                let solid = v.style(ui.Style { bg: fill(look.accent.main), corners: .Capsule })
+                v.row("mark", ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, justify: .Center, style: solid }) { mut v =>
+                    sign_in(mut v, .Undo, 22.0, BLACK)
+                    let dark = ink(mut v, BLACK, 17.0, ui.FACE_REGULAR, .Left)
+                    v.text_box("says", "Undo", .Hug, .Fixed(22.0), dark)
+                    v.decorative()
+                }
+                v.button_box("press", "Undo", .Fixed(112.0), .Fixed(48.0), look.press, .Undo)
             }
+            button(mut v, "dismiss", .Wipe, 24.0, false, .Dismiss, "Dismiss", look)
         }
     }
-    if a.held is .None && a.undoable() {
-        let from: f32 = if open { 10.0 } else { 0.0 }
-        v.col("undo", ui.Box { h: .Fill, justify: .End, align: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 16.0, bottom: bottom - from - 48.0 } }) { mut v =>
-            v.stack("take", ui.Box { w: .Fixed(96.0), h: .Fixed(48.0) }) { mut v =>
-                v.col("strip", ui.Box { pad: ui.Insets { left: 0.0, top: top - from, right: 0.0, bottom: 0.0 } }) { mut v =>
-                    v.row("mark", ui.Box { h: .Fixed(tall), gap: 6.0, align: .Center, justify: .Center }) { mut v =>
-                        icon(mut v, .Undo, 18.0, false, look)
-                        let lit = ink(mut v, look.accent.lit, 14.0, ui.FACE_REGULAR, .Left)
-                        v.text_box("says", "Undo", .Hug, .Fixed(18.0), lit)
-                        v.decorative()
-                    }
-                }
-                v.button_box("press", "Undo", .Fixed(96.0), .Fixed(48.0), look.press, .Undo)
+}
+
+/// The arrow stays inside the small player's strip. On song pages it reaches past the times, which need less room.
+fn handles(a: App, mut v: ui.View<Msg>, place: Place, bottom: f32, look: Look) {
+    let open = of_song(place)
+    // Where the strip begins.
+    let top: f32 = if open { LINE } else { 0.0 }
+    if a.full() > a.peek() {
+        v.col("arrow", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: bottom - top - 48.0 } }) { mut v =>
+            v.stack("fold", ui.Box { w: .Fixed(56.0), h: .Fixed(48.0) }) { mut v =>
+                v.col("mark", ui.Box { pad: ui.Insets { left: 17.0, top: if open { 0.0 } else { (HANDLE - 22.0) / 2.0 }, right: 17.0, bottom: 0.0 } }) { mut v => icon(mut v, if a.open() { .Down } else { .Up }, 22.0, false, look) }
+                v.button_box("press", "Menu", .Fixed(56.0), .Fixed(48.0), look.press, .Fold)
             }
         }
     }
@@ -757,10 +797,10 @@ fn names(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
             v.text_box("title", e.title, .Fill, .Fixed(18.0), lit)
             v.text_box("artist", e.artist, .Fill, .Fixed(18.0), right)
         }
-    } else if a.undo is .Some(u) {
-        let arrow = a.full() > a.peek()
+    } else if !a.undoable() && a.undo is .Some(u) {
+        // What has no way back is only said here; the rest has its bar.
         v.text_box("done", u.says, .Fill, .Fixed(18.0), look.soft)
-        if a.undoable() || arrow { v.spacer("other", .Fill, .Fixed(1.0)) }
+        if a.full() > a.peek() { v.spacer("other", .Fill, .Fixed(1.0)) }
     } else if a.playing is .Some(_) && of_song(p.place) {
         let at = (a.part_done() * a.length.to_f32()).to_u64()
         v.text_box("at", clock(if a.line is .Some(_) { at } else { a.ms }), .Fill, .Fixed(18.0), look.soft)

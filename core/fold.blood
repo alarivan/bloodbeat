@@ -85,11 +85,10 @@ fn App.menu(a: App) -> Vec<Vec<Act>> {
             row.push(.After)
         }
         .List(_) => for act in [Act.Shuffle, .After, .Rename, .Delete] { row.push(act) }
+        // Shuffle and Repeat are buttons on the player itself.
         .Player => if cast { row = [Act.Delete] } else {
             row.push(.AddTo)
             if artist { row.push(.Artist) }
-            row.push(.Mix)
-            row.push(a.repeat_act())
         }
         .Queue => if a.playing is .Some(i) && is_cast(a.tracks.view_of()[i].id) {
             row = [Act.Clear]
@@ -193,7 +192,9 @@ pub fn App.grabs(a: App, y: f32) -> bool {
     if a.naming is .Some(_) || a.picking is .Some(_) || a.full() <= a.peek() { return false }
     let foot = a.height - a.bottom - a.foot_height(a.top_place())
     // The player's line is for moving in the song.
-    let line = of_song(a.top_place()) && y >= foot && y < foot + LINE
+    // The bar of Undo lies over it.
+    let top = foot + a.bar()
+    let line = of_song(a.top_place()) && y >= top && y < top + LINE
     y >= foot - a.out() && !line
 }
 

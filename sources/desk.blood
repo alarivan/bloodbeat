@@ -20,6 +20,8 @@ pub enum Talking {
     BrainzProfile(bloodbeat.sources.musicbrainz.Profile)
     BrainzAlbum(bloodbeat.sources.musicbrainz.One)
     Liner(bloodbeat.sources.musicbrainz.Liner)
+    Whole(bloodbeat.sources.deezer.Whole)
+    Works(bloodbeat.sources.deezer.Works)
     Known(bloodbeat.sources.musicbrainz.Known)
     Lyrics(bloodbeat.sources.lrclib.Ask)
     Check(bloodbeat.sources.torbox.Check)
@@ -117,6 +119,15 @@ fn deezer(q: bloodbeat.sources.Question) -> Talking fails { bloodbeat.sources.Tr
             if song.record.is_empty() || song.artist.is_empty() { fail .Nothing }
             .Liner(bloodbeat.sources.musicbrainz.about(song))
         }
+        "whole" => {
+            let .Some(song) = q.song else { fail .Nothing }
+            if song.record.is_empty() || song.artist.is_empty() { fail .Nothing }
+            .Whole(bloodbeat.sources.deezer.whole(song.record, song.artist, q.have.clone()))
+        }
+        "works" => {
+            if q.text.is_empty() { fail .Nothing }
+            .Works(bloodbeat.sources.deezer.works(q.text, q.have.clone()))
+        }
         "isrc" => .Known(bloodbeat.sources.musicbrainz.known(q.text)),
         "named" => .Known(bloodbeat.sources.musicbrainz.known_artist(q.text)),
         _ => fail .Nothing,
@@ -148,6 +159,8 @@ impl bloodbeat.sources.Talk for Talking {
             .BrainzProfile(a) => a.first(),
             .BrainzAlbum(a) => a.first(),
             .Liner(a) => a.first(),
+            .Whole(a) => a.first(),
+            .Works(a) => a.first(),
             .Known(a) => a.first(),
             .Lyrics(a) => a.first(),
             .Check(a) => a.first(),
@@ -200,6 +213,8 @@ impl bloodbeat.sources.Talk for Talking {
             .BrainzProfile(a) => told(mut t, move a, reply) { move a => .BrainzProfile(move a) }?,
             .BrainzAlbum(a) => told(mut t, move a, reply) { move a => .BrainzAlbum(move a) }?,
             .Liner(a) => told(mut t, move a, reply) { move a => .Liner(move a) }?,
+            .Whole(a) => told(mut t, move a, reply) { move a => .Whole(move a) }?,
+            .Works(a) => told(mut t, move a, reply) { move a => .Works(move a) }?,
             .Known(a) => told(mut t, move a, reply) { move a => .Known(move a) }?,
             .Lyrics(a) => told(mut t, move a, reply) { move a => .Lyrics(move a) }?,
             .Check(a) => told(mut t, move a, reply) { move a => .Check(move a) }?,

@@ -196,15 +196,19 @@ impl bloodbeat.sources.Talk for Profile {
 }
 
 priv fn Profile.done(mut t: Profile) -> bloodbeat.sources.Found {
-    t.sleeves.sort_by { a, b => (b.release_date ?? "").cmp(a.release_date ?? "") }
-    let who = t.found.artists[0].name.clone()
-    let who_id = t.found.artists[0].id.clone()
-    for s in t.sleeves {
-        let a = album_of(s, Face { id: 0, name: who.clone(), picture_big: .None })
-        a.artist_id = who_id.clone()
-        t.found.albums.push(a)
-    }
+    let who = t.found.artists[0].clone()
+    releases(mut t.found.albums, mut t.sleeves, who)
     std.mem.replace(mut t.found, bloodbeat.sources.Found {})
+}
+
+/// An artist's own list names no artist on its records: they are `who`'s. The newest first.
+priv fn releases(mut out: Vec<bloodbeat.sources.Album>, mut sleeves: Vec<Sleeve>, who: bloodbeat.sources.Artist) {
+    sleeves.sort_by { a, b => (b.release_date ?? "").cmp(a.release_date ?? "") }
+    for s in sleeves {
+        let a = album_of(s, Face { id: 0, name: who.name.clone(), picture_big: .None })
+        a.artist_id = who.id.clone()
+        out.push(a)
+    }
 }
 
 /// An album and its songs in order. Only the track list has their ISRCs and numbers, and only the album its name,
@@ -228,18 +232,165 @@ impl bloodbeat.sources.Talk for Tracks {
             return .Send(get("album/${t.n}/tracks?limit=500"))
         }
         let page: Page<Track> = answer(reply)?
-        for x in page.data {
-            let s = song(x)
-            s.album = head.id.clone()
-            s.record = head.title.clone()
-            s.cover = head.cover.clone()
-            s.year = head.year
-            t.songs.push(s)
-        }
+        on_record(mut t.songs, page.data, head)
         if page.next is .Some(url) && t.songs.len() < MOST { return .Send(bloodbeat.sources.Request { url: url.clone() }) }
         let found = bloodbeat.sources.Found { songs: std.mem.replace(mut t.songs, []) }
         if std.mem.replace(mut t.head, .None) is .Some(a) { found.albums.push(a) }
         .Done(found)
+    }
+}
+
+/// An album's tracks, which do not say what they are on.
+priv fn on_record(mut out: Vec<bloodbeat.sources.Song>, tracks: Vec<Track>, head: bloodbeat.sources.Album) {
+    for x in tracks {
+        let s = song(x)
+        s.album = head.id.clone()
+        s.record = head.title.clone()
+        s.cover = head.cover.clone()
+        s.year = head.year
+        out.push(s)
+    }
+}
+
+/// Lengths further apart than this are two recordings.
+const NEAR_MS: u64 = 5000
+
+/// Whether two lengths can be one recording's; an unknown one says nothing.
+pub fn near(a: u64, b: u64) -> bool { a == 0 || b == 0 || std.num.max<u64>(a, b) - std.num.min<u64>(a, b) <= NEAR_MS }
+
+/// Whether two songs of one artist are one track: by its number, or by title and length.
+pub fn same_track(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {
+    if !a.isrc.is_empty() && a.isrc == b.isrc { return true }
+    near(a.ms, b.ms) && bloodbeat.sources.lrclib.titled(a.title) == bloodbeat.sources.lrclib.titled(b.title)
+}
+
+/// Whether each of `have` has a track of its own among `songs`.
+priv fn holds(songs: [bloodbeat.sources.Song], have: [bloodbeat.sources.Song]) -> bool {
+    let taken: Set<u64> = Set.new()
+    for h in have {
+        let found = for i in 0..songs.len() {
+            if !taken.contains(i) && same_track(h, songs[i]) {
+                let _ = taken.insert(i)
+                break true
+            }
+        } else { false }
+        if !found { return false }
+    }
+    true
+}
+
+/// No more than this many albums or artists of one name are read through for the right one.
+const TRIES: u64 = 3
+
+/// The whole of an album the owner has songs of: looked for by its names, and given only where all of `have` are on it.
+pub struct Whole {
+    title: str
+    artist: str
+    have: Vec<bloodbeat.sources.Song>
+    /// Those that may be it and are not read yet, the likeliest last.
+    left: Vec<Sleeve> = []
+    head: Option<bloodbeat.sources.Album> = .None
+    songs: Vec<bloodbeat.sources.Song> = []
+}
+
+/// The album `title` by `artist`, with `have` on it; `have` is not sent.
+pub fn whole(title: str, artist: str, move have: Vec<bloodbeat.sources.Song>) -> Whole { Whole { title: title.clone(), artist: artist.clone(), have: move have } }
+
+priv fn Whole.next(mut t: Whole) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+    let s = t.left.pop() catch { std.NotFound { .. } => fail .Nothing }
+    let .Some(by) = s.artist else { fail .Unreadable }
+    t.head = .Some(album_of(s, by))
+    t.songs.clear()
+    .Send(get("album/${s.id}/tracks?limit=500"))
+}
+
+impl bloodbeat.sources.Talk for Whole {
+    fn first(t: Self) -> bloodbeat.sources.Request {
+        get("search/album?limit=25&q=${bloodbeat.sources.escape("${lead(t.artist)} ${unedited(t.title)}")}")
+    }
+
+    fn hear(mut t: Self, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        let .Some(head) = t.head else {
+            let page: Page<Sleeve> = answer(reply)?
+            // The same edition, or one with no mark of its own; another's songs would pass for his.
+            for rank in [3u64, 2] {
+                for s in page.data {
+                    if t.left.len() < TRIES && s.artist is .Some(by) && is_by(by.name, t.artist) && standing(t.title, s.title) == rank { t.left.push(s.clone()) }
+                }
+            }
+            t.left.reverse()
+            return t.next()?
+        }
+        let page: Page<Track> = answer(reply)?
+        on_record(mut t.songs, page.data, head)
+        if page.next is .Some(url) && t.songs.len() < MOST { return .Send(bloodbeat.sources.Request { url: url.clone() }) }
+        if !holds(t.songs, t.have) { return t.next()? }
+        .Done(bloodbeat.sources.Found { songs: std.mem.replace(mut t.songs, []), albums: [head.clone()] })
+    }
+}
+
+/// The top songs and every record of the artist of a name, told apart from others of that name by what the owner has.
+pub struct Works {
+    name: str
+    have: Vec<bloodbeat.sources.Song>
+    /// Those of the name not read yet, the likeliest last.
+    left: Vec<Face> = []
+    face: Option<bloodbeat.sources.Artist> = .None
+    /// Whether the top songs of `face` are read.
+    topped: bool = false
+    top: Vec<bloodbeat.sources.Song> = []
+    sleeves: Vec<Sleeve> = []
+}
+
+/// The works of `name`, who sings or made some of `have`; `have` is not sent.
+pub fn works(name: str, move have: Vec<bloodbeat.sources.Song>) -> Works { Works { name: name.clone(), have: move have } }
+
+priv fn Works.next(mut t: Works) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+    let f = t.left.pop() catch { std.NotFound { .. } => fail .Nothing }
+    t.face = .Some(artist_of(f))
+    t.topped = false
+    t.top.clear()
+    t.sleeves.clear()
+    .Send(get("artist/${f.id}/top?limit=50"))
+}
+
+/// Whether one of the owner's records or songs is among this artist's.
+priv fn Works.theirs(t: Works) -> bool {
+    let records: Set<str> = Set.new()
+    for s in t.sleeves { let _ = records.insert(folded(unedited(s.title))) }
+    let titles: Set<str> = Set.new()
+    for s in t.top { let _ = titles.insert(bloodbeat.sources.lrclib.titled(s.title)) }
+    for h in t.have {
+        if (!h.record.is_empty() && records.contains(folded(unedited(h.record)))) || titles.contains(bloodbeat.sources.lrclib.titled(h.title)) { return true }
+    }
+    false
+}
+
+impl bloodbeat.sources.Talk for Works {
+    fn first(t: Self) -> bloodbeat.sources.Request { get("search/artist?limit=10&q=${bloodbeat.sources.escape(t.name)}") }
+
+    fn hear(mut t: Self, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        let .Some(face) = t.face else {
+            let page: Page<Face> = answer(reply)?
+            for f in page.data {
+                if folded(f.name) == folded(t.name) && t.left.len() < TRIES { t.left.push(f.clone()) }
+            }
+            t.left.reverse()
+            return t.next()?
+        }
+        if !t.topped {
+            let page: Page<Track> = answer(reply)?
+            for x in page.data { t.top.push(song(x)) }
+            t.topped = true
+            return .Send(get("artist/${number(face.id)}/albums?limit=100"))
+        }
+        let page: Page<Sleeve> = answer(reply)?
+        for x in page.data { t.sleeves.push(x.clone()) }
+        if page.next is .Some(url) && t.sleeves.len() < MOST { return .Send(bloodbeat.sources.Request { url: url.clone() }) }
+        if !t.theirs() { return t.next()? }
+        let found = bloodbeat.sources.Found { songs: std.mem.replace(mut t.top, []), artists: [face.clone()] }
+        releases(mut found.albums, mut t.sleeves, face.clone())
+        .Done(move found)
     }
 }
 

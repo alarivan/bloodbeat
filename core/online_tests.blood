@@ -395,7 +395,7 @@ test "Save puts a song, an album and an artist in the library, and each can be u
     does(mut a, .Tile(tile_of(a, .FarAlbum(0))))
     let saved = a.written()
     does(mut a, .Do(.Saved))
-    assert a.kept.albums.is_empty() && a.undo is .Some(u) && u.says == "Taken out"
+    assert a.kept.albums.is_empty() && a.undo is .Some(u) && u.says.starts_with("Taken out: ")
     does(mut a, .Undo)
     assert a.written() == saved
     does(mut a, .Part(.Lists))
@@ -531,4 +531,98 @@ test "without a connection the album is asked about again at its next opening" {
     a.wishes.clear()
     does(mut a, .Tile(tile_of(a, .Album(0))))
     assert abouts_asked(a) == 1
+}
+
+/// A track as a catalogue lists it on an album.
+fn listing(n: u64, title: str, artist: str) -> bloodbeat.sources.Song {
+    bloodbeat.sources.Song { id: "deezer:$n", title: title.clone(), artist: artist.clone(), record: "Homogenic", number: n, ms: 180_000 }
+}
+
+/// The second track of an album is the only one on the phone, its page open.
+fn one_of_three() -> App fails { std.json.Bad } {
+    let song = own(1, "Jóga", "Björk", 180_000)
+    song.record = "Homogenic"
+    song.number = 2
+    let a = holding([song])?
+    does(mut a, .Part(.Albums))
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    a
+}
+
+test "an album he has one song of shows it all in order, his own in its place, and asks once" {
+    let a = one_of_three()?
+    let n = asked(a, "deezer", "whole")
+    assert on_page(a, 1) == ["phone:1"] && a.pages[1].rows.contains(Row.Wait)
+    assert a.questions.get_view(n) is .Some(q) && q.song is .Some(s) && s.record == "Homogenic" && s.artist == "Björk" && s.id == "" && q.text == ""
+    answer(mut a, n, bloodbeat.sources.Found { songs: [listing(10, "Hunter", "Björk"), listing(11, "Joga", "Björk"), listing(12, "Bachelorette", "Björk")] })
+    assert on_page(a, 1) == ["deezer:10", "phone:1", "deezer:12"] && !a.pages[1].rows.contains(Row.Wait)
+    assert a.album_line(a.pages[1], 0) == "Album · 3 songs · 9 min" && marks_phones(a, a.pages[1])
+    does(mut a, .Song(0))
+    assert a.queue == ["deezer:10", "phone:1", "deezer:12"]
+    assert sources_of(a, "deezer:10")? == ["youtube"]
+    does(mut a, .Back)
+    a.wishes.clear()
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    assert on_page(a, 1).len() == 3 && asked(a, "deezer", "whole") == std.u64.MAX
+}
+
+test "an album no catalogue surely has shows only his; without a connection it is asked again" {
+    let a = one_of_three()?
+    fails(mut a, asked(a, "deezer", "whole"), "offline")
+    assert on_page(a, 1) == ["phone:1"] && !a.pages[1].rows.contains(Row.Wait)
+    does(mut a, .Back)
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    fails(mut a, asked(a, "deezer", "whole"), "nothing")
+    does(mut a, .Back)
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    assert on_page(a, 1) == ["phone:1"] && asked(a, "deezer", "whole") == std.u64.MAX
+}
+
+test "songs that come above the one at the top of the screen leave it there" {
+    let had = [own(i, "Song $i", "Björk", 180_000) for i in 0..20]
+    for s in mut had { s.album = "al"; s.record = "Homogenic" }
+    let a = holding(had)?
+    does(mut a, .Part(.Albums))
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    let _ = a.pages[1].list.scroll_to(ui.engine.height_units(a.head()))
+    let first = a.pages[1].songs[0]
+    let y = on_song(a, 0)
+    let songs = [listing(20 + i, "Song $i", "Björk") for i in 0..20]
+    songs.insert(0, listing(10, "Hunter", "Björk"))?
+    answer(mut a, asked(a, "deezer", "whole"), bloodbeat.sources.Found { songs: move songs })
+    assert a.pages[1].songs[1] == first && on_song(a, 1) == y
+}
+
+test "an artist's page has his songs first, then the top ones, and the records he has not" {
+    let song = own(1, "Jóga", "Björk", 180_000)
+    song.record = "Homogenic"
+    let a = holding([song])?
+    a.go(.Artist("Björk"))
+    assert asked(a, "deezer", "works") != std.u64.MAX && a.questions.get_view(asked(a, "deezer", "works")) is .Some(q) && q.text == "Björk"
+    let records: Vec<bloodbeat.sources.Album> = [
+        bloodbeat.sources.Album { id: "deezer:1", title: "Post", artist: "Björk", year: 1995 }
+        bloodbeat.sources.Album { id: "deezer:2", title: "Homogenic", artist: "Björk", year: 1997 }
+        bloodbeat.sources.Album { id: "deezer:3", title: "Isobel", artist: "Björk", kind: .Single }
+    ]
+    answer(mut a, asked(a, "deezer", "works"), bloodbeat.sources.Found { songs: [listing(10, "Hyperballad", "Björk"), listing(11, "Joga", "Björk")], albums: move records })
+    assert on_page(a, 1) == ["phone:1", "deezer:10"]
+    let p = a.pages[1]
+    assert p.rows.contains(Row.Word(.Albums)) && p.rows.contains(Row.Word(.Singles))
+    assert p.tiles.contains(Tile.Album(0)) && p.tiles.len() == 5
+    assert [p.albums[k].title.clone() for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))] == ["Post", "Isobel"]
+    // A record he has not opens whole at the catalogue it was found in.
+    let post: u64 = 0
+    for k in 0..p.albums.len() { if p.albums[k].title == "Post" { post = k } }
+    does(mut a, .Tile(tile_of(a, .FarAlbum(post))))
+    assert a.questions.get_view(asked(a, "deezer", "album")) is .Some(q) && q.text == "deezer:1"
+}
+
+test "an album at a source has his own copy in its track's place, before it answers too" {
+    let song = own(1, "Jóga", "Björk", 180_000)
+    song.record = "Homogenic"
+    let a = holding([song])?
+    a.open_shelf(Shelf { id: "youtube:H", kind: "album", name: "Homogenic", by: "Björk" })
+    assert on_page(a, 1) == ["phone:1"] && a.pages[1].rows == [Row.Head, .Song(0), .Wait]
+    answer(mut a, asked(a, "youtube", "album"), bloodbeat.sources.Found { songs: [far("youtube:1", "Hunter", "Björk", 180_000), far("youtube:2", "Jóga", "Björk", 181_000)] })
+    assert on_page(a, 1) == ["youtube:1", "phone:1"]
 }

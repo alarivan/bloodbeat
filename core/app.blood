@@ -19,6 +19,8 @@ const BORDER: f32 = 1.0
 const UNDER_BORDER: f32 = 6.0
 const LAST: f32 = 10.0
 const TABS: f32 = OVER + BORDER + UNDER_BORDER + PART + LAST
+/// The band over the foot that says what was done, with Undo.
+const BAR: f32 = 64.0
 /// A screen lower than this has no room for the library's parts on every page.
 const LOW: f32 = 512.0
 
@@ -41,7 +43,7 @@ const KEPT_SMALL: u64 = 64
 /// A finger this long on a song holds it.
 const HOLD_NS: u64 = 420_000_000
 /// How long a thing done can be undone.
-const UNDO_NS: u64 = 6_000_000_000
+const UNDO_NS: u64 = 10_000_000_000
 /// How far a finger goes before it is no tap.
 const SLOP: f32 = 8.0
 /// A finger at rest this long no longer flicks.
@@ -71,6 +73,8 @@ pub enum Msg {
     /// The name in the field is done.
     Named
     Undo
+    /// Puts the bar of Undo away; what was done stays done.
+    Dismiss
     Back
     /// The player, over the page it was opened from.
     Open
@@ -284,6 +288,8 @@ pub struct App {
     erased: Vec<str> = []
     /// What Deezer said of the albums opened last, by album id; empty while it is asked. Not written down.
     abouts: Map<str, bloodbeat.sources.About> = Map.new()
+    /// What catalogues have of the library's albums and artists opened so far, by `whole_key`.
+    wholes: Map<str, Whole> = Map.new()
     words: Words = Words {}
     /// When the player told `ms`.
     told: u64 = 0
@@ -595,7 +601,8 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
         anew = true
         a.settle()
     }
-    if a.undo is .Some(u) && a.clock >= u.until { a.undo = .None; anew = true }
+    let over = a.undo is .Some(u) && a.clock >= u.until
+    if over { a.say(.None); anew = true }
     anew
 }
 
@@ -651,10 +658,20 @@ fn App.loosen(mut a: App) {
     }
 }
 
-/// Says what was done, with a way back.
+/// Says what was done, with a way back where there is one.
 fn App.done(mut a: App, says: str, move lists: Option<Vec<Playlist>>, added: Option<(u64, u64)>) {
-    a.undo = .Some(Undo { says: says.clone(), lists: move lists, added, until: a.clock + UNDO_NS })
+    a.say(.Some(Undo { says: says.clone(), lists: move lists, added, until: a.clock + UNDO_NS }))
 }
+
+/// What was just done is said, or no more. The bar of Undo takes its room from the pages, or gives it back.
+fn App.say(mut a: App, move undo: Option<Undo>) {
+    let had = a.bar()
+    a.undo = move undo
+    if a.bar() != had { a.lay() }
+}
+
+/// The height of the bar of Undo, while there is one.
+fn App.bar(a: App) -> f32 { if a.undoable() { BAR } else { 0.0 } }
 
 /// The songs a deed is for: the held one, the playing one in the player, or all of the page.
 fn App.meant(a: App) -> Vec<u64> {
@@ -669,7 +686,8 @@ fn App.meant(a: App) -> Vec<u64> {
 fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     if songs.is_empty() { return }
     // What was to play next is gone with the old queue, and so is the way back from it.
-    if a.undo is .Some(u) && (u.added is .Some(_) || u.queue is .Some(_)) { a.undo = .None }
+    let stale = a.undo is .Some(u) && (u.added is .Some(_) || u.queue is .Some(_))
+    if stale { a.say(.None) }
     a.queue = [a.tracks[i].id.clone() for i in songs]
     a.order = .None
     a.last = from + 1 == songs.len()
@@ -738,7 +756,8 @@ fn App.act(mut a: App, act: Act) {
             for id in rest { a.queue.push(id.clone()) }
             a.wishes.push(.Add(at))
             a.last = false
-            a.done("Plays next", .None, .Some((at, songs.len())))
+            let what = if songs.len() == 1 { a.tracks[songs[0]].title.clone() } else { "${songs.len()} songs" }
+            a.done("Plays next: $what", .None, .Some((at, songs.len())))
         }
         .AddTo => {
             let songs = a.meant()
@@ -753,7 +772,7 @@ fn App.act(mut a: App, act: Act) {
             if a.top_place() is .Queue { return a.queue_remove(i) }
             let .List(id) = a.pages[a.pages.len() - 1].place else { return }
             let .Some(at) = a.list_at(id) else { return }
-            a.done("Removed", .Some(a.kept.lists.clone()), .None)
+            a.done("Removed ${a.kept.lists[at].songs[i].title}", .Some(a.kept.lists.clone()), .None)
             a.kept.lists[at].songs = [a.kept.lists[at].songs[x].clone() for x in 0..a.kept.lists[at].songs.len() if x != i]
             a.shut()
             a.held = .None
@@ -824,8 +843,8 @@ fn App.named(mut a: App) {
     let .Some(n) = std.mem.replace<Option<Naming>>(mut a.naming, .None) else { return }
     let before = a.kept.lists.clone()
     if n.list is .Some(id) {
-        if a.list_at(id) is .Some(at) { a.kept.lists[at].name = move name }
-        a.done("Renamed", .Some(move before), .None)
+        if a.list_at(id) is .Some(at) { a.kept.lists[at].name = name.clone() }
+        a.done("Renamed to $name", .Some(move before), .None)
     } else {
         let id = a.kept.next
         a.kept.next += 1
@@ -833,7 +852,8 @@ fn App.named(mut a: App) {
         for l in before { a.kept.lists.push(l.clone()) }
         if n.songs.is_empty() {
             // An older way back would take the new playlist with it.
-            if a.undo is .Some(u) && u.lists is .Some(_) { a.undo = .None }
+            let stale = a.undo is .Some(u) && u.lists is .Some(_)
+            if stale { a.say(.None) }
             a.go(.List(id))
         } else {
             a.add_to(0, n.songs)
@@ -883,6 +903,8 @@ fn App.take_back(mut a: App) {
             a.wishes.push(.Drop { at: from, count: end - from })
         }
     }
+    // The bar's room goes back to the page.
+    a.lay()
 }
 
 impl ui.App<Msg> for App {
@@ -950,6 +972,7 @@ impl ui.App<Msg> for App {
             .Do(act) => a.act(act)
             .Named => a.named()
             .Undo => a.take_back()
+            .Dismiss => a.say(.None)
             .Back => if a.open() { a.shut() } else { a.leave() }
             .Open => if a.playing is .Some(_) { a.shut_now(); a.go(.Player) }
             .Queue => if a.top_place() is .Queue { a.leave() } else if a.playing is .Some(_) { a.go(.Queue) }
@@ -1087,6 +1110,17 @@ fn App.pictures_of(a: App, p: Page, mut out: Vec<str>) {
 fn App.head_covers(a: App, p: Page) -> Vec<str> {
     match p.place {
         .List(_) => a.quilt(p.songs)
+        // His own copy's, the first track being perhaps one he has not; where his has none, the catalogue's.
+        .Album(id) => {
+            for x in a.albums {
+                if x.id != id { continue }
+                let own = a.tracks[x.songs[0]].cover.clone()
+                if !own.is_empty() { return [own] }
+                for i in p.songs { if i != GONE && !a.tracks[i].cover.is_empty() { return [a.tracks[i].cover.clone()] } }
+                return [own]
+            }
+            []
+        }
         .Far(id) => {
             if a.shelves.get_view(id) is .Some(s) && !s.cover.is_empty() { return [s.cover.clone()] }
             if p.songs.is_empty() { [] } else { [a.tracks[p.songs[0]].cover.clone()] }

@@ -11,6 +11,7 @@ import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import org.bloodlang.ui.BloodView;
 
@@ -131,12 +132,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         if (result != RESULT_OK || data == null || data.getData() == null) return;
+        // The music leaves out what is the podcasts'.
         if (request == 0) Music.choose(getApplicationContext(), data.getData());
-        else {
-            Podcasts.choose(getApplicationContext(), data);
-            // The music leaves out what is now the podcasts'.
-            Music.read(getApplicationContext());
-        }
+        else if (Podcasts.choose(getApplicationContext(), data)) Music.read(getApplicationContext());
+        else Toast.makeText(this, "That folder holds your music. Choose one with only podcasts.", Toast.LENGTH_LONG).show();
     }
 
     @Override protected void onDestroy() {

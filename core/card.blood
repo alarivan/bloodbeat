@@ -14,14 +14,16 @@ fn card(a: App, mut v: ui.View<Msg>, look: Look) {
     v.row("card", ui.Box { h: .Fixed(CARD), align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 8.0, bottom: 0.0 } }) { mut v =>
         let wide = COVER + 12.0 + names
         v.stack("now", ui.Box { w: .Fixed(wide), h: .Fixed(CARD) }) { mut v =>
-            let from = a.from()
+            // An episode has a microphone there, since the player behaves otherwise with it; a song says where it is from.
+            let cast = is_cast(t.id)
+            let from = if cast { "" } else { a.from() }
             let phone = phone_id(t.id)
             let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
-            let source: f32 = if from.is_empty() { 0.0 } else {
+            let source: f32 = if cast { 13.0 } else if from.is_empty() { 0.0 } else {
                 let all = v.measure_text(from, font) + 1.0 + if phone { 16.0 } else { 0.0 }
                 std.num.min<f32>(all, std.num.min<f32>(SOURCE, names / 2.0))
             }
-            let between: f32 = if from.is_empty() || t.artist.is_empty() { 0.0 } else { 14.0 }
+            let between: f32 = if source == 0.0 || t.artist.is_empty() { 0.0 } else { 14.0 }
             let artist = std.num.min<f32>(v.measure_text(t.artist, font) + 1.0, std.num.max<f32>(names - source - between, 0.0))
             v.row("mark", ui.Box { h: .Fixed(CARD), gap: 12.0, align: .Center }) { mut v =>
                 v.stack("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v =>
@@ -35,16 +37,19 @@ fn card(a: App, mut v: ui.View<Msg>, look: Look) {
                             let dot = ink(mut v, SOFT, 13.0, ui.FACE_REGULAR, .Center)
                             v.text_box("dot", "·", .Fixed(between), .Fixed(17.0), dot)
                         }
-                        if !from.is_empty() {
+                        if source > 0.0 {
                             v.row("from", ui.Box { w: .Fixed(source), h: .Fixed(17.0), gap: 3.0, align: .Center }) { mut v =>
-                                if phone { sign_in(mut v, .Phone, 13.0, SOFT) }
-                                v.text_box("name", from, .Fill, .Fixed(17.0), look.soft)
+                                if cast { sign_in(mut v, .Podcast, 13.0, SOFT) } else {
+                                    if phone { sign_in(mut v, .Phone, 13.0, SOFT) }
+                                    v.text_box("name", from, .Fill, .Fixed(17.0), look.soft)
+                                }
                             }
                         }
                     }
                 }
             }
-            let spoken = if t.artist.is_empty() { "Player, ${t.title}" } else { "Player, ${t.title}, ${t.artist}" }
+            let kind = if cast { ", podcast" } else { "" }
+            let spoken = if t.artist.is_empty() { "Player, ${t.title}$kind" } else { "Player, ${t.title}, ${t.artist}$kind" }
             v.button_box("press", spoken, .Fixed(wide), .Fixed(CARD), look.press, .Open)
             if !t.artist.is_empty() {
                 let target = std.num.max<f32>(artist, 48.0)
