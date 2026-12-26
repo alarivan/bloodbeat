@@ -3,7 +3,7 @@ namespace bloodbeat.sources.musicbrainz
 
 const API: str = "https://musicbrainz.org/ws/2/"
 /// It wants to be told who asks, and takes at most one request a second: the caller paces.
-const AGENT: str = "Bloodbeat/0.1 ( https://github.com/alarivan )"
+const AGENT: str = "Bloodbeat/0.1 ( https://github.com/alarivan/bloodbeat )"
 /// An artist's releases are followed page by page up to this many.
 const MOST: u64 = 300
 

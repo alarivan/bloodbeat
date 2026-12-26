@@ -60,7 +60,7 @@ fn Ask.request(t: Ask) -> bloodbeat.sources.Request {
         // It refuses a length outside this.
         if secs >= 1 && secs <= 3600 { url.push("&duration=$secs") }
     }
-    bloodbeat.sources.Request { url, headers: [bloodbeat.sources.Header { name: "User-Agent", value: "Bloodbeat/0.1 (Android music player)" }] }
+    bloodbeat.sources.Request { url, headers: [bloodbeat.sources.Header { name: "User-Agent", value: "Bloodbeat/0.1 (https://github.com/alarivan/bloodbeat)" }] }
 }
 
 @derive(std.Json)
