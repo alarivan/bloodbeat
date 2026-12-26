@@ -1,0 +1,726 @@
+/// YouTube Music through InnerTube, the interface of its own apps, with no account or cookies.
+///
+/// What breaks when YouTube changes: lists come out empty or `Unreadable` when a renderer is renamed (see `walk`), every
+/// request is refused when a client version grows too old (`WEB` and `vision`), and songs stop playing when the Vision Pro
+/// client is refused or starts hiding its addresses; then see how Bloodbeat's sister app plays (bloodpipe
+/// `core/play.blood`) or what yt-dlp asks as.
+namespace bloodbeat.sources.youtube
+
+const WEB: str = "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20260218.03.00\",\"hl\":\"en\",\"gl\":\"US\"}}"
+const AGENT: str = "com.google.visionos.youtube/1.04 (RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)"
+/// The search's chips.
+const SONGS: str = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
+const VIDEOS: str = "EgWKAQIQAWoMEA4QChADEAQQCRAF"
+/// A playlist is read no further than this.
+const MOST: u64 = 1000
+/// A version further than this from the song's length is another recording.
+const NEAR: u64 = 5000
+/// Words in a title that make it another recording.
+const VERSIONS: [str; 10] = [" live ", " remix ", " cover ", " karaoke ", " instrumental ", " acoustic ", " sped up ", " slowed ", " nightcore ", " demo "]
+
+const ALBUM: str = "MUSIC_PAGE_TYPE_ALBUM"
+const ARTIST: str = "MUSIC_PAGE_TYPE_ARTIST"
+const PLAYLIST: str = "MUSIC_PAGE_TYPE_PLAYLIST"
+
+@derive(Copy, Eq)
+priv enum Step { Songs, Rest, More, Album, Artist, Top, List, ListMore, Visitor, Player, Isrc, Named, Videos }
+
+pub struct Ask {
+    priv step: Step
+    /// What the next request is about: words, a browse or video id, or a token.
+    priv key: str
+    /// The song looked for, when matching.
+    priv want: bloodbeat.sources.Song
+    priv found: bloodbeat.sources.Found
+}
+
+fn ask(step: Step, key: str) -> Ask {
+    Ask { step, key: key.clone(), want: bloodbeat.sources.Song { id: "", title: "", artist: "" }, found: bloodbeat.sources.Found {} }
+}
+
+fn bare(id: str) -> str { if id.starts_with("youtube:") { id[8..id.len()].clone() } else { id.clone() } }
+
+/// Songs, albums, artists and playlists; `more` of the answer goes to `more`, for songs.
+pub fn search(text: str) -> Ask { ask(.Songs, text) }
+
+pub fn more(token: str) -> Ask { ask(.More, token) }
+
+pub fn album(id: str) -> Ask { ask(.Album, bare(id)) }
+
+pub fn artist(id: str) -> Ask { ask(.Artist, bare(id)) }
+
+pub fn list(id: str) -> Ask { ask(.List, bare(id)) }
+
+pub fn stream(song: bloodbeat.sources.Song) -> Ask { ask(.Visitor, bare(song.id)) }
+
+/// The YouTube song for a song from elsewhere, as the only one in `songs`.
+pub fn r#match(song: bloodbeat.sources.Song) -> Ask {
+    let a = ask(if song.isrc.is_empty() { .Named } else { .Isrc }, "")
+    a.want = song.clone()
+    a
+}
+
+impl bloodbeat.sources.Talk for Ask {
+    fn first(t: Ask) -> bloodbeat.sources.Request { t.request() }
+
+    fn hear(mut t: Ask, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        match t.step {
+            .Visitor => t.visited(reply)?,
+            .Player => t.played(reply)?,
+            _ => t.browsed(reply)?,
+        }
+    }
+}
+
+fn post(url: str, body: str) -> bloodbeat.sources.Request {
+    bloodbeat.sources.Request { method: "POST", url: url.clone(), headers: [bloodbeat.sources.Header { name: "Content-Type", value: "application/json" }], body: body.clone() }
+}
+
+fn web(endpoint: str, fields: str) -> bloodbeat.sources.Request {
+    post("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", "$WEB,$fields}")
+}
+
+fn found_by(text: str, chip: str) -> bloodbeat.sources.Request {
+    web("search", "\"query\":${std.json.encode(text)},\"params\":\"$chip\"")
+}
+
+fn Ask.request(t: Ask) -> bloodbeat.sources.Request {
+    match t.step {
+        .Songs => found_by(t.key, SONGS),
+        .Rest => web("search", "\"query\":${std.json.encode(t.key)}"),
+        .More => post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false&ctoken=${t.key}&continuation=${t.key}&type=next", "$WEB}"),
+        .Album | .Artist | .Top | .List => web("browse", "\"browseId\":${std.json.encode(t.key)}"),
+        .ListMore => web("browse", "\"continuation\":${std.json.encode(t.key)}"),
+        .Visitor => vision_post("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", "${vision("")}}"),
+        // Asked with the visitor's id, by `visited`.
+        .Player => vision_post("", ""),
+        .Isrc => found_by("\"${t.want.isrc}\"", SONGS),
+        .Named => found_by("${t.want.artist} ${t.want.title}", SONGS),
+        .Videos => found_by("${t.want.artist} ${t.want.title}", VIDEOS),
+    }
+}
+
+// Streams.
+
+fn vision(visitor: str) -> str {
+    let c = "{\"context\":{\"client\":{\"clientName\":\"VISIONOS\",\"clientVersion\":\"1.04\",\"clientScreen\":\"WATCH\",\"platform\":\"MOBILE\","
+    c.push("\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice17,1\",\"osName\":\"visionOS\",\"osVersion\":\"26.6.0.23O770\",")
+    c.push("\"visitorData\":${std.json.encode(visitor)},\"hl\":\"en\",\"gl\":\"US\"}}")
+    c
+}
+
+fn vision_post(url: str, body: str) -> bloodbeat.sources.Request {
+    let r = post(url, body)
+    r.headers.push(bloodbeat.sources.Header { name: "User-Agent", value: AGENT })
+    r
+}
+
+/// The body of a good answer. A refusal here is YouTube's, not a matter of a key.
+fn good(reply: bloodbeat.sources.Reply) -> view str from { reply } fails { bloodbeat.sources.Trouble } {
+    if reply.status == 401 || reply.status == 403 { fail .Refused(reply.status) }
+    if reply.status < 200 || reply.status > 299 {
+        let _ = reply.good()?
+    }
+    reply.body
+}
+
+fn read<T: std.Json>(reply: bloodbeat.sources.Reply) -> T fails { bloodbeat.sources.Trouble } {
+    let body = good(reply)?
+    std.json.decode<T>(body) catch { std.json.Bad { .. } => fail .Unreadable }
+}
+
+/// An anonymous visitor's id, new each time: without one, YouTube takes the app for a robot.
+fn Ask.visited(mut t: Ask, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+    let visitor = read<Visit>(reply)?.response_context.visitor_data
+    if visitor.is_empty() { fail .Unreadable }
+    t.step = .Player
+    let body = "${vision(visitor)},\"videoId\":${std.json.encode(t.key)},\"contentCheckOk\":true,\"racyCheckOk\":true}"
+    .Send(vision_post("https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false", body))
+}
+
+fn Ask.played(t: Ask, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+    let answer = read<Player>(reply)?
+    let status = answer.playability_status.status.clone()
+    // It takes the network for a robot's.
+    if status == "LOGIN_REQUIRED" { fail .Refused(403) }
+    if status != "OK" { fail .Nothing }
+    let holds = std.num.parse_u64(answer.streaming_data.expires_in_seconds) ?? 0
+    let streams: Vec<bloodbeat.sources.Stream> = []
+    for i in 0..answer.streaming_data.adaptive_formats.len() {
+        let f = answer.streaming_data.adaptive_formats[i].clone()
+        // Not pictures, dubs or the evened-out copies.
+        if !f.mime_type.starts_with("audio/") || f.url.is_empty() || f.is_drc { continue }
+        if f.audio_track is .Some(track) && !track.audio_is_default { continue }
+        let mime = f.mime_type[0..f.mime_type.find(";") ?? f.mime_type.len()].clone()
+        let headers: Vec<bloodbeat.sources.Header> = [bloodbeat.sources.Header { name: "User-Agent", value: AGENT }]
+        streams.push(bloodbeat.sources.Stream { url: f.url.clone(), headers: move headers, mime: move mime, kbps: f.bitrate / 1000, holds })
+    }
+    if streams.is_empty() { fail .Unreadable }
+    streams.sort_by { a, b => b.kbps.cmp(a.kbps) }
+    .Done(bloodbeat.sources.Found { streams: move streams })
+}
+
+// Everything else is a page of renderers, however deep.
+
+fn Ask.done(mut t: Ask) -> bloodbeat.sources.Turn { .Done(std.mem.replace(mut t.found, bloodbeat.sources.Found {})) }
+
+fn Ask.next(mut t: Ask, step: Step) -> bloodbeat.sources.Turn {
+    t.step = step
+    .Send(t.request())
+}
+
+fn page(reply: bloodbeat.sources.Reply) -> Page fails { bloodbeat.sources.Trouble } {
+    let body = good(reply)?
+    let out = Page {}
+    let json = std.json.Pull.new(body)
+    walk(mut json, mut out) catch { std.json.Bad { .. } => fail .Unreadable }
+    out
+}
+
+fn Ask.browsed(mut t: Ask, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+    let got: Result<Page, bloodbeat.sources.Trouble> = try page(reply)
+    let p = match move got {
+        .Ok(p) => p,
+        // What came before is still worth giving.
+        .Err(why) => {
+            if t.step == .Rest || t.step == .Top || t.step == .ListMore { return t.done() }
+            fail why
+        }
+    }
+    match t.step {
+        .Songs => {
+            add_songs(mut t.found.songs, p)
+            t.found.more = p.next.clone()
+            t.next(.Rest)
+        }
+        .Rest => {
+            if p.card is .Some(card) && !card.title.runs.is_empty() && card.title.runs[0].navigation_endpoint is .Some(nav) {
+                place(mut t.found, nav, text(card.title), card.subtitle, cover(card.thumbnail), false)
+            }
+            for i in 0..p.items.len() {
+                if p.items[i].navigation_endpoint is .Some(nav) {
+                    place(mut t.found, nav, column(p.items[i], 0), subtitle(p.items[i]), cover(p.items[i].thumbnail), false)
+                }
+            }
+            t.done()
+        }
+        .More => {
+            add_songs(mut t.found.songs, p)
+            t.found.more = p.next.clone()
+            t.done()
+        }
+        .Album => {
+            t.album_page(p)?
+            t.done()
+        }
+        .Artist => {
+            t.artist_page(p)?
+            if p.all.is_empty() { return t.done() }
+            t.key = p.all.clone()
+            t.next(.Top)
+        }
+        .Top => {
+            let all: Vec<bloodbeat.sources.Song> = []
+            add_songs(mut all, p)
+            if !all.is_empty() { t.found.songs = move all }
+            t.done()
+        }
+        .List | .ListMore => {
+            if t.step == .List {
+                let .Some(head) = p.head else { fail .Unreadable }
+                let by = head.facepile.avatar_stack_view_model.text.content.clone()
+                if by.is_empty() { by = text(head.strapline_text_one) }
+                t.found.lists.push(bloodbeat.sources.List { id: "youtube:${t.key}", name: text(head.title), by: move by, cover: cover(head.thumbnail) })
+            }
+            add_songs(mut t.found.songs, p)
+            if p.token.is_empty() || t.found.songs.len() >= MOST { return t.done() }
+            t.key = p.token.clone()
+            t.next(.ListMore)
+        }
+        .Isrc | .Named | .Videos => {
+            let songs: Vec<bloodbeat.sources.Song> = []
+            add_songs(mut songs, p)
+            if pick(t.want, songs, t.step == .Isrc, t.step == .Videos) is .Some(i) {
+                let song = songs[i].clone()
+                if t.step == .Isrc { song.isrc = t.want.isrc.clone() }
+                t.found.songs.push(move song)
+                return t.done()
+            }
+            if t.step == .Videos { fail .Nothing }
+            t.next(if t.step == .Isrc { .Named } else { .Videos })
+        }
+        .Visitor | .Player => fail .Unreadable,
+    }
+}
+
+fn Ask.album_page(mut t: Ask, p: Page) fails { bloodbeat.sources.Trouble } {
+    let .Some(head) = p.head else { fail .Unreadable }
+    let parts = text(head.subtitle).split(" • ")
+    let album = bloodbeat.sources.Album {
+        id: "youtube:${t.key}",
+        title: text(head.title),
+        artist: text(head.strapline_text_one),
+        artist_id: linked(head.strapline_text_one, ARTIST),
+        cover: cover(head.thumbnail),
+        year: if parts.is_empty() { 0 } else { year(parts[parts.len() - 1]) },
+        kind: if !parts.is_empty() && is_single(parts[0]) { .Single } else { .Album },
+    }
+    for i in 0..p.items.len() {
+        let .Some(song) = song(p.items[i]) else { continue }
+        song.album = album.id.clone()
+        song.record = album.title.clone()
+        song.cover = album.cover.clone()
+        song.year = album.year
+        if song.artist.is_empty() {
+            song.artist = album.artist.clone()
+            song.artist_id = album.artist_id.clone()
+        }
+        t.found.songs.push(move song)
+    }
+    t.found.albums.push(move album)
+}
+
+fn Ask.artist_page(mut t: Ask, p: Page) fails { bloodbeat.sources.Trouble } {
+    let .Some(head) = p.head else { fail .Unreadable }
+    let id = "youtube:${t.key}"
+    let name = text(head.title)
+    t.found.artists.push(bloodbeat.sources.Artist { id: id.clone(), name: name.clone(), cover: cover(head.thumbnail) })
+    add_songs(mut t.found.songs, p)
+    // shortcut: the ten albums and ten singles the page shows; follow its "More" buttons when a whole discography is wanted.
+    for i in 0..p.tiles.len() {
+        let .Some(nav) = p.tiles[i].two.navigation_endpoint else { continue }
+        let kind = page_type(nav)
+        if kind != ALBUM && kind != ARTIST { continue }
+        let before = t.found.albums.len()
+        place(mut t.found, nav, text(p.tiles[i].two.title), p.tiles[i].two.subtitle, cover(p.tiles[i].two.thumbnail_renderer), p.tiles[i].single)
+        if t.found.albums.len() > before {
+            t.found.albums[before].artist = name.clone()
+            t.found.albums[before].artist_id = id.clone()
+        }
+    }
+}
+
+/// Puts what `nav` leads to among the albums, artists or playlists; `about` is the line under its name.
+fn place(mut found: bloodbeat.sources.Found, nav: Nav, move name: str, about: Text, move art: str, single: bool) {
+    let .Some(to) = nav.browse_endpoint else { return }
+    let id = "youtube:${to.browse_id}"
+    let kind = page_type(nav)
+    let parts = text(about).split(" • ")
+    // What is left after the word for what it is, and the year.
+    let by = ""
+    let when: u64 = 0
+    for i in 0..parts.len() {
+        if parts[i] == "Album" || parts[i] == "Single" || parts[i] == "EP" || parts[i] == "Playlist" { continue }
+        if year(parts[i]) > 0 { when = year(parts[i]) } else if by.is_empty() { by = parts[i].clone() }
+    }
+    if kind == ALBUM {
+        let one = single || (!parts.is_empty() && is_single(parts[0]))
+        found.albums.push(bloodbeat.sources.Album {
+            id: move id, title: move name, artist: move by, artist_id: linked(about, ARTIST), cover: move art, year: when,
+            kind: if one { .Single } else { .Album },
+        })
+    } else if kind == ARTIST {
+        found.artists.push(bloodbeat.sources.Artist { id: move id, name: move name, cover: move art })
+    } else if kind == PLAYLIST {
+        found.lists.push(bloodbeat.sources.List { id: move id, name: move name, by: move by, cover: move art })
+    }
+}
+
+fn is_single(word: str) -> bool { word == "Single" || word == "EP" }
+
+fn add_songs(mut songs: Vec<bloodbeat.sources.Song>, p: Page) {
+    for i in 0..p.items.len() {
+        if song(p.items[i]) is .Some(s) { songs.push(s.clone()) }
+    }
+}
+
+/// A row that plays; none for one that leads elsewhere or is gone.
+fn song(item: Item) -> Option<bloodbeat.sources.Song> {
+    let .Some(played) = item.playlist_item_data else { return .None }
+    if played.video_id.is_empty() || item.music_item_renderer_display_policy.contains("GREY_OUT") { return .None }
+    let about = subtitle(item)
+    let parts = text(about).split(" • ")
+    let at: u64 = if !parts.is_empty() && (parts[0] == "Song" || parts[0] == "Video") { 1 } else { 0 }
+    let album = ""
+    let record = ""
+    for c in 1..item.flex_columns.len() {
+        let runs = item.flex_columns[c].music_responsive_list_item_flex_column_renderer.text.runs.clone()
+        for r in 0..runs.len() {
+            if runs[r].navigation_endpoint is .Some(nav) && page_type(nav) == ALBUM && nav.browse_endpoint is .Some(to) {
+                album = "youtube:${to.browse_id}"
+                record = runs[r].text.clone()
+            }
+        }
+    }
+    // The length has its own column in an album or playlist, and ends the line elsewhere.
+    let ms: u64 = 0
+    if !item.fixed_columns.is_empty() {
+        ms = clock(text(item.fixed_columns[0].music_responsive_list_item_fixed_column_renderer.text))
+    }
+    if ms == 0 && !parts.is_empty() { ms = clock(parts[parts.len() - 1]) }
+    .Some(bloodbeat.sources.Song {
+        id: "youtube:${played.video_id}",
+        title: column(item, 0),
+        artist: if at < parts.len() { parts[at].clone() } else { "" },
+        artist_id: linked(about, ARTIST),
+        album: move album,
+        record: move record,
+        cover: cover(item.thumbnail),
+        number: std.num.parse_u64(text(item.index)) ?? 0,
+        ms,
+    })
+}
+
+fn text(t: Text) -> str {
+    let out = ""
+    for i in 0..t.runs.len() { out.push(t.runs[i].text) }
+    out
+}
+
+fn column(item: Item, i: u64) -> str {
+    if i >= item.flex_columns.len() { return "" }
+    text(item.flex_columns[i].music_responsive_list_item_flex_column_renderer.text)
+}
+
+/// The line under a row's name.
+fn subtitle(item: Item) -> Text {
+    if item.flex_columns.len() < 2 { return Text {} }
+    item.flex_columns[1].music_responsive_list_item_flex_column_renderer.text.clone()
+}
+
+fn page_type(nav: Nav) -> str {
+    if nav.browse_endpoint is .Some(to) { return to.browse_endpoint_context_supported_configs.browse_endpoint_context_music_config.page_type.clone() }
+    ""
+}
+
+/// The id of the first of `t`'s words that leads to a page of this type.
+fn linked(t: Text, kind: str) -> str {
+    for i in 0..t.runs.len() {
+        if t.runs[i].navigation_endpoint is .Some(nav) && page_type(nav) == kind && nav.browse_endpoint is .Some(to) {
+            return "youtube:${to.browse_id}"
+        }
+    }
+    ""
+}
+
+/// `1:02:03` in ms; 0 for anything else.
+fn clock(s: str) -> u64 {
+    let parts = s.split(":")
+    if parts.len() < 2 || parts.len() > 3 { return 0 }
+    let secs: u64 = 0
+    for i in 0..parts.len() {
+        let n = std.num.parse_u64(parts[i]) ?? 100000
+        if n >= 100000 { return 0 }
+        secs = secs * 60 + n
+    }
+    secs * 1000
+}
+
+fn year(s: str) -> u64 {
+    if s.len() != 4 { return 0 }
+    std.num.parse_u64(s) ?? 0
+}
+
+/// The picture at up to 720 across. Google's picture server takes the size from the end of the address; a video's
+/// still is signed, so the largest listed one is taken as it is.
+fn cover(t: Thumb) -> str {
+    let all = t.music_thumbnail_renderer.thumbnail.thumbnails.clone()
+    if all.is_empty() { return "" }
+    let best: u64 = 0
+    for i in 1..all.len() {
+        if all[i].width > all[best].width && all[i].width <= 720 { best = i }
+    }
+    let url = all[best].url.clone()
+    if !url.contains("googleusercontent.com") && !url.contains("ggpht.com") { return url }
+    let at = std.text.rfind(url, "=") catch { std.NotFound { .. } => return url }
+    let size = url[at + 1..url.len()].clone()
+    if size.starts_with("s") { return "${url[0..at]}=s720" }
+    if !size.starts_with("w") { return url }
+    // `-p` crops a banner to the square.
+    let crop = if size.contains("-p-") { "-p" } else { "" }
+    "${url[0..at]}=w720-h720$crop-l90-rj"
+}
+
+// Matching.
+
+/// Lower case words with a space on each side of every one, so `contains` finds whole words.
+fn spaced(s: str) -> str {
+    let out = " "
+    for c in std.text.lower(s).chars() {
+        if std.text.is_alphanumeric(c) { out.push_scalar(c) } else if !out.ends_with(" ") { out.push_scalar(' ') }
+    }
+    if !out.ends_with(" ") { out.push_scalar(' ') }
+    out
+}
+
+/// `s` up to the first of `marks`, in lower case.
+fn before(s: str, marks: [str]) -> str {
+    let low = std.text.lower(s)
+    let end = low.len()
+    for mark in marks {
+        let at = low.find(mark) catch { std.NotFound { .. } => continue }
+        if at > 0 && at < end { end = at }
+    }
+    low[0..end].clone()
+}
+
+/// The words of a title without its notes.
+fn plain(title: str) -> str { spaced(before(title, [" (", " [", " - ", " feat.", " ft."])) }
+
+/// How far `got`'s length is from `want`'s, when it can be the same recording. An ISRC search found it by number, so
+/// there the name or the artist is enough.
+priv fn off(want: bloodbeat.sources.Song, got: bloodbeat.sources.Song, by_isrc: bool, video: bool) -> Option<u64> {
+    let gap: u64 = 0
+    if want.ms > 0 {
+        if got.ms == 0 { return .None }
+        gap = if got.ms > want.ms { got.ms - want.ms } else { want.ms - got.ms }
+        if gap > NEAR { return .None }
+    }
+    let who = spaced(before(want.artist, [",", ";", " & ", " feat", " ft.", " x "]))
+    let by = spaced(got.artist).contains(who)
+    let title = got.title.clone()
+    // A video is often named "Artist - Title" by someone else.
+    if video {
+        let dash = title.find(" - ") catch { std.NotFound { .. } => 0 }
+        if dash > 0 && spaced(title[0..dash]).contains(who) {
+            by = true
+            title = title[dash + 3..title.len()].clone()
+        }
+    }
+    let named = plain(title) == plain(want.title)
+    if by_isrc { return if by || named { .Some(gap) } else { .None } }
+    if !by || !named { return .None }
+    let mine = spaced(want.title)
+    let its = spaced(title)
+    for word in VERSIONS {
+        if mine.contains(word) != its.contains(word) { return .None }
+    }
+    .Some(gap)
+}
+
+/// The nearest in length of those that fit; the first of equals, as the search ranked them.
+priv fn pick(want: bloodbeat.sources.Song, songs: [bloodbeat.sources.Song], by_isrc: bool, video: bool) -> Option<u64> {
+    let best: Option<u64> = .None
+    let least: u64 = 0
+    for i in 0..songs.len() {
+        let .Some(gap) = off(want, songs[i], by_isrc, video) else { continue }
+        if best.is_none() || gap < least {
+            best = .Some(i)
+            least = gap
+        }
+    }
+    best
+}
+
+// Reading the answers.
+
+/// The renderers of one answer that hold something.
+priv struct Page {
+    items: Vec<Item> = []
+    tiles: Vec<Tile> = []
+    card: Option<Card> = .None
+    head: Option<Head> = .None
+    /// The rest of a playlist, and of a search.
+    token: str = ""
+    next: str = ""
+    /// The playlist of all an artist's songs.
+    all: str = ""
+    /// Under which of an artist's shelves the walk is.
+    singles: bool = false
+}
+
+priv struct Tile {
+    two: Two
+    single: bool
+}
+
+/// Goes through an answer once, decoding the renderers that matter and passing over the rest.
+fn walk(mut json: std.json.Pull, mut out: Page) fails { std.json.Bad } {
+    match json.peek_kind()? {
+        .Object => {
+            json.enter_object()?
+            loop {
+                let .Some(key) = json.next_field_key()? else { break }
+                if std.json.key_eq(key, "musicResponsiveListItemRenderer") {
+                    out.items.push(json.decode<Item>()?)
+                } else if std.json.key_eq(key, "musicTwoRowItemRenderer") {
+                    let two = json.decode<Two>()?
+                    out.tiles.push(Tile { two: move two, single: out.singles })
+                } else if std.json.key_eq(key, "musicCarouselShelfBasicHeaderRenderer") {
+                    let head = json.decode<Head>()?
+                    out.singles = text(head.title).starts_with("Singles")
+                } else if std.json.key_eq(key, "musicCardShelfRenderer") {
+                    out.card = .Some(json.decode<Card>()?)
+                } else if std.json.key_eq(key, "musicResponsiveHeaderRenderer") || std.json.key_eq(key, "musicImmersiveHeaderRenderer") || std.json.key_eq(key, "musicVisualHeaderRenderer") {
+                    out.head = .Some(json.decode<Head>()?)
+                } else if std.json.key_eq(key, "continuationCommand") {
+                    out.token = json.decode<Command>()?.token
+                } else if std.json.key_eq(key, "nextContinuationData") {
+                    out.next = json.decode<Onward>()?.continuation
+                } else if std.json.key_eq(key, "bottomEndpoint") {
+                    if json.decode<Nav>()?.browse_endpoint is .Some(to) { out.all = to.browse_id.clone() }
+                } else {
+                    walk(mut json, mut out)?
+                }
+            }
+        }
+        .Array => {
+            json.enter_array()?
+            while json.next_elem_kind()?.is_some() { walk(mut json, mut out)? }
+        }
+        _ => json.skip_value()?,
+    }
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Item {
+    flex_columns: Vec<Flex> = []
+    fixed_columns: Vec<Fixed> = []
+    thumbnail: Thumb = Thumb {}
+    playlist_item_data: Option<Played> = .None
+    navigation_endpoint: Option<Nav> = .None
+    music_item_renderer_display_policy: str = ""
+    index: Text = Text {}
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Flex { music_responsive_list_item_flex_column_renderer: Column = Column {} }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Fixed { music_responsive_list_item_fixed_column_renderer: Column = Column {} }
+
+@derive(std.Json)
+priv struct Column { text: Text = Text {} }
+
+@derive(std.Json)
+priv struct Text { runs: Vec<Run> = [] }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Run {
+    text: str = ""
+    navigation_endpoint: Option<Nav> = .None
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Played { video_id: str = "" }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Nav { browse_endpoint: Option<Browse> = .None }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Browse {
+    browse_id: str = ""
+    browse_endpoint_context_supported_configs: Configs = Configs {}
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Configs { browse_endpoint_context_music_config: Config = Config {} }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Config { page_type: str = "" }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Thumb { music_thumbnail_renderer: Pictures = Pictures {} }
+
+@derive(std.Json)
+priv struct Pictures { thumbnail: Sizes = Sizes {} }
+
+@derive(std.Json)
+priv struct Sizes { thumbnails: Vec<Picture> = [] }
+
+@derive(std.Json)
+priv struct Picture {
+    url: str = ""
+    width: u64 = 0
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Two {
+    title: Text = Text {}
+    subtitle: Text = Text {}
+    navigation_endpoint: Option<Nav> = .None
+    thumbnail_renderer: Thumb = Thumb {}
+}
+
+@derive(std.Json)
+priv struct Card {
+    title: Text = Text {}
+    subtitle: Text = Text {}
+    thumbnail: Thumb = Thumb {}
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Head {
+    title: Text = Text {}
+    subtitle: Text = Text {}
+    strapline_text_one: Text = Text {}
+    thumbnail: Thumb = Thumb {}
+    facepile: Facepile = Facepile {}
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Facepile { avatar_stack_view_model: Stack = Stack {} }
+
+@derive(std.Json)
+priv struct Stack { text: Content = Content {} }
+
+@derive(std.Json)
+priv struct Content { content: str = "" }
+
+@derive(std.Json)
+priv struct Command { token: str = "" }
+
+@derive(std.Json)
+priv struct Onward { continuation: str = "" }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Visit { response_context: Context = Context {} }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Context { visitor_data: str = "" }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Player {
+    playability_status: Status = Status {}
+    streaming_data: Sound = Sound {}
+}
+
+@derive(std.Json)
+priv struct Status { status: str = "" }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Sound {
+    expires_in_seconds: str = ""
+    adaptive_formats: Vec<Format> = []
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Format {
+    mime_type: str = ""
+    bitrate: u64 = 0
+    url: str = ""
+    is_drc: bool = false
+    audio_track: Option<Track> = .None
+}
+
+@derive(Copy, std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Track { audio_is_default: bool = false }

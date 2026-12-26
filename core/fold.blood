@@ -43,25 +43,39 @@ pub enum Act { Lists, Albums, Artists, Songs, Library, Shuffle, After, AddTo, Ar
 /// The menu's rows, from the top.
 fn App.menu(a: App) -> Vec<Vec<Act>> {
     let p = a.pages.view_of()[a.pages.len() - 1]
-    if a.held is .Some(at) {
-        let row: Vec<Act> = [Act.After, .AddTo]
-        if !a.tracks.view_of()[p.songs[at]].artist.is_empty() && !(p.place is .Artist(_)) { row.push(.Artist) }
+    // The song whose artist the menu would lead to.
+    let of = if a.held is .Some(at) { p.songs[at] } else if p.place is .Player { a.playing ?? GONE } else if p.songs.is_empty() { GONE } else { p.songs[0] }
+    let artist = of != GONE && !a.tracks.view_of()[of].artist.is_empty()
+    if a.held is .Some(_) {
+        // A song that is gone can only be taken out.
+        let row: Vec<Act> = if of == GONE { [] } else { [Act.After, .AddTo] }
+        if artist && !(p.place is .Artist(_)) { row.push(.Artist) }
         if p.place is .List(_) { row.push(.Remove) }
         return [row]
     }
     match p.place {
         .Library => [[Act.Lists, .Albums, .Artists, .Songs]]
-        .Album(_) => [[Act.After, .AddTo, .Artist, .Library]]
+        .Album(_) => {
+            let row: Vec<Act> = [Act.After, .AddTo]
+            if artist { row.push(.Artist) }
+            row.push(.Library)
+            [row]
+        }
         .Artist(_) => [[Act.Songs, .Albums], [Act.Shuffle, .After, .Library]]
         .List(_) => [[Act.Shuffle, .After, .Rename, .Delete, .Library]]
-        .Player => [[Act.AddTo, .Artist, .Library]]
+        .Player => {
+            let row: Vec<Act> = [Act.AddTo]
+            if artist { row.push(.Artist) }
+            row.push(.Library)
+            [row]
+        }
     }
 }
 
 /// The height of the open menu, without its shade.
 fn App.full(a: App) -> f32 {
     if a.naming is .Some(_) { return MENU }
-    if a.picking is .Some(p) { return std.num.min<f32>(a.filled(p), 2.0 * a.tall(.Tiles { at: 0, across: 4 })) }
+    if a.picking is .Some(p) { return a.picks_room(p) }
     MENU * a.menu().len().to_f32()
 }
 
@@ -76,10 +90,20 @@ fn App.out(a: App) -> f32 { a.peek() + (a.full() - a.peek()) * a.fold.at }
 
 fn App.open(a: App) -> bool { a.fold.to > 0.0 }
 
-fn App.shut(mut a: App) { a.fold.go(0.0, a.clock) }
+fn App.shut(mut a: App) {
+    a.fold.go(0.0, a.clock)
+    a.settle()
+}
+
+/// Once it is down, what was in it is let go; a carried song is still held.
+fn App.settle(mut a: App) {
+    let carries = match a.finger { .Holds { moved } => moved, _ => false }
+    if a.fold.still() && a.fold.at == 0.0 && !carries { a.let_go() }
+}
 
 /// Shut at once, as when the page under it changes.
 fn App.shut_now(mut a: App) {
+    a.loosen()
     a.fold = Fold {}
     a.let_go()
 }
@@ -87,7 +111,11 @@ fn App.shut_now(mut a: App) {
 fn App.let_go(mut a: App) {
     a.held = .None
     a.picking = .None
-    a.naming = .None
+    // The pages were not laid anew while a name was typed.
+    if a.naming is .Some(_) {
+        a.naming = .None
+        a.lay()
+    }
 }
 
 /// Whether a finger here takes hold of the menu.
@@ -102,6 +130,8 @@ pub fn App.grabs(a: App, y: f32) -> bool {
 /// The finger moved it down by `dy`.
 pub fn App.pull(mut a: App, dy: f32) {
     let all = a.full() - a.peek()
+    // The page may have changed under the finger.
+    if all <= 0.0 { return }
     a.fold.at = std.num.clamp<f32>(a.fold.at - dy / all, 0.0, 1.0)
     a.fold.from = a.fold.at
     a.fold.to = a.fold.at

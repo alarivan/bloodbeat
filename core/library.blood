@@ -51,19 +51,26 @@ const GONE: u64 = std.u64.MAX
 /// The phone's music came. False when it is what was there already.
 pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
     if a.reading == .Done && a.read == data { return false }
-    a.tracks = std.json.decode<Vec<bloodbeat.sources.Song>>(data)?
+    let tracks = std.json.decode<Vec<bloodbeat.sources.Song>>(data)?
+    a.shut_now()
+    let was: Option<str> = if a.playing is .Some(i) { .Some(a.tracks[i].id.clone()) } else { .None }
+    a.tracks = move tracks
     a.read = data.clone()
     a.reading = .Done
-    a.playing = .None
     a.gather()
-    a.shut_now()
+    a.playing = if was is .Some(id) { a.places.lookup(id) } else { .None }
+    a.unplayed()
     a.lay()
     true
 }
 
 /// What was written down came. False when it cannot be read: it must not be written over.
 pub fn App.recall(mut a: App, data: str) -> bool {
-    try { a.kept = std.json.decode<Kept>(data)? } catch { std.json.Bad { .. } => return false }
+    let kept = try { std.json.decode<Kept>(data)? } catch { std.json.Bad { .. } => return false }
+    a.shut_now()
+    a.kept = move kept
+    // What was done before cannot be taken back over what came.
+    a.undo = .None
     a.lay()
     true
 }
@@ -73,11 +80,16 @@ pub fn App.written(a: App) -> str { std.json.encode<Kept>(a.kept) }
 /// Finds the albums and artists among the songs, those with the newest song first.
 fn App.gather(mut a: App) {
     a.places = Map.new()
+    a.isrcs = Map.new()
+    a.names = Map.new()
     let albums: Vec<Album> = []
     let which: Map<str, u64> = Map.new()
     for i in 0..a.tracks.len() {
         let t = a.tracks.view_of()[i]
         a.places.insert(t.id.clone(), i)
+        if !t.isrc.is_empty() && !a.isrcs.contains(t.isrc) { a.isrcs.insert(t.isrc.clone(), i) }
+        let name = name_key(t.title, t.artist)
+        if !a.names.contains(name) { a.names.insert(move name, i) }
         if which.lookup(t.album) is .Some(at) {
             albums[at].songs.push(i)
             if t.added > albums[at].added { albums[at].added = t.added }
@@ -87,7 +99,7 @@ fn App.gather(mut a: App) {
         }
     }
     let tracks = a.tracks.view_of()
-    for i in 0..albums.len() { albums[i].songs.sort_by({ x, y => tracks[x].number.cmp(tracks[y].number) }) }
+    for album in mut albums { album.songs.sort_by({ x, y => tracks[x].number.cmp(tracks[y].number) }) }
     albums.sort_by({ x, y => y.added.cmp(x.added) })
     let artists: Vec<Artist> = []
     let who: Map<str, u64> = Map.new()
@@ -97,7 +109,8 @@ fn App.gather(mut a: App) {
             if name.is_empty() { continue }
             if who.lookup(name) is .Some(at) {
                 artists[at].songs.push(song)
-                if !artists[at].albums.contains(i) { artists[at].albums.push(i) }
+                // Albums come in order, so only the last can be this one.
+                if artists[at].albums[artists[at].albums.len() - 1] != i { artists[at].albums.push(i) }
             } else {
                 who.insert(name.clone(), artists.len())
                 artists.push(Artist { name: move name, songs: [song], albums: [i] })
@@ -112,10 +125,12 @@ fn App.gather(mut a: App) {
 fn App.find(a: App, e: Entry) -> u64 {
     let tracks = a.tracks.view_of()
     if a.places.lookup(e.id) is .Some(i) && tracks[i].title == e.title && tracks[i].artist == e.artist { return i }
-    if !e.isrc.is_empty() { for i in 0..tracks.len() { if tracks[i].isrc == e.isrc { return i } } }
-    for i in 0..tracks.len() { if tracks[i].title == e.title && tracks[i].artist == e.artist { return i } }
-    GONE
+    if !e.isrc.is_empty() && a.isrcs.lookup(e.isrc) is .Some(i) { return i }
+    a.names.lookup(name_key(e.title, e.artist)) ?? GONE
 }
+
+/// The title's length keeps one title and artist from reading as another.
+fn name_key(title: str, artist: str) -> str { "${title.len()}:$title$artist" }
 
 fn App.entry(a: App, i: u64) -> Entry {
     let t = a.tracks.view_of()[i]

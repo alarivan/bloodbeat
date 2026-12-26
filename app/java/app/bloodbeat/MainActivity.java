@@ -2,12 +2,15 @@ package app.bloodbeat;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Region;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.widget.FrameLayout;
 
 import org.bloodlang.ui.BloodView;
 
@@ -27,9 +30,21 @@ public final class MainActivity extends Activity {
         // Android hands it its snapshot back by this.
         screen.setId(R.id.screen);
         screen.setDarkStatusBarIcons(false);
+        // Android's own light over what has the keys: here it would be the whole screen.
+        screen.setDefaultFocusHighlightEnabled(false);
         getWindow().setDecorFitsSystemWindows(false);
         Phone.shownOn(this, screen);
-        setContentView(screen);
+        // Blood's surface calls its whole place in the window empty, and Android then leaves out the field typed in, over it.
+        FrameLayout whole = new FrameLayout(this) {
+            @Override public boolean gatherTransparentRegion(Region empty) {
+                empty.setEmpty();
+                return true;
+            }
+        };
+        whole.addView(screen);
+        setContentView(whole);
+        // Once it is attached, and ahead of the first read of the music.
+        screen.post(() -> Kept.read(getApplicationContext()));
         if (!allowed()) requestPermissions(new String[] {MUSIC}, 0);
     }
 
@@ -45,11 +60,12 @@ public final class MainActivity extends Activity {
     }
 
     private void read() {
-        new Thread(() -> {
-            Music.read(getApplicationContext());
+        Context app = getApplicationContext();
+        Kept.thread.execute(() -> {
+            Music.read(app);
             // It names the song by what was read.
-            runOnUiThread(Playback::tell);
-        }, "music").start();
+            runOnUiThread(Playback::read);
+        });
     }
 
     /** Tapped where there are no songs. */
@@ -62,7 +78,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
         if (allowed()) read();
-        else Phone.tell(Phone.MUSIC, new byte[0]);
+        // After what was kept, as the music itself is.
+        else screen.post(() -> Kept.thread.execute(() -> Phone.tell(Phone.MUSIC, new byte[0])));
     }
 
     @Override protected void onDestroy() {

@@ -49,6 +49,22 @@ fn tiled(mut p: Page, move them: Vec<Tile>, across: u64) {
     }
 }
 
+/// The height the playlists to pick from have: two rows at most.
+fn App.picks_room(a: App, p: Page) -> f32 {
+    std.num.min<f32>(a.filled(p), 2.0 * a.tall(.Tiles { at: 0, across: 4 }))
+}
+
+/// The playlists to add these songs to, New first, standing from their end.
+fn App.picks(a: App, move songs: Vec<u64>) -> Page {
+    let p = Page { place: .Library, songs: move songs, list: empty_list() }
+    let them: Vec<Tile> = [Tile.New]
+    for i in 0..a.kept.lists.len() { them.push(.List(i)) }
+    tiled(mut p, move them, 4)
+    a.measure(mut p, a.picks_room(p))
+    let _ = p.list.scroll_by(1.0e7)
+    p
+}
+
 /// The page as it is now, or none when what it showed is gone.
 fn App.page(a: App, place: Place) -> Option<Page> {
     let p = Page { place: place.clone(), list: empty_list() }
@@ -134,24 +150,41 @@ fn App.filled(a: App, p: Page) -> f32 {
     sum
 }
 
-/// Lays every page anew, where each was; one whose thing is gone is left out.
+/// Lays every page anew, each at the row it was; one whose thing is gone is left out.
 fn App.lay(mut a: App) {
     let old = std.mem.take(mut a.pages)
-    for p in old {
+    for p in mut old {
+        let was = p.list.shown()
+        // Tiles stand from their end, where the newest are.
+        let low = p.place is .Library && a.part != .Songs && !p.list.scroll_by(1.0e7)
         let .Some(fresh) = a.page(p.place) else { continue }
-        let _ = fresh.list.scroll_to(p.list.offset())
+        if low { let _ = fresh.list.scroll_by(1.0e7) } else {
+            // By the row, not the distance: a turned phone has rows of other heights.
+            let y: i64 = 0
+            for i in 0..std.num.min<u64>(was.anchor, fresh.rows.len()) { y += ui.engine.height_units(a.tall(fresh.rows[i])) }
+            if was.anchor < fresh.rows.len() {
+                y += std.num.min<i64>(ui.engine.height_units(-was.top), ui.engine.height_units(a.tall(fresh.rows[was.anchor])))
+            }
+            let _ = fresh.list.scroll_to(y)
+        }
         a.pages.push(move fresh)
     }
+    if std.mem.replace<Option<Page>>(mut a.picking, .None) is .Some(q) { a.picking = .Some(a.picks(q.songs.clone())) }
 }
 
 fn App.go(mut a: App, place: Place) {
+    a.shut_now()
     // The player is there once.
     if place is .Player { a.pages.retain({ p => !(p.place is .Player) }) }
     let .Some(p) = a.page(place) else { return }
     a.pages.push(move p)
 }
 
-fn App.leave(mut a: App) { if a.pages.len() > 1 { a.pages.truncate(a.pages.len() - 1) } }
+fn App.leave(mut a: App) {
+    if a.pages.len() == 1 { return }
+    a.shut_now()
+    a.pages.truncate(a.pages.len() - 1)
+}
 
 /// Opens a part of the library: tiles from their end, where the newest are, songs from their start.
 fn App.turn_to(mut a: App, part: Part) {
@@ -169,10 +202,11 @@ fn App.row_at(a: App, y: f32) -> Option<u64> {
     // Few rows stand on the foot, but not under a head.
     let gap = if p.place is .Library { std.num.max<f32>(room - a.filled(p), 0.0) } else { 0.0 }
     if y < from + gap || y >= from + room { return .None }
-    let at = y - from - gap + ui.engine.points(p.list.offset())
+    // In the list's own units, so that a row begins here where it is drawn.
+    let at = ui.engine.height_units(y - from - gap) + p.list.offset()
     for i in 0..p.rows.len() {
-        at -= a.tall(p.rows[i])
-        if at < 0.0 { return .Some(i) }
+        at -= ui.engine.height_units(a.tall(p.rows[i]))
+        if at < 0 { return .Some(i) }
     }
     .None
 }

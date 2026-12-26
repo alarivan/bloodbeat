@@ -1,0 +1,350 @@
+/// TorBox: the music the owner's account already holds. TorBox retired its search, so nothing is looked for or added.
+namespace bloodbeat.sources.torbox
+
+const API: str = "https://api.torbox.app/v1/api"
+
+/// Their pages give a link 3 hours to be started in one place and 1 in another.
+const HOLDS: u64 = 3600
+
+/// Accented letters, each run after the letter it is compared as.
+const ACCENTS: str = "a àáâãäåāăą c çćĉċč d ďđð e èéêëēĕėęě g ĝğġģ h ĥħ i ìíîïĩīĭįıİ j ĵ k ķ l ĺļľŀł n ñńņňŋ o òóôõöøōŏő r ŕŗř s śŝşšș t ţťŧț u ùúûüũūŭůűų w ŵ y ýÿŷ z źżž"
+
+@derive(Copy, std.Json)
+struct Answer<T> { data: Option<T> = .None }
+
+@derive(Copy, std.Json)
+struct User { plan: u64 }
+
+@derive(std.Json)
+struct Torrent {
+    id: u64
+    name: Option<str> = .None
+    download_finished: bool = false
+    download_present: bool = false
+    /// Null until it is all there.
+    files: Option<Vec<Held>> = .None
+}
+
+@derive(std.Json)
+struct Held {
+    id: u64
+    name: str
+    size: u64 = 0
+    mimetype: Option<str> = .None
+    infected: bool = false
+}
+
+fn ask(key: str, path: str) -> bloodbeat.sources.Request {
+    bloodbeat.sources.Request { url: "$API$path", headers: [bloodbeat.sources.Header { name: "Authorization", value: "Bearer $key" }] }
+}
+
+fn data<T: std.Json>(reply: bloodbeat.sources.Reply) -> T fails { bloodbeat.sources.Trouble } {
+    // Of their 403s only AUTH_ERROR is about the key; the rest are about the plan or the account.
+    if reply.status == 403 && !reply.body.contains("\"AUTH_ERROR\"") { fail .Refused(403) }
+    let body = reply.good()?
+    let answer: Answer<T> = std.json.decode<Answer<T>>(body) catch { std.json.Bad { .. } => fail .Unreadable }
+    let .Some(found) = answer.data else { fail .Nothing }
+    found
+}
+
+/// Whether the key is good and the plan lets it in.
+pub struct Check { key: str }
+
+pub fn check(key: str) -> Check { Check { key: key.clone() } }
+
+impl bloodbeat.sources.Talk for Check {
+    fn first(t: Check) -> bloodbeat.sources.Request { ask(t.key, "/user/me") }
+
+    fn hear(mut t: Check, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        let user: User = data<User>(reply)?
+        // Plan 0 is the free one, which has no API.
+        if user.plan == 0 { fail .Refused(403) }
+        .Done(bloodbeat.sources.Found {})
+    }
+}
+
+struct Place { torrent: u64, file: u64, mime: str = "" }
+
+/// A song's sound: found among the account's torrents, then linked.
+pub struct Play {
+    key: str
+    song: bloodbeat.sources.Song
+    /// The file, once it is known.
+    at: Option<Place> = .None
+}
+
+pub fn stream(key: str, song: bloodbeat.sources.Song) -> Play {
+    Play { key: key.clone(), song: song.clone(), at: place(song.id) }
+}
+
+/// The file an id of ours names: `torbox:<torrent>:<file>`.
+fn place(id: str) -> Option<Place> {
+    let parts = id.split(":")
+    if parts.len() != 3 || parts[0] != "torbox" { return .None }
+    try {
+        .Some(Place { torrent: std.num.parse_u64(parts[1])?, file: std.num.parse_u64(parts[2])? })
+    } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+}
+
+impl bloodbeat.sources.Talk for Play {
+    fn first(t: Play) -> bloodbeat.sources.Request {
+        // The link is the one call that takes the key only in the address: whoever logs requests must leave this one out.
+        if t.at is .Some(at) {
+            return bloodbeat.sources.Request { url: "$API/torrents/requestdl?token=${bloodbeat.sources.escape(t.key)}&torrent_id=${at.torrent}&file_id=${at.file}" }
+        }
+        // shortcut: the newest 1000 torrents, their limit for one answer; page with `offset` when an account holds more.
+        ask(t.key, "/torrents/mylist")
+    }
+
+    fn hear(mut t: Play, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        if t.at is .Some(at) {
+            let url: str = data<str>(reply)?
+            return .Done(bloodbeat.sources.Found { streams: [bloodbeat.sources.Stream { url, mime: at.mime.clone(), holds: HOLDS }] })
+        }
+        let list: Vec<Torrent> = data<Vec<Torrent>>(reply)?
+        let files: Vec<File> = []
+        let places: Vec<Place> = []
+        for torrent in list {
+            if !torrent.download_finished || !torrent.download_present { continue }
+            let name = torrent.name.clone() ?? ""
+            if torrent.files is .Some(held) {
+                for f in held {
+                    if f.infected { continue }
+                    let mime = f.mimetype.clone() ?? ""
+                    files.push(File { path: "$name/${f.name}", size: f.size })
+                    places.push(Place { torrent: torrent.id, file: f.id, mime: if mime.starts_with("audio/") { mime } else { "" } })
+                }
+            }
+        }
+        let .Some(i) = pick(t.song, files) else { fail .Nothing }
+        t.at = .Some(places[i].clone())
+        .Send(t.first())
+    }
+}
+
+/// A file to pick from, wherever the list came from. The path begins with the torrent's name.
+pub struct File { pub path: str, pub size: u64 = 0 }
+
+/// Which file is the song, if any one surely is. Of several, one from its album, then a lossless one, then the largest.
+pub fn pick(song: bloodbeat.sources.Song, files: [File]) -> Option<u64> {
+    let artist = words(song.artist)
+    if artist.len() > 1 && artist[0] == "the" { artist = artist.slice(1, artist.len()) }
+    // The first named, for a file that leaves out the others.
+    let lead = words(song.artist.split(",")[0].split(";")[0])
+    let cut: u64 = 0
+    while cut < lead.len() && !featuring(lead, cut) { cut += 1 }
+    lead = lead.slice(if cut > 1 && lead[0] == "the" { 1 } else { 0 }, cut)
+
+    let record = words(song.record)
+    let take: Vec<str> = []
+    let title: Vec<str> = []
+    let dashed = song.title.split(" - ")
+    for i in 0..dashed.len() {
+        for w in part(dashed[i], i > 0, mut take) { title.push(w.clone()) }
+    }
+    if title.is_empty() || artist.is_empty() { return .None }
+    let said = words(song.title)
+
+    let best: Option<u64> = .None
+    let top_record = false
+    let top_lossless = false
+    let top_size: u64 = 0
+    for i in 0..files.len() {
+        let folders = files[i].path.split("/")
+        let name = folders.pop() catch { NotFound => continue }
+        let dots = name.split(".")
+        if dots.len() < 2 { continue }
+        let kind = words(dots[dots.len() - 1])
+        if kind.len() != 1 { continue }
+        let lossless = match kind[0] { "flac" | "wav" => true, "mp3" | "m4a" | "ogg" | "opus" | "aac" => false, _ => continue }
+        let stem = name[0..name.len() - dots[dots.len() - 1].len() - 1].clone().replace("_", " ")
+
+        let path = words(stem)
+        // An account holds thousands of files, most without the title's first word: they are done with here.
+        if !path.contains(title[0]) { continue }
+        let around: Vec<str> = []
+        let refused = false
+        for folder in folders {
+            let inside = words(folder)
+            // A whole discography names its live discs beside the others; the folders below still say which is which.
+            let all = inside.contains("discography")
+            for w in inside {
+                if !all && other_take(w) && !said.contains(w) && !artist.contains(w) && !record.contains(w) { refused = true }
+                around.push(w.clone())
+            }
+        }
+        for w in path {
+            if other_take(w) && !said.contains(w) && !artist.contains(w) && !record.contains(w) { refused = true }
+        }
+        if refused { continue }
+        for w in around { path.push(w.clone()) }
+        if !(named(path, artist) || named(path, lead)) { continue }
+        let takes = true
+        for w in take {
+            if !path.contains(w) { takes = false }
+        }
+        if !takes { continue }
+
+        let rest: Vec<str> = []
+        let marked: Vec<str> = []
+        for piece in stem.split(" - ") {
+            let found = part(piece, false, mut marked)
+            // The album or artist over again, as the folder names it.
+            if !has(found, title) && has(around, found) { continue }
+            for w in found { rest.push(w.clone()) }
+        }
+        // A bracket naming a take the song does not, even by a word of its title: "Live and Let Die (Live)".
+        if marked.any({ w => other_take(w) && !take.contains(w) && !record.contains(w) }) || !stands(rest, title, artist, lead, record, take) { continue }
+
+        let of_record = !record.is_empty() && has(path, record)
+        let size = files[i].size
+        let better = best is .None || (of_record && !top_record) || (of_record == top_record && ((lossless && !top_lossless) || (lossless == top_lossless && size > top_size)))
+        if better {
+            best = .Some(i)
+            top_record = of_record
+            top_lossless = lossless
+            top_size = size
+        }
+    }
+    best
+}
+
+/// `text` as words in small letters, without accents or punctuation.
+fn words(text: str) -> Vec<str> {
+    let plain = ""
+    for c in text.chars() {
+        let low = std.text.fold_char(c)
+        // Apostrophes join what they stand in; so do the marks of a decomposed accent.
+        if low == '\'' || low == '’' || (low >= 0x300 && low <= 0x36F) { continue }
+        if low == '&' { plain.push(" and ") } else if low == 'ß' { plain.push("ss") } else if low == 'æ' { plain.push("ae") } else if low == 'œ' { plain.push("oe") } else if std.text.is_alphanumeric(low) { std.text.push_scalar(mut plain, bare(low)) } else { plain.push(" ") }
+    }
+    plain.split(" ").filter { w => !w.is_empty() }
+}
+
+/// The letter without its accent.
+fn bare(c: u32) -> u32 {
+    if c < 128 { return c }
+    let base: u32 = 0
+    for a in ACCENTS.chars() {
+        if a < 128 {
+            if a != ' ' { base = a + 0 }
+        } else if a == c { return base }
+    }
+    c
+}
+
+/// The words of one ` - ` part of a name. A bracket that only decorates is left out, as is the whole part when `aside`;
+/// what either says of another take is added to `take`.
+fn part(text: str, aside: bool, mut take: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let depth: u64 = 0
+    for i in 0..=text.len() {
+        let b = if i < text.len() { text.byte(i) } else { 0 }
+        let opens = b == '(' || b == '[' || b == '{'
+        let shuts = b == ')' || b == ']' || b == '}'
+        if !opens && !shuts && i < text.len() { continue }
+        let found = words(text[from..i])
+        from = i + 1
+        let decor = if found.is_empty() { true } else if depth > 0 || aside {
+            if joins(found[0]) { true } else if found.any({ w => other_take(w) }) {
+                for w in found { take.push(w.clone()) }
+                true
+            } else { found.any({ w => w.starts_with("remaster") }) || found.all({ w => noise(w) || numbered(w) }) }
+        } else { false }
+        if !decor {
+            for j in 0..found.len() {
+                if featuring(found, j) { break }
+                out.push(found[j].clone())
+            }
+        }
+        if opens { depth += 1 } else if shuts && depth > 0 { depth -= 1 }
+    }
+    out
+}
+
+/// How a bracket that only names guests begins.
+fn joins(w: str) -> bool { match w { "feat" | "ft" | "featuring" | "with" => true, _ => false } }
+
+/// Whether guests are named from the `i`th word on.
+fn featuring(found: [str], i: u64) -> bool {
+    // "6 ft under" is no guest.
+    i > 0 && match found[i] { "feat" | "featuring" => true, "ft" => !numbered(found[i - 1]), _ => false }
+}
+
+/// Words that mean another recording than the one asked for.
+fn other_take(w: str) -> bool {
+    match w {
+        "live" | "unplugged" | "bootleg" | "remix" | "remixes" | "remixed" | "rmx" | "karaoke" | "instrumental" | "instrumentals" => true,
+        "acoustic" | "demo" | "demos" | "tribute" | "acapella" | "acappella" => true,
+        _ => false,
+    }
+}
+
+/// Words a file's name may carry besides the song's.
+fn noise(w: str) -> bool {
+    match w {
+        "remaster" | "remastered" | "flac" | "mp3" | "m4a" | "ogg" | "opus" | "wav" | "aac" | "lossless" | "kbps" | "khz" | "hz" | "bit" | "vbr" | "cbr" => true,
+        "hq" | "hd" | "cd" | "disc" | "disk" | "track" | "vinyl" | "web" | "rip" | "official" | "audio" | "explicit" | "mono" | "stereo" => true,
+        "album" | "version" | "original" | "mix" | "deluxe" | "edition" | "bonus" | "anniversary" | "expanded" => true,
+        _ => false,
+    }
+}
+
+fn numbered(w: str) -> bool {
+    for i in 0..w.len() {
+        if w.byte(i) >= '0' && w.byte(i) <= '9' { return true }
+    }
+    false
+}
+
+fn begins(found: [str], at: u64, run: [str]) -> bool {
+    if at + run.len() > found.len() { return false }
+    for i in 0..run.len() {
+        if found[at + i] != run[i] { return false }
+    }
+    true
+}
+
+fn has(found: [str], run: [str]) -> bool {
+    for at in 0..found.len() {
+        if begins(found, at, run) { return true }
+    }
+    run.is_empty()
+}
+
+/// Whether an artist is named, apart or run together: "AC/DC" is also "ACDC".
+fn named(found: [str], artist: [str]) -> bool {
+    if artist.is_empty() { return false }
+    let joined = ""
+    for w in artist { joined.push(w) }
+    has(found, artist) || found.any { w => w == joined }
+}
+
+/// `found` without `run`, and without a "the" before it.
+fn without(found: [str], run: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < found.len() {
+        if !run.is_empty() && begins(found, i, run) {
+            i += run.len()
+        } else {
+            if found[i] != "the" || run.is_empty() || !begins(found, i + 1, run) { out.push(found[i].clone()) }
+            i += 1
+        }
+    }
+    out
+}
+
+/// Whether `title` stands in a file's name with nothing beside it that would make it another song.
+fn stands(name: [str], title: [str], artist: [str], lead: [str], record: [str], take: Vec<str>) -> bool {
+    for at in 0..name.len() {
+        if !begins(name, at, title) { continue }
+        let before = without(without(without(name[0..at].to_vec(), record), artist), lead)
+        let after = without(without(without(name[at + title.len()..name.len()].to_vec(), record), artist), lead)
+        // Before it any number is a track or a disc; after it a small one is a second song, as in "Song 2".
+        let clean = before.all { w => noise(w) || numbered(w) || take.contains(w) }
+        if clean && after.all({ w => noise(w) || take.contains(w) || (numbered(w) && (std.num.parse_u64(w) catch { std.Malformed { .. } => 16, std.Overflow { .. } => 16 }) >= 16) }) { return true }
+    }
+    false
+}

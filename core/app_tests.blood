@@ -1,7 +1,294 @@
 namespace bloodbeat.core
 
+/// `albums` albums of `each` songs, the later the newer, three artists between them, each album its own cover.
+fn made(albums: u64, each: u64) -> Vec<bloodbeat.sources.Song> {
+    let out: Vec<bloodbeat.sources.Song> = []
+    for k in 0..albums {
+        for j in 0..each {
+            let n = k * each + j
+            out.push(bloodbeat.sources.Song { id: "phone:$n", title: "Song $n", artist: "Artist ${k % 3}", album: "al$k", record: "Record $k", cover: "cover$k", number: j + 1, added: k })
+        }
+    }
+    out
+}
+
+fn json(songs: Vec<bloodbeat.sources.Song>) -> str { std.json.encode<Vec<bloodbeat.sources.Song>>(songs) }
+
+/// An app on an upright phone that has read these songs.
+fn holding(songs: Vec<bloodbeat.sources.Song>) -> App fails { std.json.Bad } {
+    let a = App.new()
+    a.fit(412.0, 900.0, 40.0, 20.0)
+    let _ = a.music(json(songs))?
+    a
+}
+
+fn does(mut a: App, msg: Msg) {
+    let cmds = ui.Cmds.new<Msg>()
+    a.on(msg, mut cmds)
+}
+
+fn later(mut a: App, ms: u64) {
+    a.clock += ms * 1_000_000
+    let _ = a.tick(false)
+}
+
+/// Where row `r` of the page on top begins on the screen.
+fn row_top(a: App, r: u64) -> f32 {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let gap = if p.place is .Library { std.num.max<f32>(a.room(p.place) - a.filled(p), 0.0) } else { 0.0 }
+    let y = a.above(p.place) + gap - ui.engine.points(p.list.offset())
+    for i in 0..r { y += a.tall(p.rows[i]) }
+    y
+}
+
+/// The middle of the song at `i` of the page on top.
+fn on_song(a: App, i: u64) -> f32 {
+    let n = a.pages.len() - 1
+    for r in 0..a.pages[n].rows.len() { if a.pages[n].rows[r] == Row.Song(i) { return row_top(a, r) + ROW / 2.0 } }
+    -1.0
+}
+
+fn tile_of(a: App, t: Tile) -> u64 {
+    let n = a.pages.len() - 1
+    for i in 0..a.pages[n].tiles.len() { if a.pages[n].tiles[i] == t { return i } }
+    std.u64.MAX
+}
+
+/// The playlist `Mix` of the phone's songs at `of`, as it was written down.
+fn with_list(mut a: App, of: Vec<u64>) {
+    let kept = Kept { next: 2, lists: [Playlist { id: 1, name: "Mix", songs: [a.entry(i) for i in of] }] }
+    let _ = a.recall(std.json.encode<Kept>(kept))
+}
+
+fn open_list(mut a: App, at: u64) {
+    does(mut a, .Do(.Lists))
+    does(mut a, .Tile(tile_of(a, .List(at))))
+}
+
+fn player_at(mut a: App, id: str, at: u64) {
+    let _ = a.now(Now { id: id.clone(), at, ms: 30_000, length: 120_000, on: true, last: false })
+}
+
 test "it begins with the playlists, and no songs" {
     let a = App.new()
     a.fit(412.0, 900.0, 40.0, 20.0)
     assert a.pages.len() == 1 && a.pages[0].tiles.contains(Tile.New) && a.wanted().is_empty() && !a.deep()
+}
+
+test "only the rows near the view are laid out, and the ends of the list stop it" {
+    let a = holding(made(1, 300))?
+    does(mut a, .Do(.Songs))
+    assert !a.scroll(10.0)
+    assert a.scroll(-9_600.0)
+    let at = a.pages[0].list.shown()
+    assert at.first <= 150 && at.end > 159 && at.end - at.first < 24
+    assert a.scroll(-1_000_000.0)
+    assert a.pages[0].list.shown().end == 300
+    assert !a.scroll(-10.0)
+}
+
+test "a tapped song starts the queue there and opens the player" {
+    let a = holding(made(1, 5))?
+    does(mut a, .Do(.Songs))
+    does(mut a, .Song(3))
+    assert a.wishes == [Wish.Start(3)] && a.queue.len() == 5 && a.queue[3] == "phone:3"
+    assert a.pages[a.pages.len() - 1].place is .Player && a.deep()
+    does(mut a, .Back)
+    assert !a.deep()
+}
+
+test "the player moving on moves the foot, and a song no longer there leaves no player to go back to" {
+    let a = holding(made(1, 5))?
+    does(mut a, .Do(.Songs))
+    does(mut a, .Song(0))
+    player_at(mut a, "phone:1", 1)
+    assert a.playing == .Some(1) && a.part_done() == 0.25 && !a.paused
+    // On from the player to the artist, and the song goes.
+    does(mut a, .Do(.Artist))
+    let _ = a.now(Now { id: "gone", at: 0, ms: 0, length: 0, on: false, last: true })
+    assert a.playing is .None && a.part_done() == 0.0 && a.pages[a.pages.len() - 1].place is .Artist(_)
+    does(mut a, .Back)
+    assert !a.deep() && a.pages[0].place is .Library
+}
+
+test "a song never shows more time than it has, and an unknown length cannot be sought" {
+    let a = holding(made(1, 1))?
+    let _ = a.now(Now { id: "phone:0", at: 0, ms: 38_045, length: 37_900, on: false, last: true })
+    assert a.ms == 37_900 && a.part_done() == 1.0
+    let _ = a.now(Now { id: "phone:0", at: 0, ms: 200, length: 0, on: true, last: true })
+    assert a.ms == 200 && a.part_done() == 0.0
+    does(mut a, .Seek { to: 0.5, done: true })
+    assert a.wishes.is_empty() && a.ms == 200
+}
+
+test "a finger on the line moves it alone, and lifting it seeks there once" {
+    let a = holding(made(1, 2))?
+    player_at(mut a, "phone:0", 0)
+    does(mut a, .Seek { to: 0.5, done: false })
+    // The song goes on under the finger.
+    player_at(mut a, "phone:0", 0)
+    assert a.part_done() == 0.5 && a.wishes.is_empty()
+    does(mut a, .Seek { to: 0.75, done: true })
+    assert a.wishes == [Wish.Seek(90_000)] && a.part_done() == 0.75
+    does(mut a, .Seek { to: 0.1, done: false })
+    does(mut a, .Unseek)
+    assert a.part_done() == 0.75 && a.wishes.len() == 1
+}
+
+/// Every row of the page on top is found from its first pixel to its last, and nothing outside its room is.
+fn rows_are_found(a: App) {
+    let n = a.pages.len() - 1
+    let place_top = a.above(a.pages[n].place)
+    let end = place_top + a.room(a.pages[n].place)
+    let seen = 0u64
+    for r in 0..a.pages[n].rows.len() {
+        let from = std.num.max<f32>(row_top(a, r), place_top)
+        let to = std.num.min<f32>(row_top(a, r) + a.tall(a.pages[n].rows[r]), end)
+        if to - from < 1.0 { continue }
+        assert a.row_at(from + 0.3) == .Some(r) && a.row_at(to - 0.3) == .Some(r)
+        seen += 1
+    }
+    assert seen > 0
+    assert a.row_at(place_top - 0.3) is .None && a.row_at(end + 0.3) is .None
+}
+
+test "a row is found where it stands, on every page, scrolled or not" {
+    let a = holding(made(12, 9))?
+    with_list(mut a, [0, 1, 2])
+    // Few tiles stand on the foot, with nothing above them.
+    rows_are_found(a)
+    assert a.row_at(a.above(.Library) + 1.0) is .None
+    open_list(mut a, 0)
+    rows_are_found(a)
+    for part in [Act.Albums, .Artists, .Songs] {
+        does(mut a, .Do(.Library))
+        does(mut a, .Do(part))
+        rows_are_found(a)
+        let _ = a.scroll(if part == .Songs { -333.3 } else { 333.3 })
+        rows_are_found(a)
+    }
+    does(mut a, .Do(.Albums))
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    let _ = a.scroll(-101.7)
+    rows_are_found(a)
+    does(mut a, .Do(.Library))
+    does(mut a, .Do(.Artists))
+    does(mut a, .Tile(tile_of(a, .Artist(0))))
+    rows_are_found(a)
+    let _ = a.scroll(-1.0e7)
+    rows_are_found(a)
+}
+
+test "turning the phone keeps the place" {
+    let a = holding(made(45, 2))?
+    for part in [Act.Albums, .Songs] {
+        does(mut a, .Do(part))
+        let _ = a.scroll(if part == .Songs { -3000.0 } else { 3000.0 })
+        let row = a.pages[0].list.shown().anchor
+        a.fit(900.0, 412.0, 30.0, 0.0)
+        assert a.pages[0].list.shown().anchor == row
+        a.fit(412.0, 900.0, 40.0, 20.0)
+        assert a.pages[0].list.shown().anchor == row
+    }
+    // Who stands at the newest end stays there.
+    does(mut a, .Do(.Albums))
+    a.fit(900.0, 412.0, 30.0, 0.0)
+    assert a.row_at(a.above(.Library) + a.room(.Library) - 1.0) == .Some(a.pages[0].rows.len() - 1)
+}
+
+/// An app with twenty-one playlists, at the newest.
+fn many_lists(width: f32, height: f32) -> App fails { std.json.Bad } {
+    let a = holding(made(84, 1))?
+    a.fit(width, height, 40.0, 20.0)
+    let lists = [Playlist { id: i + 1, name: "List $i", songs: [a.entry(4 * i + j) for j in 0..4] } for i in 0..21]
+    let _ = a.recall(std.json.encode<Kept>(Kept { next: 22, lists: move lists }))
+    a
+}
+
+test "what was written down stands from the newest end, however late it comes" {
+    let a = many_lists(412.0, 900.0)?
+    assert a.row_at(a.above(.Library) + a.room(.Library) - 1.0) == .Some(a.pages[0].rows.len() - 1)
+}
+
+test "the keyboard does not move the page a name is typed over, and going it puts all right" {
+    let a = many_lists(412.0, 900.0)?
+    let before = a.pages[0].list.offset()
+    does(mut a, .Tile(tile_of(a, .New)))
+    a.fit(412.0, 900.0, 40.0, 320.0)
+    assert a.pages[0].list.offset() == before
+    // Turned while typing, then given up: the keyboard goes while the menu is still coming down.
+    a.fit(900.0, 412.0, 30.0, 200.0)
+    does(mut a, .Back)
+    a.fit(900.0, 412.0, 40.0, 20.0)
+    later(mut a, 320)
+    let fresh = many_lists(900.0, 412.0)?
+    assert a.pages[0].list.offset() == fresh.pages[0].list.offset()
+    assert a.row_at(a.above(.Library) + a.room(.Library) - 1.0) == .Some(a.pages[0].rows.len() - 1)
+}
+
+/// Brings every picture asked for; the number of them.
+fn feed(mut a: App) -> u64 {
+    let n = 0
+    for key in a.wanted() {
+        let _ = a.cover(key, ui.ImageId { raw: 1 })
+        n += 1
+    }
+    n
+}
+
+fn kept_of(a: App, kind: u64) -> u64 {
+    let n = 0
+    for key in a.seen { if kind_of(key) == kind { n += 1 } }
+    n
+}
+
+test "no more pictures are kept than there is room for, and those in view stay" {
+    let a = holding(made(68, 1))?
+    player_at(mut a, "phone:0", 0)
+    does(mut a, .Do(.Songs))
+    for _step in 0..6 {
+        let _ = feed(mut a)
+        assert kept_of(a, 0) <= KEPT_SMALL && a.covers.len() == a.seen.len()
+        for key in a.pictures() { assert a.covers.contains(key) }
+        let _ = a.scroll(-800.0)
+    }
+    assert kept_of(a, 0) == KEPT_SMALL
+    // The playing song is out of sight in the list, not at the foot.
+    assert a.covers.contains(picture(.Row, "cover0"))
+    does(mut a, .Do(.Albums))
+    for _step in 0..6 {
+        let _ = feed(mut a)
+        assert kept_of(a, 1) <= KEPT_MIDDLE
+        let _ = a.scroll(800.0)
+    }
+}
+
+test "a screen of more playlist covers than are kept does not fetch them in circles" {
+    let a = many_lists(360.0, 1280.0)?
+    assert feed(mut a) == KEPT_SMALL
+    assert a.wanted().is_empty()
+}
+
+test "a picture is asked for once, again if there was no room, and never for what has none" {
+    let a = holding(made(3, 1))?
+    player_at(mut a, "phone:0", 0)
+    does(mut a, .Open)
+    let large = picture(.Large, "cover0")
+    assert a.wanted().contains(large) && a.wanted().is_empty()
+    assert a.cover(large, ui.ImageId.none()) is .None
+    assert a.wanted() == [large.clone()]
+    assert a.cover(large, ui.ImageId { raw: 5 }) is .None
+    player_at(mut a, "phone:1", 1)
+    let _ = feed(mut a)
+    player_at(mut a, "phone:2", 2)
+    // The one longest out of sight makes room.
+    let next = picture(.Large, "cover2")
+    assert a.wanted().contains(next)
+    assert a.cover(next, ui.ImageId { raw: 7 }) is .Some(old) && old.raw == 5
+    let bare = made(3, 1)
+    for i in 0..3 { bare[i].cover = "" }
+    let b = holding(bare)?
+    does(mut b, .Do(.Songs))
+    does(mut b, .Song(0))
+    assert b.wanted().is_empty()
 }

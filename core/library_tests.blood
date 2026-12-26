@@ -1,0 +1,276 @@
+namespace bloodbeat.core
+
+/// The ids of the songs in the playlist at `at`.
+fn ids(a: App, at: u64) -> Vec<str> { [e.id.clone() for e in a.kept.lists[at].songs] }
+
+fn name(mut a: App, text: str) {
+    a.field.set(text.clone(), text.len(), text.len())
+    does(mut a, .Named)
+}
+
+/// Nothing held, picked or shown lies outside its list.
+fn whole(a: App) {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    if a.held is .Some(i) { assert i < p.songs.len() }
+    for q in a.pages {
+        for t in q.tiles { if t is .List(at) { assert at < a.kept.lists.len() } }
+    }
+    let _ = a.menu()
+    assert a.out() <= a.full()
+}
+
+test "nonsense leaves what was there, and the same music again changes nothing" {
+    let a = holding(made(2, 20))?
+    with_list(mut a, [0, 1])
+    does(mut a, .Do(.Songs))
+    let _ = a.scroll(-200.0)
+    hold(mut a, 5)
+    let _ = a.up()
+    let at = a.pages[0].list.offset()
+    let written = a.written()
+    assert !a.music(json(made(2, 20)))?
+    assert a.pages[0].list.offset() == at && a.held == .Some(5) && a.open()
+    let bad = try { let _ = a.music("[{\"id\":")?; false } catch { std.json.Bad { .. } => true }
+    assert bad && a.tracks.len() == 40
+    for junk in ["", "{", "[1]", "{\"next\":null}", "{\"lists\":[{}]}"] { assert !a.recall(junk) }
+    assert a.written() == written && a.held == .Some(5)
+}
+
+test "new music keeps each page and the playing song, and drops an album that is gone" {
+    let a = holding(made(4, 3))?
+    does(mut a, .Do(.Albums))
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    // The newest album, the fourth; its artist has the first as well.
+    does(mut a, .Song(1))
+    does(mut a, .Back)
+    hold(mut a, 0)
+    let _ = a.up()
+    does(mut a, .Do(.Artist))
+    assert a.pages.len() == 3
+    let songs = made(4, 3)
+    songs.truncate(9)
+    assert a.music(json(songs))?
+    assert a.pages.len() == 2 && a.pages[1].place is .Artist(_) && a.pages[1].songs.len() == 3
+    assert a.playing is .None && a.held is .None
+    // What plays is still known by its id, wherever it stands now.
+    player_at(mut a, "phone:4", 0)
+    let moved = made(4, 3)
+    let _ = moved.remove(0)?
+    assert a.music(json(moved))?
+    assert a.playing == .Some(3) && a.tracks[3].id == "phone:4"
+}
+
+test "playlists find their songs when the phone numbers them anew, and pass over one that is gone" {
+    let songs = made(1, 3)
+    songs[0].isrc = "IS1"
+    let a = holding(songs)?
+    with_list(mut a, [0, 1, 2])
+    let renumbered = made(1, 3)
+    for i in 0..3 { renumbered[i].id = "phone:9$i" }
+    renumbered[0].isrc = "IS1"
+    renumbered[0].title = "Song 0 (remastered)"
+    renumbered[1].title = "Another"
+    assert a.music(json(renumbered))?
+    open_list(mut a, 0)
+    assert a.pages[1].songs == [0, GONE, 2] && a.pages[1].rows.len() == 4
+    does(mut a, .Song(1))
+    assert a.wishes.is_empty() && a.pages.len() == 2
+    does(mut a, .Song(2))
+    assert a.wishes == [Wish.Start(1)] && a.queue == ["phone:90", "phone:92"]
+    does(mut a, .Back)
+    // The one that is gone can be taken out, and nothing else.
+    hold(mut a, 1)
+    let _ = a.up()
+    assert a.menu() == [[Act.Remove]]
+    does(mut a, .Do(.Remove))
+    assert ids(a, 0) == ["phone:0", "phone:2"]
+    does(mut a, .Undo)
+    assert ids(a, 0) == ["phone:0", "phone:1", "phone:2"]
+}
+
+test "what was written down comes back, odd names and all" {
+    let a = holding(made(1, 2))?
+    for text in ["Say \"hi\" \\ bye", "Þórunn ærir öllu", "🎵 🔥"] {
+        does(mut a, .Do(.Library))
+        does(mut a, .Tile(tile_of(a, .New)))
+        name(mut a, text)
+    }
+    does(mut a, .Do(.AddTo))
+    let b = App.new()
+    assert b.recall(a.written())
+    assert b.written() == a.written()
+    assert [l.name.clone() for l in b.kept.lists] == ["🎵 🔥", "Þórunn ærir öllu", "Say \"hi\" \\ bye"]
+}
+
+test "New in the library opens the playlist, and New from a song adds it and stays" {
+    let a = holding(made(2, 3))?
+    does(mut a, .Tile(tile_of(a, .New)))
+    name(mut a, "")
+    name(mut a, "   ")
+    assert a.naming is .Some(_) && a.kept.lists.is_empty() && a.wishes.is_empty()
+    name(mut a, " Morning ")
+    assert a.pages.len() == 2 && a.pages[1].place == .List(1) && a.kept.lists[0].name == "Morning" && a.wishes == [Wish.Keep]
+    does(mut a, .Do(.Library))
+    does(mut a, .Do(.Songs))
+    hold(mut a, 4)
+    let _ = a.up()
+    does(mut a, .Do(.AddTo))
+    does(mut a, .To(tile_to(a, .New)))
+    name(mut a, "Evening")
+    assert a.pages.len() == 1 && a.held is .None && !a.open()
+    assert a.kept.lists[0].name == "Evening" && ids(a, 0) == ["phone:4"] && a.wishes == [Wish.Keep, .Thud, .Keep]
+    does(mut a, .Undo)
+    assert a.kept.lists.len() == 1 && a.kept.lists[0].name == "Morning"
+}
+
+fn tile_to(a: App, t: Tile) -> u64 {
+    if a.picking is .Some(p) { for i in 0..p.tiles.len() { if p.tiles[i] == t { return i } } }
+    std.u64.MAX
+}
+
+/// Holds the song at `i` of the page on top and picks `act`.
+fn on_held(mut a: App, i: u64, act: Act) {
+    hold(mut a, i)
+    let _ = a.up()
+    does(mut a, .Do(act))
+}
+
+fn change(mut a: App, which: u64) {
+    match which {
+        0 => { does(mut a, .Do(.Rename)); name(mut a, "Other") }
+        1 => { on_held(mut a, 1, .Remove) }
+        2 => { on_held(mut a, 0, .AddTo); does(mut a, .To(tile_to(a, .List(0)))) }
+        _ => { does(mut a, .Do(.Delete)) }
+    }
+}
+
+test "rename, remove, add again and delete are each undone once, and only for six seconds" {
+    let a = holding(made(1, 3))?
+    with_list(mut a, [0, 1])
+    for which in 0..4 {
+        open_list(mut a, 0)
+        let before = a.written()
+        a.wishes.clear()
+        change(mut a, which)
+        assert a.written() != before && a.wishes.contains(Wish.Keep)
+        whole(a)
+        a.wishes.clear()
+        does(mut a, .Undo)
+        assert a.written() == before && a.wishes == [Wish.Keep]
+        whole(a)
+        does(mut a, .Undo)
+        assert a.wishes.len() == 1
+    }
+    for which in 0..4 {
+        open_list(mut a, 0)
+        change(mut a, which)
+        let after = a.written()
+        later(mut a, 6000)
+        does(mut a, .Undo)
+        assert a.written() == after
+        whole(a)
+        with_list(mut a, [0, 1])
+    }
+}
+
+test "an undo takes away neither a playlist made since nor what is held or picked from" {
+    let a = holding(made(1, 4))?
+    with_list(mut a, [0, 1, 2])
+    open_list(mut a, 0)
+    on_held(mut a, 0, .Remove)
+    does(mut a, .Do(.Library))
+    does(mut a, .Tile(tile_of(a, .New)))
+    name(mut a, "New")
+    does(mut a, .Undo)
+    assert a.kept.lists.len() == 2 && a.kept.lists[0].name == "New"
+    // Added to; the added one is held when the adding is taken back.
+    does(mut a, .Do(.Library))
+    does(mut a, .Do(.Songs))
+    on_held(mut a, 3, .AddTo)
+    does(mut a, .To(tile_to(a, .List(1))))
+    open_list(mut a, 1)
+    hold(mut a, 2)
+    let _ = a.up()
+    does(mut a, .Undo)
+    assert a.held is .None && a.pages[1].songs.len() == 2
+    whole(a)
+    // A playlist is picked from while its making is taken back.
+    does(mut a, .Do(.Library))
+    does(mut a, .Do(.Songs))
+    on_held(mut a, 0, .AddTo)
+    does(mut a, .To(tile_to(a, .New)))
+    name(mut a, "Third")
+    on_held(mut a, 1, .AddTo)
+    does(mut a, .Undo)
+    assert a.picking is .None && a.kept.lists.len() == 2
+    whole(a)
+}
+
+test "a playlist made after an undo never gets the id of one there is" {
+    let a = holding(made(1, 2))?
+    does(mut a, .Tile(tile_of(a, .New)))
+    name(mut a, "One")
+    does(mut a, .Do(.Delete))
+    does(mut a, .Undo)
+    does(mut a, .Tile(tile_of(a, .New)))
+    name(mut a, "Two")
+    assert a.kept.lists.len() == 2 && a.kept.lists[0].id != a.kept.lists[1].id
+}
+
+/// Does to `phone`, the player's queue, what was wished.
+fn obey(mut a: App, mut phone: Vec<str>) {
+    for wish in a.wishes {
+        match wish {
+            .Start(_) => phone = [id.clone() for id in a.queue]
+            .Add(at) => {
+                let rest = phone.slice(at, phone.len())
+                phone.truncate(at)
+                for id in a.added { phone.push(id.clone()) }
+                for id in rest { phone.push(id.clone()) }
+            }
+            .Drop { at, count } => phone = [phone[i].clone() for i in 0..phone.len() if i < at || i >= at + count]
+            _ => {}
+        }
+    }
+    a.wishes.clear()
+}
+
+test "play next goes in after what plays, on the last song too, and starts when nothing does" {
+    let a = holding(made(1, 4))?
+    let phone: Vec<str> = []
+    does(mut a, .Do(.Songs))
+    on_held(mut a, 2, .After)
+    obey(mut a, mut phone)
+    assert phone == ["phone:2"] && a.playing == .Some(2)
+    does(mut a, .Song(1))
+    obey(mut a, mut phone)
+    does(mut a, .Back)
+    on_held(mut a, 3, .After)
+    obey(mut a, mut phone)
+    assert phone == ["phone:0", "phone:1", "phone:3", "phone:2", "phone:3"] && a.queue == phone
+    player_at(mut a, "phone:3", 4)
+    on_held(mut a, 0, .After)
+    obey(mut a, mut phone)
+    assert phone.len() == 6 && phone[5] == "phone:0" && a.queue == phone
+}
+
+test "undoing play next leaves what the player has come to, and a new queue alone" {
+    let a = holding(made(2, 3))?
+    let phone: Vec<str> = []
+    does(mut a, .Do(.Songs))
+    does(mut a, .Song(0))
+    obey(mut a, mut phone)
+    does(mut a, .Back)
+    does(mut a, .Do(.Albums))
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    does(mut a, .Do(.After))
+    player_at(mut a, "phone:3", 1)
+    does(mut a, .Undo)
+    obey(mut a, mut phone)
+    assert phone == ["phone:0", "phone:3", "phone:1", "phone:2", "phone:3", "phone:4", "phone:5"] && a.queue == phone
+    does(mut a, .Do(.After))
+    does(mut a, .Song(2))
+    a.wishes.clear()
+    does(mut a, .Undo)
+    assert a.wishes.is_empty() && a.queue.len() == 3
+}

@@ -14,6 +14,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   the song and artist (while it is open: the times) with a small arrow between them, then back, pause, next, and the cover
   of what plays, which opens it. The arrow, tapped or pulled, folds the rest up from behind the line as one piece (320 ms
   up, 220 ms down): the page's parts, then what can be done with it, then home, search, library, settings.
+- What is chosen in the menu (a part of the library, a section of an artist) or switched on (Shuffle, Repeat, Continue) has
+  a short red line under it. Its word keeps the colour of the others: red words are for the song that plays.
 - Holding a song dims the others and folds up what can be done with it: keep, play next, add to a playlist, download,
   go to the artist.
 - One sign, one meaning, one word: Save and Saved (a plus, a tick), Play next, Add to list (a stack with a plus), Download,
@@ -56,7 +58,8 @@ stack in the thumb's corner. A phone sign by the name: the whole playlist is on 
 ## 6 One playlist
 Like an album: four of its covers across the top with name, number of songs and length, then the songs with covers.
 Behind the arrow: Shuffle, Play next, Download, Rename, Delete. A held song also has Remove; held and moved, it changes place.
-- Add to list, anywhere, turns the menu into a row of one's playlists, New first; a tap adds.
+- Add to list, anywhere, turns the menu into one's playlists, as the library has them but smaller; a tap adds.
+- A song that is no longer to be found stays in its playlist, faint, and is passed over.
 - A name is typed in the menu's place, just above the keyboard.
 - Nothing asks "are you sure": what was done stands where the song's name is for six seconds, with Undo.
 

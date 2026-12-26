@@ -1,0 +1,153 @@
+namespace bloodbeat.sources.torbox
+
+fn song(title: str, artist: str, record: str) -> bloodbeat.sources.Song {
+    bloodbeat.sources.Song { id: "phone:1", title: title.clone(), artist: artist.clone(), record: record.clone() }
+}
+
+fn chosen(title: str, artist: str, record: str, paths: [str]) -> Option<u64> {
+    let files: Vec<File> = []
+    for p in paths { files.push(File { path: p.clone() }) }
+    pick(song(title, artist, record), files)
+}
+
+test "the usual names" {
+    let album: Vec<str> = ["Radiohead - OK Computer (1997) [FLAC]/cover.jpg", "Radiohead - OK Computer (1997) [FLAC]/04 - Exit Music (For a Film).flac", "Radiohead - OK Computer (1997) [FLAC]/05 - Let Down.cue", "Radiohead - OK Computer (1997) [FLAC]/03 - Let Down.flac"]
+    assert chosen("Let Down", "Radiohead", "OK Computer", album) == .Some(3)
+    assert chosen("Exit Music (For A Film)", "Radiohead", "OK Computer", album) == .Some(1)
+    assert chosen("Let Down", "Radiohead", "", ["Radiohead-Let_Down-320.mp3/Radiohead-Let_Down-320.mp3"]) == .Some(0)
+    assert chosen("Let Down", "Radiohead", "OK Computer", ["Radiohead - OKNOTOK/CD1/05. Let Down (Remastered 2017).flac"]) == .Some(0)
+    assert chosen("Let Down", "Radiohead", "OK Computer", ["Radiohead/OK Computer/1-05 Let Down.m4a"]) == .Some(0)
+    assert chosen("Let Down", "Radiohead", "OK Computer", ["Radiohead - OK Computer [Vinyl 24-96]/A5. Let Down [24bit 96kHz].flac"]) == .Some(0)
+    assert chosen("Let Down", "Radiohead", "OK Computer", ["Radiohead - OK Computer/Radiohead - OK Computer - 05 - Let Down.mp3"]) == .Some(0)
+    assert chosen("Let Down", "Radiohead", "", ["Radiohead - OK Computer/Radiohead - OK Computer - 05 - Let Down.mp3"]) == .Some(0)
+    assert chosen("Let Down", "Radiohead", "OK Computer", ["VA - Britpop/22_radiohead_-_let_down.ogg"]) == .Some(0)
+}
+
+test "the right title before the better file" {
+    assert chosen("Let Down", "Radiohead", "OK Computer", ["Radiohead/05 - Let Down.mp3", "Radiohead/05 - Let Down.flac"]) == .Some(1)
+    assert chosen("Let Down", "Radiohead", "OK Computer", ["Radiohead/09 - Let Me Down.flac", "Radiohead/05 - Let Down.mp3"]) == .Some(1)
+    assert chosen("Let Down", "Radiohead", "OK Computer", ["Radiohead/Live/05 - Let Down.flac", "Radiohead/Studio/05 - Let Down.mp3"]) == .Some(1)
+    // The song's own album before a lossless file from elsewhere, and of two alike the larger.
+    let files: Vec<File> = [File { path: "Radiohead - Best Of/07 Let Down.flac", size: 40 }, File { path: "Radiohead - OK Computer/05 Let Down.mp3", size: 9 }, File { path: "Radiohead - OK Computer/05 Let Down (320).mp3", size: 12 }]
+    assert pick(song("Let Down", "Radiohead", "OK Computer"), files) == .Some(2)
+}
+
+test "another song is nothing" {
+    assert chosen("Let Down", "Radiohead", "", ["Radiohead/Don't Let Me Down.flac", "Radiohead/Let Down Again.flac", "Radiohead/Let Down - Reprise.flac", "Radiohead/Let Down (Part 2).flac"]) == .None
+    assert chosen("Song", "Blur", "", ["Blur/02 - Song 2.flac"]) == .None
+    assert chosen("Song 2", "Blur", "Blur", ["Blur/02 - Song 2 (320).mp3"]) == .Some(0)
+    assert chosen("End", "The Beatles", "Abbey Road", ["The Beatles - Abbey Road/16 - The End.flac"]) == .None
+    assert chosen("Let Down", "Radiohead", "", ["Toni Braxton - Secrets/07 - Let Down.flac"]) == .None
+    assert chosen("Let Down", "Radiohead", "", ["Radiohead Covers/Toni Braxton - Let Down.flac"]) == .None
+    assert chosen("Clocks", "Air", "", ["Coldplay - Fair Game/Clocks.mp3"]) == .None
+    assert chosen("Let Down", "", "", ["Radiohead/05 - Let Down.flac"]) == .None
+    assert chosen("Let Down", "Radiohead", "", ["Radiohead/05 - Let Down.nfo", "Radiohead/05 - Let Down.wma", "Radiohead/Let Down", "Radiohead/Let Down.mkv"]) == .None
+}
+
+test "another take is nothing unless the song says so" {
+    let takes: Vec<str> = ["Radiohead - Live at Glastonbury 1997/05 - Let Down.flac", "Radiohead/Let Down (Live).flac", "Radiohead/Let Down - Live at the Astoria.flac", "Radiohead/Let Down (Acoustic).flac", "Radiohead/Instrumentals/Let Down.flac", "Radiohead/Let Down (Karaoke Version).mp3", "Radiohead/Let Down [Four Tet Remix].flac", "Easy Star All-Stars - Radiohead Tribute/Let Down.flac"]
+    assert chosen("Let Down", "Radiohead", "OK Computer", takes) == .None
+    assert chosen("Let Down (Live)", "Radiohead", "", takes) == .Some(0)
+    assert chosen("Let Down - Acoustic", "Radiohead", "", takes) == .Some(3)
+    assert chosen("Let Down (Four Tet Remix)", "Radiohead", "", takes) == .Some(6)
+    let others: Vec<str> = ["Radiohead/Let Down.flac", "Radiohead/Let Down (Other Guy Remix).flac"]
+    assert chosen("Let Down (Four Tet Remix)", "Radiohead", "", others) == .None
+}
+
+test "a title or a name that looks like a take" {
+    assert chosen("Live and Let Die", "Wings", "", ["Wings/01 - Live and Let Die.flac"]) == .Some(0)
+    assert chosen("Live and Let Die", "Wings", "", ["Wings/Live and Let Die (Live).flac"]) == .None
+    assert chosen("Selling the Drama", "Live", "Throwing Copper", ["Live - Throwing Copper/02 - Selling the Drama.flac"]) == .Some(0)
+    assert chosen("Summertime Blues", "The Who", "Live at Leeds", ["The Who - Live at Leeds/02 - Summertime Blues.flac"]) == .Some(0)
+}
+
+test "a discography" {
+    let box: Vec<str> = ["Radiohead Discography (Albums, Live, Remixes)/2001 - I Might Be Wrong (Live Recordings)/05 Let Down.flac", "Radiohead Discography (Albums, Live, Remixes)/1997 - OK Computer/05 Let Down.flac"]
+    assert chosen("Let Down", "Radiohead", "OK Computer", box) == .Some(1)
+}
+
+test "accents, apostrophes and other marks" {
+    assert chosen("Hoppípolla", "Sigur Rós", "Takk...", ["Sigur Ros - Takk/03 Hoppipolla.flac"]) == .Some(0)
+    // Accents written apart, as a Mac names files.
+    assert chosen("Jóga", "Björk", "", ["Bjo\u{308}rk - Homogenic/02 Jo\u{301}ga.flac"]) == .Some(0)
+    assert chosen("Don’t Stop Me Now", "Queen", "Jazz", ["Queen - Jazz (1978)/12 - Dont Stop Me Now.mp3"]) == .Some(0)
+    assert chosen("Mrs. Robinson", "Simon & Garfunkel", "Bookends", ["Simon and Garfunkel - Bookends/10 - Mrs Robinson.flac"]) == .Some(0)
+    assert chosen("Thunderstruck", "AC/DC", "", ["ACDC - The Razors Edge/01 - Thunderstruck.mp3"]) == .Some(0)
+    assert chosen("Группа крови", "Кино", "", ["КИНО/01 - ГРУППА КРОВИ.mp3"]) == .Some(0)
+}
+
+test "remasters and guests are the same song" {
+    assert chosen("Heroes - 2017 Remaster", "David Bowie", "\"Heroes\"", ["David Bowie - Heroes/03 - Heroes.flac"]) == .Some(0)
+    assert chosen("Heroes", "David Bowie", "Heroes", ["David Bowie - Heroes/David Bowie - Heroes - 03 - Heroes - 2017 Remaster.flac"]) == .Some(0)
+    let ram: Vec<str> = ["Daft Punk - Random Access Memories/08 - Get Lucky.flac"]
+    assert chosen("Get Lucky (feat. Pharrell Williams & Nile Rodgers)", "Daft Punk", "", ram) == .Some(0)
+    assert chosen("Get Lucky", "Daft Punk, Pharrell Williams", "Random Access Memories", ram) == .Some(0)
+    assert chosen("Get Lucky", "Daft Punk", "", ["singles/Daft Punk ft. Pharrell Williams - Get Lucky.mp3"]) == .Some(0)
+    assert chosen("Get Lucky", "Daft Punk", "", ["singles/Daft Punk - Get Lucky (feat. Pharrell Williams) [Radio Edit].mp3"]) == .None
+    assert chosen("(I Can't Get No) Satisfaction", "The Rolling Stones", "", ["Rolling Stones - Hot Rocks/(07) [Rolling Stones] (I Can't Get No) Satisfaction.mp3"]) == .Some(0)
+}
+
+fn told(body: str, status: u64) -> bloodbeat.sources.Reply { bloodbeat.sources.Reply { status, body: body.clone() } }
+
+fn refused<T: bloodbeat.sources.Talk>(move talk: T, body: str, status: u64) -> Option<bloodbeat.sources.Trouble> {
+    let asked = talk
+    let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try asked.hear(told(body, status))
+    match got { .Ok(_) => .None, .Err(t) => .Some(t) }
+}
+
+// The documented example of `/user/me`, on the Pro plan.
+const ME: str = r#"{"success":true,"error":null,"detail":"Successfully retrieved your user information.","data":{"id":0,"auth_id":"string","email":"user@example.com","plan":2,"is_subscribed":true,"premium_expires_at":"2026-01-01T00:00:00Z","cooldown_until":null,"total_downloaded":0}}"#
+
+test "check tells a bad key from a plan without the API" {
+    let ask = check("k3y")
+    let first = ask.first()
+    assert first.url == "https://api.torbox.app/v1/api/user/me"
+    assert first.headers[0].name == "Authorization" && first.headers[0].value == "Bearer k3y"
+    let done = false
+    if ask.hear(told(ME, 200))? is .Done(_) { done = true }
+    assert done
+    assert refused(check("k"), ME.replace("\"plan\":2", "\"plan\":0"), 200) == .Some(bloodbeat.sources.Trouble.Refused(403))
+    assert refused(check("k"), r#"{"success":false,"error":"PLAN_RESTRICTED_FEATURE","detail":"API feature not available on your plan.","data":null}"#, 403) == .Some(bloodbeat.sources.Trouble.Refused(403))
+    assert refused(check("k"), r#"{"success":false,"error":"BAD_TOKEN","detail":"Your token is invalid or has expired.","data":null}"#, 401) == .Some(bloodbeat.sources.Trouble.Key)
+    assert refused(check("k"), r#"{"success":false,"error":"AUTH_ERROR","detail":"An error occurred while verifying your token.","data":null}"#, 403) == .Some(bloodbeat.sources.Trouble.Key)
+    assert refused(check("k"), r#"{"success":false,"error":"RATE_LIMIT_EXCEEDED","detail":"300 per 1 minute","data":null}"#, 429) == .Some(bloodbeat.sources.Trouble.Refused(429))
+    assert refused(check("k"), "<html>", 200) == .Some(bloodbeat.sources.Trouble.Unreadable)
+    assert refused(check("k"), "", 0) == .Some(bloodbeat.sources.Trouble.Offline)
+}
+
+// The documented shape of `/torrents/mylist`: one torrent still coming, its fields null, and one that is there.
+const MINE: str = r#"{"success":true,"error":null,"detail":"Torrent list retrieved successfully.","data":[
+{"id":11,"hash":"a","name":"Radiohead - OK Computer","magnet":null,"download_state":"downloading","download_present":false,"download_finished":false,"files":null,"expires_at":null},
+{"id":12,"hash":"b","name":"Radiohead - OK Computer (1997) [FLAC]","magnet":"magnet:?xt=urn:btih:b","download_state":"uploading","download_present":true,"download_finished":true,"cached":true,"files":[
+{"id":0,"md5":null,"name":"Radiohead - OK Computer (1997) [FLAC]/cover.jpg","short_name":"cover.jpg","size":90000,"mimetype":"image/jpeg","infected":false,"opensubtitles_hash":null},
+{"id":4,"md5":null,"name":"Radiohead - OK Computer (1997) [FLAC]/05 - Let Down.flac","short_name":"05 - Let Down.flac","size":31000000,"mimetype":"audio/flac","infected":false,"opensubtitles_hash":null}]}]}"#
+
+test "a song is found in the account and linked" {
+    let play = stream("k&y", song("Let Down", "Radiohead", "OK Computer"))
+    let first = play.first()
+    assert first.url == "https://api.torbox.app/v1/api/torrents/mylist" && first.headers[0].value == "Bearer k&y"
+    let url = ""
+    if play.hear(told(MINE, 200))? is .Send(next) { url.push(next.url) }
+    assert url == "https://api.torbox.app/v1/api/torrents/requestdl?token=k%26y&torrent_id=12&file_id=4"
+    let link = r#"{"success":true,"error":null,"detail":"Torrent download requested successfully.","data":"https://store-1.example/dld/x?token=abc"}"#
+    let got: Vec<str> = []
+    if play.hear(told(link, 200))? is .Done(found) {
+        for s in found.streams { got.push("${s.url} ${s.mime} ${s.holds}") }
+    }
+    assert got.len() == 1 && got[0] == "https://store-1.example/dld/x?token=abc audio/flac 3600"
+}
+
+test "a song of ours is linked at once" {
+    let ours = bloodbeat.sources.Song { id: "torbox:12:4", title: "Let Down", artist: "Radiohead" }
+    assert stream("key", ours).first().url == "https://api.torbox.app/v1/api/torrents/requestdl?token=key&torrent_id=12&file_id=4"
+    let bad = bloodbeat.sources.Song { id: "torbox:12:x", title: "Let Down", artist: "Radiohead" }
+    assert stream("key", bad).first().url == "https://api.torbox.app/v1/api/torrents/mylist"
+}
+
+test "an account without the song gives nothing" {
+    let other = stream("k", song("Creep", "Radiohead", "Pablo Honey"))
+    assert refused(other, MINE, 200) == .Some(bloodbeat.sources.Trouble.Nothing)
+    let empty = r#"{"success":true,"error":"ITEM_NOT_FOUND","detail":"No torrents found for this user.","data":null}"#
+    assert refused(stream("k", song("Creep", "Radiohead", "")), empty, 200) == .Some(bloodbeat.sources.Trouble.Nothing)
+    assert refused(stream("k", song("Creep", "Radiohead", "")), empty, 404) == .Some(bloodbeat.sources.Trouble.Nothing)
+}

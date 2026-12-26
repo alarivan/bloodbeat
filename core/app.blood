@@ -30,6 +30,8 @@ const HOLD_NS: u64 = 420_000_000
 const UNDO_NS: u64 = 6_000_000_000
 /// How far a finger goes before it is no tap.
 const SLOP: f32 = 8.0
+/// A finger at rest this long no longer flicks.
+const REST_NS: u64 = 100_000_000
 /// Nearer than this to the end of the list a carried song moves the list on.
 const EDGE: f32 = 70.0
 
@@ -133,8 +135,10 @@ pub struct App {
     /// The music as it was read last.
     read: str = ""
     tracks: Vec<bloodbeat.sources.Song> = []
-    /// Where each is, by its id.
+    /// Where each is, by its id, its recording's number, and its title and artist.
     places: Map<str, u64> = Map.new()
+    isrcs: Map<str, u64> = Map.new()
+    names: Map<str, u64> = Map.new()
     albums: Vec<Album> = []
     artists: Vec<Artist> = []
     kept: Kept = Kept {}
@@ -174,6 +178,8 @@ pub struct App {
     finger: Finger = .Off
     /// Where it is, down the screen.
     y: f32 = 0.0
+    /// Where a carried song was, and the playlists as they were then.
+    carried: Option<(u64, Vec<Playlist>)> = .None
 
     pub wishes: Vec<Wish> = []
     covers: Map<str, ui.ImageId> = Map.new()
@@ -223,7 +229,14 @@ pub fn App.now(mut a: App, now: Now) {
     a.length = now.length
     a.paused = !now.on
     a.last = now.last
-    if a.playing is .None && a.top_is_player() { a.leave() }
+    a.unplayed()
+}
+
+/// With nothing playing there is no player, on top or further down.
+fn App.unplayed(mut a: App) {
+    if a.playing is .Some(_) { return }
+    if a.top_is_player() { a.shut_now() }
+    a.pages.retain({ p => !(p.place is .Player) })
 }
 
 fn App.top_is_player(a: App) -> bool { a.pages[a.pages.len() - 1].place is .Player }
@@ -249,7 +262,8 @@ pub fn App.down(mut a: App, y: f32) -> bool {
 
 /// It moved. True when that was for the menu, not for what is under it.
 pub fn App.moved(mut a: App, y: f32) -> bool {
-    a.y = y
+    // A finger on a song is measured from where it came down; further than this it holds nothing.
+    if a.finger is .On { .. } && (y - a.y).abs() >= SLOP { a.finger = .Off }
     let .Foot { from, last, since, speed, pulls } = a.finger else { return false }
     if !pulls && (y - from).abs() < SLOP { return false }
     let dt = a.clock.saturating_sub(since)
@@ -264,8 +278,18 @@ pub fn App.up(mut a: App) -> bool {
     let was = a.finger
     a.finger = .Off
     match was {
-        .Foot { speed, pulls, .. } => { if pulls { a.drop(speed) }; pulls }
-        .Holds { moved } => { if moved { a.set_down() }; true }
+        .Foot { since, speed, pulls, .. } => {
+            if pulls { a.drop(if a.clock.saturating_sub(since) > REST_NS { 0.0 } else { speed }) }
+            pulls
+        }
+        .Holds { moved } => {
+            if moved {
+                a.set_down()
+                // The phone lets the list glide after a lift; after a carry it must not.
+                a.finger = .Holds { moved: false }
+            }
+            true
+        }
         _ => false
     }
 }
@@ -276,6 +300,8 @@ pub fn App.scroll(mut a: App, dy: f32) -> bool {
     match a.finger {
         .Holds { .. } => return a.carry()
         .On { .. } => a.finger = .Off
+        // What the finger has hold of at the foot is not the page.
+        .Foot { .. } => return false
         _ => {}
     }
     if a.naming is .Some(_) || a.held is .Some(_) { return false }
@@ -322,7 +348,7 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     }
     if a.fold.tick(a.clock, still) {
         anew = true
-        if a.fold.still() && a.fold.at == 0.0 && !(a.finger is .Holds { .. }) { a.let_go() }
+        a.settle()
     }
     if a.undo is .Some(u) && a.clock >= u.until { a.undo = .None; anew = true }
     anew
@@ -335,12 +361,18 @@ fn App.carry(mut a: App) -> bool {
     let .List(id) = a.pages[n].place else { return false }
     let .Some(at) = a.list_at(id) else { return false }
     if a.finger is .Holds { moved } && !moved {
+        // On its own row the finger only trembles: the menu stays.
+        if a.song_at(a.y) == .Some(from) { return false }
         a.finger = .Holds { moved: true }
-        a.done("Moved", .Some(a.kept.lists.clone()), .None)
+        a.carried = .Some((from, a.kept.lists.clone()))
         a.fold.go(0.0, a.clock)
     }
-    let to = if a.song_at(a.y) is .Some(i) { i } else { from }
-    if to == from { return true }
+    // Past an end of the page it goes by that end; above the first song is first, below the last is last.
+    let top = a.above(.List(id))
+    let y = std.num.clamp<f32>(a.y, top, top + a.room(.List(id)) - 1.0)
+    let to = if a.row_at(y) is .Some(r) {
+        if a.pages[n].rows[r] is .Song(i) { i } else { 0 }
+    } else { a.pages[n].songs.len() - 1 }
     shift(mut a.pages[n].songs, from, to)
     shift(mut a.kept.lists[at].songs, from, to)
     a.held = .Some(to)
@@ -354,10 +386,23 @@ fn shift<T>(mut all: Vec<T>, from: u64, to: u64) {
     while i > to { all.swap(i, i - 1); i -= 1 }
 }
 
+/// A carried song stays where it is; if that is elsewhere, it can be taken back.
 fn App.set_down(mut a: App) {
+    let held = a.held
     a.held = .None
-    a.wishes.push(.Keep)
-    a.lay()
+    if std.mem.replace<Option<(u64, Vec<Playlist>)>>(mut a.carried, .None) is .Some(was) && held != .Some(was.0) {
+        a.done("Moved", .Some(was.1.clone()), .None)
+        a.wishes.push(.Keep)
+    }
+}
+
+/// The page under the finger changes: a carried song is set down, and one not yet held is let be.
+fn App.loosen(mut a: App) {
+    if a.finger is .On { .. } { a.finger = .Off }
+    if a.finger is .Holds { moved } && moved {
+        a.finger = .Holds { moved: false }
+        a.set_down()
+    }
 }
 
 /// Says what was done, with a way back.
@@ -376,7 +421,10 @@ fn App.meant(a: App) -> Vec<u64> {
 /// Plays these tracks from the one at `from`.
 fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     if songs.is_empty() { return }
+    // What was to play next is gone with the old queue, and so is the way back from it.
+    if a.undo is .Some(u) && u.added is .Some(_) { a.undo = .None }
     a.queue = [a.tracks[i].id.clone() for i in songs]
+    a.last = from + 1 == songs.len()
     a.playing = .Some(songs[from])
     a.at = from
     a.ms = 0
@@ -424,14 +472,7 @@ fn App.act(mut a: App, act: Act) {
         .AddTo => {
             let songs = a.meant()
             if songs.is_empty() { return a.shut() }
-            let p = Page { place: .Library, songs: move songs, list: empty_list() }
-            let them: Vec<Tile> = [Tile.New]
-            for i in 0..a.kept.lists.len() { them.push(.List(i)) }
-            tiled(mut p, move them, 4)
-            let room = std.num.min<f32>(a.filled(p), 2.0 * a.tall(.Tiles { at: 0, across: 4 }))
-            a.measure(mut p, room)
-            let _ = p.list.scroll_by(1.0e7)
-            a.picking = .Some(move p)
+            a.picking = .Some(a.picks(move songs))
             a.fold.go(1.0, a.clock)
         }
         .Artist => {
@@ -505,7 +546,11 @@ fn App.named(mut a: App) {
         a.kept.next += 1
         a.kept.lists = [Playlist { id, name: name.clone(), songs: [] }]
         for l in before { a.kept.lists.push(l.clone()) }
-        if n.songs.is_empty() { a.go(.List(id)) } else {
+        if n.songs.is_empty() {
+            // An older way back would take the new playlist with it.
+            if a.undo is .Some(u) && u.lists is .Some(_) { a.undo = .None }
+            a.go(.List(id))
+        } else {
             a.add_to(0, n.songs)
             a.done("Added to $name", .Some(move before), .None)
         }
@@ -518,6 +563,8 @@ fn App.named(mut a: App) {
 fn App.take_back(mut a: App) {
     let .Some(u) = std.mem.replace<Option<Undo>>(mut a.undo, .None) else { return }
     if u.lists is .Some(lists) {
+        // What is held or picked from may not be there afterwards.
+        a.shut_now()
         a.kept.lists = lists.clone()
         a.wishes.push(.Keep)
         a.lay()
@@ -576,7 +623,7 @@ impl ui.App<Msg> for App {
                     _ => a.picking = .Some(move p)
                 }
             }
-            .Fold => a.fold.go(if a.open() { 0.0 } else { 1.0 }, a.clock)
+            .Fold => if a.open() { a.shut() } else if a.full() > a.peek() { a.fold.go(1.0, a.clock) }
             .Shut => if a.open() { a.shut() }
             .Do(act) => a.act(act)
             .Named => a.named()
@@ -590,8 +637,11 @@ impl ui.App<Msg> for App {
                 a.line = .Some(to)
                 if done {
                     a.line = .None
-                    a.ms = (to * a.length.to_f32()).to_u64()
-                    a.wishes.push(.Seek(a.ms))
+                    // Until its length is known there is nowhere to go.
+                    if a.length > 0 {
+                        a.ms = (to * a.length.to_f32()).to_u64()
+                        a.wishes.push(.Seek(a.ms))
+                    }
                 }
             }
             .Unseek => a.line = .None
@@ -607,12 +657,18 @@ impl ui.App<Msg> for App {
 /// The pictures in view that have to be fetched, each named once until it came.
 pub fn App.wanted(mut a: App) -> Vec<str> {
     let out: Vec<str> = []
+    let shown: Vec<str> = []
+    let count: Vec<u64> = [0, 0, 0]
     for key in a.pictures() {
-        if a.covers.contains(key) {
-            a.seen.retain({ x => x != key })
-            a.seen.push(key.clone())
-        } else if a.asked.insert(key.clone()) { out.push(key.clone()) }
+        // More in view than are kept would be given up and fetched again for ever.
+        let kind = kind_of(key)
+        count[kind] += 1
+        if count[kind] > most(kind) { continue }
+        if a.covers.contains(key) { shown.push(key.clone()) } else if a.asked.insert(key.clone()) { out.push(key.clone()) }
     }
+    // Those in view go to the end, the last to be given up.
+    a.seen.retain({ x => !shown.contains(x) })
+    for key in shown { a.seen.push(key.clone()) }
     out
 }
 
@@ -624,12 +680,16 @@ fn App.pictures(a: App) -> Vec<str> {
         shows(mut out, .Row, a.tracks[i].cover)
         if p.place is .Player { shows(mut out, .Large, a.tracks[i].cover) }
     }
-    a.pictures_of(p, mut out)
     if a.picking is .Some(q) { a.pictures_of(q, mut out) }
+    a.pictures_of(p, mut out)
     out
 }
 
-fn shows(mut out: Vec<str>, size: Size, cover: str) { if !cover.is_empty() { out.push(picture(size, cover)) } }
+fn shows(mut out: Vec<str>, size: Size, cover: str) {
+    if cover.is_empty() { return }
+    let key = picture(size, cover)
+    if !out.contains(key) { out.push(move key) }
+}
 
 fn App.pictures_of(a: App, p: Page, mut out: Vec<str>) {
     let at = p.list.shown()
@@ -685,6 +745,8 @@ fn App.quilt(a: App, songs: [u64]) -> Vec<str> {
 /// 0 for a row's, 1 for a tile's, 2 for a large one.
 fn kind_of(key: str) -> u64 { match key.byte(0) { '0' => 0, '3' => 2, _ => 1 } }
 
+fn most(kind: u64) -> u64 { if kind == 2 { KEPT_LARGE } else if kind == 1 { KEPT_MIDDLE } else { KEPT_SMALL } }
+
 /// Keeps a picture that came. Returns the one to give up for it, if any.
 pub fn App.cover(mut a: App, key: str, image: ui.ImageId) -> Option<ui.ImageId> {
     let _ = a.asked.remove(key)
@@ -696,10 +758,9 @@ pub fn App.cover(mut a: App, key: str, image: ui.ImageId) -> Option<ui.ImageId> 
     a.seen.push(key.clone())
     if old is .Some(_) { return old }
     let kind = kind_of(key)
-    let most = if kind == 2 { KEPT_LARGE } else if kind == 1 { KEPT_MIDDLE } else { KEPT_SMALL }
     let alike = 0u64
     for x in a.seen { if kind_of(x) == kind { alike += 1 } }
-    if alike <= most { return .None }
+    if alike <= most(kind) { return .None }
     for i in 0..a.seen.len() {
         if kind_of(a.seen[i]) == kind {
             let first = a.seen[i].clone()

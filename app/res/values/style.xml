@@ -3,6 +3,7 @@
     <color name="black">#0A0A0A</color>
     <item name="screen" type="id" />
     <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#E8304F</item>
         <item name="android:windowBackground">@color/black</item>
         <item name="android:windowSplashScreenBackground">@color/black</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

@@ -1,0 +1,123 @@
+namespace bloodbeat.sources.lrclib
+
+fn song(title: str, record: str, ms: u64) -> bloodbeat.sources.Song {
+    bloodbeat.sources.Song { id: "phone:1", title: title.clone(), artist: "The Invented & Co", record: record.clone(), ms }
+}
+
+fn times(lines: Vec<bloodbeat.sources.Line>) -> Vec<u64> { [line.ms for line in lines] }
+
+fn texts(lines: Vec<bloodbeat.sources.Line>) -> Vec<str> { [line.text.clone() for line in lines] }
+
+/// A record of a search, of `title` by `artist`, with the rest of its fields.
+fn hit(title: str, artist: str, rest: str) -> str { "{\"trackName\":\"$title\",\"artistName\":\"$artist\",$rest}" }
+
+/// One that names the song `x` asked for.
+fn ours(rest: str) -> str { hit("x", "The Invented & Co", rest) }
+
+/// Whether a search for the first pair takes the words filed under the second.
+fn takes(title: str, artist: str, their_title: str, their_artist: str) -> bool {
+    let asked = song(title, "", 200_000)
+    asked.artist = artist.clone()
+    let got: Result<bloodbeat.sources.Lyrics, bloodbeat.sources.Trouble> = try words(mut lyrics(asked), "[${hit(their_title, their_artist, "\"duration\":200,\"plainLyrics\":\"salt\"")}]")
+    got.is_ok()
+}
+
+/// The address asked next; empty when it is done.
+fn next(mut ask: Ask, status: u64, body: str) -> str fails { bloodbeat.sources.Trouble } {
+    match ask.hear(bloodbeat.sources.Reply { status, body: body.clone() })? {
+        .Send(r) => r.url.clone(),
+        .Done(_) => "",
+    }
+}
+
+fn words(mut ask: Ask, body: str) -> bloodbeat.sources.Lyrics fails { bloodbeat.sources.Trouble } {
+    match ask.hear(bloodbeat.sources.Reply { status: 200, body: body.clone() })? {
+        .Send(_) => fail .Nothing,
+        .Done(found) => found.lyrics.clone() ?? bloodbeat.sources.Lyrics { plain: "none given" },
+    }
+}
+
+fn why(mut ask: Ask, status: u64, body: str) -> Option<bloodbeat.sources.Trouble> {
+    let got: Result<str, bloodbeat.sources.Trouble> = try next(mut ask, status, body)
+    match got { .Ok(_) => .None, .Err(t) => .Some(t) }
+}
+
+test "times in every form, several to a line, in the order sung" {
+    let got = read("[ar:Nobody]\r\n[ti:Nothing]\r\n[00:12.50][01:00.005] paper boats\r\n[00:03] a tin moon\r\n[00:40.5]\r\nno time here\r\n[00:50.00][Chorus]\r\n")
+    assert times(got) == [3000, 12500, 40500, 50000, 60005]
+    assert texts(got) == ["a tin moon", "paper boats", "", "[Chorus]", "paper boats"]
+}
+
+test "an offset shifts every line, and word times are dropped" {
+    let got = read("[00:00.20] <00:00.20> lamp <00:00.90> post <00:01.10>\n[00:02.00] a<00:02.10>b <3\n[offset:+500]")
+    assert times(got) == [0, 1500]
+    assert texts(got) == ["lamp post", "ab <3"]
+    assert times(read("[offset:-250]\n[00:01.00]x")) == [1250]
+    assert times(read("[99999999999999999999:00]x\n[00:aa]y\n[")) == []
+}
+
+test "the line being sung" {
+    let lines = read("[00:01]a\n[00:02]b\n[00:02]c\n[00:05]d")
+    assert at(lines, 999) == .None && at(lines, 1000) == .Some(0) && at(lines, 2000) == .Some(2)
+    assert at(lines, 4999) == .Some(2) && at(lines, 90000) == .Some(3) && at([], 5) == .None
+}
+
+test "asks by signature, then searches" {
+    let ask = lyrics(song("Tin Moon", "Boats & Lamps", 200_600))
+    let first = ask.first()
+    assert first.url == "https://lrclib.net/api/get?track_name=Tin%20Moon&artist_name=The%20Invented%20%26%20Co&album_name=Boats%20%26%20Lamps&duration=201"
+    assert first.headers[0].name == "User-Agent" && first.headers[0].value.starts_with("Bloodbeat/")
+    let search = "https://lrclib.net/api/search?track_name=Tin%20Moon&artist_name=The%20Invented%20%26%20Co"
+    assert next(mut ask, 404, "{\"statusCode\":404}")? == search
+    assert lyrics(song("Tin Moon", "", 0)).first().url == search
+    // A record with nothing in it is searched past too.
+    let hollow = lyrics(song("Tin Moon", "Boats & Lamps", 200_600))
+    assert next(mut hollow, 200, "{\"duration\":201,\"instrumental\":false,\"plainLyrics\":null,\"syncedLyrics\":null}")? == search
+}
+
+test "the signature's record is taken as it is" {
+    let got = words(mut lyrics(song("Tin Moon", "Lamps", 200_000)), "{\"id\":7,\"duration\":200.0,\"instrumental\":false,\"plainLyrics\":\"salt\",\"syncedLyrics\":\"[00:04.00] salt\"}")?
+    assert times(got.lines) == [4000] && got.plain == ""
+}
+
+test "the nearest timed version wins, and far times are only words" {
+    let body = "[${ours("\"duration\":180,\"syncedLyrics\":\"[00:01]far\",\"plainLyrics\":\"far\"")},${ours("\"duration\":204,\"syncedLyrics\":\"[00:01]close\"")},${ours("\"duration\":201,\"syncedLyrics\":\"[00:01]closest\"")},${ours("\"duration\":200,\"syncedLyrics\":null,\"plainLyrics\":\"flat\"")}]"
+    assert texts(words(mut lyrics(song("x", "", 200_000)), body)?.lines) == ["closest"]
+    let far = words(mut lyrics(song("x", "", 100_000)), "[${ours("\"duration\":180,\"syncedLyrics\":\"[00:01] one\\n[00:02] two\",\"plainLyrics\":null")}]")?
+    assert far.lines.is_empty() && far.plain == "one\ntwo"
+}
+
+test "an instrumental has neither, and nothing at all is said" {
+    let quiet = words(mut lyrics(song("x", "", 9000)), "[${ours("\"duration\":9,\"instrumental\":true,\"plainLyrics\":null,\"syncedLyrics\":null")}]")?
+    assert quiet.lines.is_empty() && quiet.plain == ""
+    assert why(mut lyrics(song("x", "", 0)), 200, "[]") == .Some(bloodbeat.sources.Trouble.Nothing)
+    assert why(mut lyrics(song("x", "", 0)), 200, "<html>") == .Some(bloodbeat.sources.Trouble.Unreadable)
+    assert why(mut lyrics(song("x", "y", 0)), 0, "") == .Some(bloodbeat.sources.Trouble.Offline)
+}
+
+test "a remaster or guest note is dropped when the title finds nothing" {
+    let ask = lyrics(song("Tin Moon (feat. Nobody) - 2011 Remaster", "", 0))
+    assert next(mut ask, 200, "[]")? == "https://lrclib.net/api/search?track_name=Tin%20Moon&artist_name=The%20Invented%20%26%20Co"
+    assert why(mut ask, 200, "[]") == .Some(bloodbeat.sources.Trouble.Nothing)
+    assert bare("Tin Moon [Remastered 2017]") == "Tin Moon"
+    for kept in ["Tin Moon - Live", "Tin Moon (Live, Remastered)", "Tin - Moon", "(Remastered)"] { assert bare(kept) == kept }
+}
+
+test "a namesake's words are never taken" {
+    let by = "The Invented & Co"
+    let same = "\"duration\":200,\"syncedLyrics\":\"[00:01]salt\",\"plainLyrics\":\"salt\""
+    let others = "[${hit("Tin Sun", by, same)},${hit("Tin Moon", "A Cover Band", same)},${hit("Tin Moon - Live", by, same)},${hit("Tin Moon", "A Cover Band", "\"duration\":200,\"instrumental\":true")}]"
+    assert why(mut lyrics(song("Tin Moon", "", 200_000)), 200, others) == .Some(bloodbeat.sources.Trouble.Nothing)
+    assert !takes("Tin Moon (Live)", "A", "Tin Moon", "A")
+    assert !takes("Tin Moon", "The Cure", "Tin Moon", "Cur")
+    assert !takes("Tin Moon", "", "Tin Moon", "A")
+    assert !takes("???", "A", "!!!", "A")
+}
+
+test "case, accents, punctuation, notes and guests still agree" {
+    assert takes("Jóga", "Björk", "JOGA", "Bjork") && takes("Joga", "Bjork", "Jo\u{301}ga", "Björk")
+    assert takes("Tin Moon", "The Cure", "Tin Moon", "Cure") && takes("Tin Moon", "Cure", "Tin Moon", "The Cure")
+    assert takes("Don't Go - 2011 Remaster", "A", "Dont Go", "A feat. B")
+    assert takes("Tin-Moon", "A & B", "Tin Moon (feat. C)", "A") && takes("Tin Moon", "A and B", "Tinmoon", "A & B")
+    assert takes("Tin Moon - Live", "AC/DC", "Tin Moon (Live)", "ACDC") && takes("???", "A", "???", "A")
+}

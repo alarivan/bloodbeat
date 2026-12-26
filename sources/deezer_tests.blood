@@ -1,0 +1,87 @@
+namespace bloodbeat.sources.deezer
+
+const HIT: str = r#"{"id":3135553,"title":"One More Time","isrc":"GBDUW0000053","duration":320,"preview":"https:\/\/x","artist":{"id":27,"name":"Daft Punk"},"album":{"id":302127,"title":"Discovery","cover_big":"https:\/\/cdn-images.dzcdn.net\/images\/cover\/5718\/500x500-000000-80-0-0.jpg"},"type":"track"}"#
+const FACE: str = r#"{"id":27,"name":"Daft Punk","picture_big":"https:\/\/cdn-images.dzcdn.net\/images\/artist\/638e\/500x500-000000-80-0-0.jpg","nb_fan":5265479}"#
+const BLANK: str = r#"{"id":6404,"name":"Justice","picture_big":"https:\/\/cdn-images.dzcdn.net\/images\/artist\/\/500x500-000000-80-0-0.jpg"}"#
+
+priv fn said(body: str) -> bloodbeat.sources.Reply { bloodbeat.sources.Reply { status: 200, body: body.clone() } }
+
+priv fn page(items: str) -> bloodbeat.sources.Reply { said("{\"data\":[$items],\"total\":1}") }
+
+/// The address a talk asks for next.
+priv fn asked(turn: bloodbeat.sources.Turn) -> str {
+    match turn { .Send(r) => r.url.clone(), .Done(_) => "" }
+}
+
+priv fn done(move turn: bloodbeat.sources.Turn) -> bloodbeat.sources.Found {
+    match turn { .Done(f) => f, .Send(_) => bloodbeat.sources.Found {} }
+}
+
+test "a search asks for songs, albums and artists" {
+    let t = search("daft punk")
+    assert t.first().url == "https://api.deezer.com/search/track?limit=25&q=daft%20punk"
+    assert asked(t.hear(page(HIT))?) == "https://api.deezer.com/search/album?limit=25&q=daft%20punk"
+    let sleeve = r#"{"id":6575789,"title":"Random Access Memories","cover_big":null,"record_type":"album","artist":{"id":27,"name":"Daft Punk"}}"#
+    assert asked(t.hear(page(sleeve))?) == "https://api.deezer.com/search/artist?limit=25&q=daft%20punk"
+    let found = done(t.hear(page(FACE))?)
+    let s = found.songs[0].clone()
+    assert s.id == "deezer:3135553" && s.isrc == "GBDUW0000053" && s.ms == 320000
+    assert s.artist_id == "deezer:27" && s.album == "deezer:302127" && s.record == "Discovery"
+    assert s.cover == "https://cdn-images.dzcdn.net/images/cover/5718/720x720-000000-80-0-0.jpg"
+    assert found.albums[0].id == "deezer:6575789" && found.albums[0].cover == "" && found.albums[0].year == 0
+    assert found.artists[0].name == "Daft Punk"
+}
+
+test "an artist comes with similar ones, top songs and every album, newest first" {
+    let t = artist("deezer:27")
+    assert t.first().url == "https://api.deezer.com/artist/27"
+    assert asked(t.hear(said(FACE))?) == "https://api.deezer.com/artist/27/related?limit=20"
+    assert asked(t.hear(page(BLANK))?) == "https://api.deezer.com/artist/27/top?limit=50"
+    assert asked(t.hear(page(HIT))?) == "https://api.deezer.com/artist/27/albums?limit=100"
+    let first = r#"{"data":[{"id":1,"title":"Homework","release_date":"1997-01-20","record_type":"album"}],"next":"https:\/\/api.deezer.com\/artist\/27\/albums?limit=100&index=100"}"#
+    assert asked(t.hear(said(first))?) == "https://api.deezer.com/artist/27/albums?limit=100&index=100"
+    let rest = r#"{"id":2,"title":"Get Lucky","release_date":"2013-04-19","record_type":"single"},{"id":3,"title":"Old","release_date":null,"record_type":"ep"}"#
+    let found = done(t.hear(page(rest))?)
+    assert found.artists[0].id == "deezer:27" && found.artists[1].name == "Justice" && found.artists[1].cover == ""
+    assert found.songs.len() == 1 && found.albums.len() == 3
+    assert found.albums[0].title == "Get Lucky" && found.albums[0].kind == bloodbeat.sources.Kind.Single && found.albums[0].year == 2013
+    assert found.albums[1].title == "Homework" && found.albums[1].kind == bloodbeat.sources.Kind.Album
+    assert found.albums[2].year == 0 && found.albums[2].artist == "Daft Punk" && found.albums[2].artist_id == "deezer:27"
+}
+
+test "an album's songs take its name, cover and year" {
+    let t = album("deezer:302127")
+    let head = r#"{"id":302127,"title":"Discovery","cover_big":"https:\/\/cdn-images.dzcdn.net\/images\/cover\/5718\/500x500-000000-80-0-0.jpg","release_date":"2001-03-07","record_type":"album","artist":{"id":27,"name":"Daft Punk"},"tracks":{"data":[]}}"#
+    assert asked(t.hear(said(head))?) == "https://api.deezer.com/album/302127/tracks?limit=500"
+    let songs = r#"{"id":3135553,"title":"One More Time","isrc":"GBDUW0000053","duration":320,"track_position":1,"disk_number":1,"artist":{"id":27,"name":"Daft Punk"}},{"id":3135554,"title":"Aerodynamic","isrc":null,"duration":212,"track_position":2,"artist":{"id":27,"name":"Daft Punk"}}"#
+    let found = done(t.hear(page(songs))?)
+    assert found.albums[0].title == "Discovery" && found.songs.len() == 2
+    let s = found.songs[1].clone()
+    assert s.number == 2 && s.year == 2001 && s.album == "deezer:302127" && s.record == "Discovery" && s.isrc == ""
+    assert s.cover == found.albums[0].cover && s.cover.contains("720x720")
+}
+
+test "an ISRC is one song" {
+    let t = isrc("GBDUW0000053")
+    assert t.first().url == "https://api.deezer.com/track/isrc:GBDUW0000053"
+    assert done(t.hear(said(HIT))?).songs[0].title == "One More Time"
+}
+
+priv fn why(body: str) -> Option<bloodbeat.sources.Trouble> {
+    let t = isrc("x")
+    let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try t.hear(said(body))
+    match got { .Ok(_) => .None, .Err(e) => .Some(e) }
+}
+
+test "an error object is not an answer" {
+    assert why(r#"{"error":{"type":"Exception","message":"Quota limit exceeded","code":4}}"#) == .Some(bloodbeat.sources.Trouble.Refused(429))
+    assert why(r#"{"error":{"type":"DataException","message":"no data","code":800}}"#) == .Some(bloodbeat.sources.Trouble.Nothing)
+    assert why(r#"{"error":{"type":"ParameterException","message":"x","code":500}}"#) == .Some(bloodbeat.sources.Trouble.Unreadable)
+    assert why("<html>") == .Some(bloodbeat.sources.Trouble.Unreadable)
+}
+
+test "a name nobody has is nothing" {
+    let t = named("kygsfdsa")
+    let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try t.hear(page(""))
+    assert got.is_err()
+}

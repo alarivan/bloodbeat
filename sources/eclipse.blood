@@ -1,0 +1,648 @@
+/// Eclipse addons (eclipsemusic.app/docs): small servers the user adds by their address. Other people's servers, so every
+/// answer is read field by field and what does not fit is left out.
+namespace bloodbeat.sources.eclipse
+
+/// The most songs of one answer that are kept, and the most albums, artists and playlists.
+const SONGS: u64 = 500
+const OTHERS: u64 = 100
+/// A catalog row comes in pages of this many; a shorter one is the last. No row is followed past `DEEPEST`.
+const PAGE: u64 = 100
+const DEEPEST: u64 = 2000
+/// The longest name, id and address that are believed.
+const NAME: u64 = 300
+const KEY: u64 = 1000
+const ADDRESS: u64 = 4000
+
+/// An addon's row for the first screen.
+@derive(std.Json)
+pub struct Row {
+    /// Its name at the addon, for `Addon.catalog`.
+    pub id: str
+    pub name: str
+    /// `track`, `album`, `artist` or `playlist`.
+    pub kind: str
+}
+
+/// An addon as it was added: where it is, and what its manifest says it does.
+@derive(std.Json)
+pub struct Addon {
+    /// Empty until the manifest is read.
+    pub id: str = ""
+    pub name: str
+    /// Its address without `/manifest.json` and without a slash at the end.
+    pub base: str
+    /// The pasted address's own query, where some keep the user's key.
+    pub query: str = ""
+    /// The defaults of its settings, sent with every request.
+    pub settings: str = ""
+    pub searches: bool = false
+    pub plays: bool = false
+    pub albums: bool = false
+    pub artists: bool = false
+    pub lists: bool = false
+    pub isrcs: bool = false
+    pub resolves: bool = false
+    pub catalogs: Vec<Row> = []
+}
+
+/// What a user pasted, as an addon whose manifest is still to be read; none when it is no http(s) address.
+pub fn addon(pasted: str) -> Option<Addon> {
+    let all = pasted.trim()
+    let text = all[0..find(all, "#")].clone()
+    if !web(text) { return .None }
+    let ask = find(text, "?")
+    let query = if ask < text.len() { text[(ask + 1)..text.len()].clone() } else { "" }
+    let path = bare(text[0..ask])
+    let path = if path.ends_with("/manifest.json") { bare(path[0..(path.len() - 14)]) } else { path }
+    let slashes = find(path, "://")
+    let scheme = std.text.ascii_lower_str(path[0..slashes].clone())
+    let rest = path[slashes..path.len()].clone()
+    let host = rest[3..find_from(rest, "/", 3)].clone()
+    .Some(Addon { name: host, base: "$scheme$rest", query })
+}
+
+/// A song's or a page's id here, from the addon's id and its own.
+pub fn id(addon: str, its: str) -> str {
+    let safe = addon.replace("%", "%25").replace(":", "%3A")
+    "eclipse:$safe:$its"
+}
+
+/// The addon's id and its own name for it, from an id made by `id`.
+pub fn parts(id: str) -> Option<(str, str)> {
+    if !id.starts_with("eclipse:") { return .None }
+    let colon = find_from(id, ":", 8)
+    if colon >= id.len() { return .None }
+    let safe = id[8..colon].clone()
+    .Some((safe.replace("%3A", ":").replace("%25", "%"), id[(colon + 1)..id.len()].clone()))
+}
+
+/// Reads an addon's manifest; `addon` holds what it says once the talk is done.
+pub struct Manifest { pub addon: Addon }
+
+enum Want {
+    Search
+    Stream
+    /// No `/stream` to ask: the song came with its sound's address.
+    Given
+    Album(str)
+    Artist(str)
+    List(str)
+    Isrc(str)
+    Resolve(str)
+    Catalog { kind: str, skip: u64 }
+}
+
+/// One question to an addon.
+pub struct Ask {
+    /// The addon's id.
+    addon: str
+    url: str
+    want: Want
+    /// The address that came with the song, for when `/stream` has none.
+    given: str = ""
+}
+
+pub fn Addon.manifest(a: Addon) -> Manifest { Manifest { addon: a.clone() } }
+
+pub fn Addon.search(a: Addon, text: str) -> Ask fails { bloodbeat.sources.Trouble } {
+    if !a.searches { fail .Nothing }
+    let q = bloodbeat.sources.escape(text)
+    a.ask(.Search, "/search", "q=$q")
+}
+
+/// Where the sound of a song this addon gave is: `/stream` says, else the address that came with the song.
+pub fn Addon.stream(a: Addon, song: bloodbeat.sources.Song) -> Ask fails { bloodbeat.sources.Trouble } {
+    let its = bloodbeat.sources.escape(a.own(song.id)?)
+    let given = if web(song.url) { song.url.clone() } else { "" }
+    if a.plays {
+        let ask = a.ask(.Stream, "/stream/$its", "")
+        ask.given = given
+        return ask
+    }
+    if given.is_empty() { fail .Nothing }
+    // A talk has to send something: the address is asked for its head, and whatever comes back it is the answer.
+    Ask { addon: a.id.clone(), url: given.clone(), want: .Given, given }
+}
+
+/// The addon's own song for one from anywhere: it says which of its items the recording is.
+pub fn Addon.resolve(a: Addon, song: bloodbeat.sources.Song) -> Ask fails { bloodbeat.sources.Trouble } {
+    if !a.resolves { fail .Nothing }
+    let code = recording(song.isrc)
+    let title = bloodbeat.sources.escape(song.title)
+    let artist = bloodbeat.sources.escape(song.artist)
+    let asked = "title=$title&artist=$artist"
+    if song.ms > 0 { asked.push("&durationMs=${song.ms}") }
+    if !code.is_empty() { asked = "isrc=$code&$asked" }
+    a.ask(.Resolve(code), "/resolve", asked)
+}
+
+pub fn Addon.album(a: Addon, album: str) -> Ask fails { bloodbeat.sources.Trouble } {
+    if !a.albums { fail .Nothing }
+    let its = bloodbeat.sources.escape(a.own(album)?)
+    a.ask(.Album(album.clone()), "/album/$its", "")
+}
+
+pub fn Addon.artist(a: Addon, artist: str) -> Ask fails { bloodbeat.sources.Trouble } {
+    if !a.artists { fail .Nothing }
+    let its = bloodbeat.sources.escape(a.own(artist)?)
+    a.ask(.Artist(artist.clone()), "/artist/$its", "")
+}
+
+pub fn Addon.list(a: Addon, list: str) -> Ask fails { bloodbeat.sources.Trouble } {
+    if !a.lists { fail .Nothing }
+    let its = bloodbeat.sources.escape(a.own(list)?)
+    a.ask(.List(list.clone()), "/playlist/$its", "")
+}
+
+/// The addon's song with this ISRC. Only its id and ISRC are known: enough to ask for its stream.
+pub fn Addon.isrc(a: Addon, code: str) -> Ask fails { bloodbeat.sources.Trouble } {
+    let wanted = recording(code)
+    if !a.isrcs || wanted.is_empty() { fail .Nothing }
+    a.ask(.Isrc(wanted.clone()), "/resolve-isrc", "isrc=$wanted")
+}
+
+/// A row's items. `more` is empty at first, then what the last answer gave.
+pub fn Addon.catalog(a: Addon, row: str, more: str) -> Ask fails { bloodbeat.sources.Trouble } {
+    for r in a.catalogs {
+        if r.id == row {
+            let skip = std.num.parse_u64(more) catch {
+                std.Malformed { .. } => 0,
+                std.Overflow { .. } => 0,
+            }
+            let its = bloodbeat.sources.escape(row)
+            return a.ask(.Catalog { kind: r.kind.clone(), skip }, "/catalog/$its", "skip=$skip")
+        }
+    }
+    fail .Nothing
+}
+
+priv fn Addon.ask(a: Addon, move want: Want, path: str, extra: str) -> Ask {
+    Ask { addon: a.id.clone(), url: a.url(path, extra), want }
+}
+
+priv fn Addon.url(a: Addon, path: str, extra: str) -> str {
+    let url = "${a.base}$path"
+    let mark = "?"
+    for part in [a.query.clone(), a.settings.clone(), extra.clone()] {
+        if part.is_empty() { continue }
+        url.push(mark)
+        url.push(part)
+        mark = "&"
+    }
+    url
+}
+
+priv fn Addon.own(a: Addon, id: str) -> str fails { bloodbeat.sources.Trouble } {
+    let .Some((addon, its)) = parts(id) else { fail .Nothing }
+    if addon != a.id { fail .Nothing }
+    its
+}
+
+impl bloodbeat.sources.Talk for Manifest {
+    fn first(t: Manifest) -> bloodbeat.sources.Request {
+        bloodbeat.sources.Request { url: t.addon.url("/manifest.json", "") }
+    }
+
+    fn hear(mut t: Manifest, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        let body = reply.good()?
+        let root = object(body)?
+        let .Some(id) = key(root, "id") else { fail .Unreadable }
+        let does = each(root, "resources", OTHERS) { r => if scalar(r).is_empty() { .Some(line(r, "name")) } else { .Some(scalar(r)) } }
+        let catalog = does.contains("catalog")
+        t.addon.searches = does.contains("search")
+        t.addon.plays = does.contains("stream")
+        t.addon.isrcs = does.contains("isrc")
+        t.addon.resolves = does.contains("resolve")
+        if !t.addon.searches && !t.addon.plays && !t.addon.isrcs && !t.addon.resolves && !catalog { fail .Unreadable }
+        let types = each(root, "types", OTHERS) { kind => .Some(scalar(kind)) }
+        // The docs tie the pages to `catalog`; `types` is all that many say of them.
+        t.addon.albums = catalog || types.contains("album")
+        t.addon.artists = catalog || types.contains("artist")
+        t.addon.lists = catalog || types.contains("playlist")
+        let name = line(root, "name")
+        if !name.is_empty() { t.addon.name = name }
+        t.addon.id = id
+        t.addon.settings = std.text.join(each(root, "settings", 20) { s => setting(s) }, "&")
+        t.addon.catalogs = if catalog { each(root, "catalogs", 20) { r => row(r) } } else { [] }
+        .Done(bloodbeat.sources.Found {})
+    }
+}
+
+impl bloodbeat.sources.Talk for Ask {
+    fn first(t: Ask) -> bloodbeat.sources.Request {
+        bloodbeat.sources.Request { method: if t.want is .Given { "HEAD" } else { "GET" }, url: t.url.clone() }
+    }
+
+    fn hear(mut t: Ask, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        if t.want is .Given { return .Done(t.as_given()) }
+        let got: Result<bloodbeat.sources.Found, bloodbeat.sources.Trouble> = try t.read(reply)
+        match got {
+            .Ok(found) => .Done(found),
+            .Err(trouble) => {
+                if t.given.is_empty() { fail trouble }
+                match trouble {
+                    .Nothing | .Refused(_) | .Key => .Done(t.as_given()),
+                    _ => fail trouble,
+                }
+            }
+        }
+    }
+}
+
+priv fn Ask.as_given(t: Ask) -> bloodbeat.sources.Found {
+    bloodbeat.sources.Found { streams: [bloodbeat.sources.Stream { url: t.given.clone() }] }
+}
+
+/// What the answer holds, for the question asked.
+priv fn Ask.read(t: Ask, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Found fails { bloodbeat.sources.Trouble } {
+    let body = reply.good()?
+    let root = object(body)?
+    let found = bloodbeat.sources.Found {}
+    let none = bloodbeat.sources.Song { id: "", title: "", artist: "" }
+    match t.want {
+        .Search => {
+            found.songs = songs(t.addon, root, "tracks", none)
+            found.albums = each(root, "albums", OTHERS) { c => album(t.addon, c, none) }
+            found.artists = each(root, "artists", OTHERS) { c => artist(t.addon, c) }
+            found.lists = each(root, "playlists", OTHERS) { c => list(t.addon, c) }
+        }
+        .Stream | .Given => found.streams.push(sound(root)?),
+        .Resolve(code) => {
+            let .Some(item) = member(root, "item") else { fail .Nothing }
+            if !of(item, "track") { fail .Nothing }
+            let .Some(one) = song(t.addon, item, none) else { fail .Nothing }
+            // It is told to match on the ISRC alone, so what it names is that recording.
+            if one.isrc.is_empty() { one.isrc = code.clone() }
+            found.songs.push(one)
+        }
+        .Album(asked) => {
+            if !is_list(root, "tracks") { fail .Unreadable }
+            let page = bloodbeat.sources.Song {
+                id: "", title: "", artist: either(root, "artist", "creator"), artist_id: linked(t.addon, root, "artistId"),
+                album: asked.clone(), record: either(root, "title", "name"), cover: cover(root), year: year(root),
+            }
+            if !page.record.is_empty() {
+                found.albums.push(bloodbeat.sources.Album {
+                    id: asked.clone(), title: page.record.clone(), artist: page.artist.clone(),
+                    artist_id: page.artist_id.clone(), cover: page.cover.clone(), year: page.year,
+                })
+            }
+            found.songs = songs(t.addon, root, "tracks", page)
+            for i in 0..found.songs.len() { if found.songs[i].number == 0 { found.songs[i].number = i + 1 } }
+        }
+        .Artist(asked) => {
+            let name = either(root, "name", "title")
+            if name.is_empty() && !is_list(root, "topTracks") && !is_list(root, "albums") { fail .Unreadable }
+            if !name.is_empty() {
+                found.artists.push(bloodbeat.sources.Artist { id: asked.clone(), name: name.clone(), cover: cover(root) })
+            }
+            let page = bloodbeat.sources.Song { id: "", title: "", artist: name, artist_id: asked.clone() }
+            found.songs = songs(t.addon, root, "topTracks", page)
+            found.albums = each(root, "albums", OTHERS) { c => album(t.addon, c, page) }
+        }
+        .List(asked) => {
+            if !is_list(root, "tracks") { fail .Unreadable }
+            let name = either(root, "title", "name")
+            if !name.is_empty() {
+                found.lists.push(bloodbeat.sources.List { id: asked.clone(), name, by: either(root, "creator", "artist"), cover: cover(root) })
+            }
+            found.songs = songs(t.addon, root, "tracks", none)
+        }
+        .Isrc(code) => {
+            let track = key(root, "trackId")
+            let other = key(root, "id")
+            let .Some(its) = if track.is_some() { track } else { other } else { fail .Nothing }
+            found.songs.push(bloodbeat.sources.Song { id: id(t.addon, its), isrc: code.clone(), title: "", artist: "" })
+        }
+        .Catalog { kind, skip } => {
+            if !is_list(root, "items") { fail .Unreadable }
+            if kind == "track" { found.songs = each(root, "items", PAGE) { c => if of(c, kind) { song(t.addon, c, none) } else { .None } } }
+            if kind == "album" { found.albums = each(root, "items", PAGE) { c => if of(c, kind) { album(t.addon, c, none) } else { .None } } }
+            if kind == "artist" { found.artists = each(root, "items", PAGE) { c => if of(c, kind) { artist(t.addon, c) } else { .None } } }
+            if kind == "playlist" { found.lists = each(root, "items", PAGE) { c => if of(c, kind) { list(t.addon, c) } else { .None } } }
+            // A longer page is a row that pays no heed to `skip`.
+            if count(root, "items") == PAGE && skip + PAGE < DEEPEST { found.more = "${skip + PAGE}" }
+        }
+    }
+    found
+}
+
+/// The whole of a good answer: one object and nothing else.
+fn object(body: str) -> std.json.Cursor fails { bloodbeat.sources.Trouble } {
+    let root = std.json.Cursor.new(body)
+    let rest = root
+    let whole: Result<(), std.json.Bad> = try rest.skip_value()
+    if whole.is_err() || !rest.at_end() || kind(root) != .Object { fail .Unreadable }
+    root
+}
+
+/// The member `key`; none when it is absent or null, or `c` is no object.
+fn member(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    c.opt_field(key) catch { std.json.Bad { .. } => .None }
+}
+
+fn kind(c: std.json.Cursor) -> std.json.Kind {
+    c.kind() catch { std.json.Bad { .. } => .Null }
+}
+
+fn is_list(c: std.json.Cursor, key: str) -> bool {
+    let .Some(v) = member(c, key) else { return false }
+    kind(v) == .Array
+}
+
+/// What was read; a value that cannot be read counts as one not given.
+fn or_empty<E>(move read: Result<str, E>) -> str {
+    match read { .Ok(text) => text, .Err(_) => "" }
+}
+
+/// A string, number or flag as text; empty for anything else.
+fn scalar(c: std.json.Cursor) -> str {
+    match kind(c) {
+        .Str => or_empty(try c.as_str()),
+        .Number => or_empty(try std.text.from_utf8_slice(c.raw() ?? [])),
+        .Bool => if c.as_bool() ?? false { "true" } else { "false" },
+        _ => "",
+    }
+}
+
+fn string(c: std.json.Cursor, key: str) -> str {
+    let .Some(v) = member(c, key) else { return "" }
+    if kind(v) == .Str { scalar(v) } else { "" }
+}
+
+/// A name to show: trimmed, and no longer than `NAME`.
+fn line(c: std.json.Cursor, key: str) -> str {
+    let all = string(c, key)
+    let text = all.trim()
+    if text.len() <= NAME { text.clone() } else { text[0..text.floor_char_boundary(NAME)].clone() }
+}
+
+fn either(c: std.json.Cursor, key: str, other: str) -> str {
+    let first = line(c, key)
+    if first.is_empty() { line(c, other) } else { first }
+}
+
+/// An id of the addon's: a string or a whole number that can stand in a path.
+fn key(c: std.json.Cursor, name: str) -> Option<str> {
+    let .Some(v) = member(c, name) else { return .None }
+    if kind(v) != .Str && kind(v) != .Number { return .None }
+    let text = scalar(v)
+    if text.is_empty() || text.len() > KEY || text == "." || text == ".." { return .None }
+    .Some(text)
+}
+
+/// The id at `name` as an id here; empty without one.
+fn linked(addon: str, c: std.json.Cursor, name: str) -> str {
+    let .Some(its) = key(c, name) else { return "" }
+    id(addon, its)
+}
+
+/// A number, also when written as a string; 0 for anything else, below 0 or past `most`.
+fn number(c: std.json.Cursor, key: str, most: u64) -> f64 {
+    let .Some(v) = member(c, key) else { return 0.0 }
+    let n = std.num.parse_f64(scalar(v)) catch { std.Malformed { .. } => 0.0 }
+    if n > 0.0 && n <= most.to_f64() { n } else { 0.0 }
+}
+
+/// An address the phone may ask; empty for anything else.
+fn address(c: std.json.Cursor, key: str) -> str {
+    let url = string(c, key).trim().replace(" ", "%20")
+    if web(url) { url } else { "" }
+}
+
+fn cover(c: std.json.Cursor) -> str {
+    let url = address(c, "artworkURL")
+    if url.is_empty() { address(c, "artworkUrl") } else { url }
+}
+
+/// The year of `2024`, `"2024"` or a date that starts with it.
+fn year(c: std.json.Cursor) -> u64 {
+    let .Some(v) = member(c, "year") else { return 0 }
+    let text = scalar(v)
+    if text.len() < 4 { return 0 }
+    std.num.parse_u64(text[0..text.floor_char_boundary(4)]) catch {
+        std.Malformed { .. } => 0,
+        std.Overflow { .. } => 0,
+    }
+}
+
+/// An ISRC as every source writes it; empty when `text` is none.
+fn recording(text: str) -> str {
+    let code = std.text.ascii_upper_str(text.trim().replace("-", ""))
+    if code.len() != 12 { return "" }
+    for i in 0..12 {
+        let b = code.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z')) { return "" }
+    }
+    code
+}
+
+/// What `read` makes of the items of the array at `key`, the unreadable ones left out, `most` at most.
+fn each<T>(c: std.json.Cursor, key: str, most: u64, read: (std.json.Cursor) -> Option<T>) -> Vec<T> {
+    let all: Vec<T> = []
+    let .Some(items) = member(c, key) else { return all }
+    loop {
+        if all.len() >= most { break }
+        let item: Option<std.json.Cursor> = items.next_elem() catch { std.json.Bad { .. } => .None }
+        let .Some(it) = item else { break }
+        if read(it) is .Some(x) { all.push(move x) }
+    }
+    all
+}
+
+fn count(c: std.json.Cursor, key: str) -> u64 { each(c, key, std.u64.MAX) { _ => .Some(()) }.len() }
+
+/// Whether a catalog item is what its row holds; one that does not say is.
+fn of(c: std.json.Cursor, row: str) -> bool {
+    let said = line(c, "type")
+    said.is_empty() || said == row
+}
+
+fn songs(addon: str, c: std.json.Cursor, key: str, page: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Song> {
+    each(c, key, SONGS) { it => song(addon, it, page) }
+}
+
+/// A track; what it does not say of itself is its page's.
+fn song(addon: str, c: std.json.Cursor, page: bloodbeat.sources.Song) -> Option<bloodbeat.sources.Song> {
+    let .Some(its) = key(c, "id") else { return .None }
+    let title = either(c, "title", "name")
+    if title.is_empty() { return .None }
+    let own = line(c, "artist")
+    let artist = if own.is_empty() { page.artist.clone() } else { own }
+    let artist_id = linked(addon, c, "artistId")
+    let album = linked(addon, c, "albumId")
+    let record = line(c, "album")
+    let art = cover(c)
+    let when = year(c)
+    let ms = number(c, "durationMs", 100_000_000)
+    let ms = if ms > 0.0 { ms } else { number(c, "duration", 100_000) * 1000.0 }
+    .Some(bloodbeat.sources.Song {
+        id: id(addon, its),
+        isrc: recording(string(c, "isrc")),
+        title,
+        artist_id: if artist_id.is_empty() && artist == page.artist { page.artist_id.clone() } else { artist_id },
+        artist,
+        album: if album.is_empty() { page.album.clone() } else { album },
+        record: if record.is_empty() { page.record.clone() } else { record },
+        cover: if art.is_empty() { page.cover.clone() } else { art },
+        number: number(c, "trackNumber", 10_000).to_u64(),
+        year: if when == 0 { page.year } else { when },
+        ms: ms.to_u64(),
+        url: address(c, "streamURL"),
+    })
+}
+
+fn album(addon: str, c: std.json.Cursor, page: bloodbeat.sources.Song) -> Option<bloodbeat.sources.Album> {
+    let .Some(its) = key(c, "id") else { return .None }
+    let title = either(c, "title", "name")
+    if title.is_empty() { return .None }
+    let own = either(c, "artist", "creator")
+    let artist = if own.is_empty() { page.artist.clone() } else { own }
+    let artist_id = linked(addon, c, "artistId")
+    .Some(bloodbeat.sources.Album {
+        id: id(addon, its),
+        title,
+        artist_id: if artist_id.is_empty() && artist == page.artist { page.artist_id.clone() } else { artist_id },
+        artist,
+        cover: cover(c),
+        year: year(c),
+    })
+}
+
+fn artist(addon: str, c: std.json.Cursor) -> Option<bloodbeat.sources.Artist> {
+    let .Some(its) = key(c, "id") else { return .None }
+    let name = either(c, "name", "title")
+    if name.is_empty() { return .None }
+    .Some(bloodbeat.sources.Artist { id: id(addon, its), name, cover: cover(c) })
+}
+
+fn list(addon: str, c: std.json.Cursor) -> Option<bloodbeat.sources.List> {
+    let .Some(its) = key(c, "id") else { return .None }
+    let name = either(c, "title", "name")
+    if name.is_empty() { return .None }
+    .Some(bloodbeat.sources.List { id: id(addon, its), name, by: either(c, "creator", "artist"), cover: cover(c) })
+}
+
+/// The stream of a `/stream` answer. One under encryption cannot be played.
+fn sound(c: std.json.Cursor) -> bloodbeat.sources.Stream fails { bloodbeat.sources.Trouble } {
+    for flag in ["encrypted", "drm"] {
+        if member(c, flag) is .Some(v) {
+            if scalar(v) != "false" { fail .Nothing }
+        }
+    }
+    let url = address(c, "url")
+    if url.is_empty() { fail .Nothing }
+    let quality = std.text.ascii_lower_str(line(c, "quality"))
+    let unit = find(quality, "kbps")
+    let kbps = if unit < quality.len() {
+        std.num.parse_u64(quality[0..unit].trim()) catch {
+            std.Malformed { .. } => 0,
+            std.Overflow { .. } => 0,
+        }
+    } else { 0 }
+    bloodbeat.sources.Stream { url, headers: headers(c), mime: mime(c), kbps }
+}
+
+fn headers(c: std.json.Cursor) -> Vec<bloodbeat.sources.Header> {
+    let all: Vec<bloodbeat.sources.Header> = []
+    let .Some(object) = member(c, "headers") else { return all }
+    loop {
+        if all.len() >= 20 { break }
+        let next: Option<std.json.Field> = object.next_field() catch { std.json.Bad { .. } => .None }
+        let .Some(field) = next else { break }
+        let name = or_empty(try field.key_str())
+        let value = scalar(field.value)
+        // A line break in either would let the addon write headers of its own making.
+        if token(name) && !value.is_empty() && value.len() <= ADDRESS && !value.contains("\r") && !value.contains("\n") {
+            all.push(bloodbeat.sources.Header { name, value })
+        }
+    }
+    all
+}
+
+fn token(name: str) -> bool {
+    if name.is_empty() || name.len() > NAME { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b <= ' ' || b >= 127 || b == ':' { return false }
+    }
+    true
+}
+
+/// What the addon says the bytes are, from the most telling of its words.
+fn mime(c: std.json.Cursor) -> str {
+    let said = line(c, "mimeType")
+    if said.contains("/") { return said }
+    for name in ["manifest", "container", "format", "codec"] {
+        let word = std.text.ascii_lower_str(line(c, name))
+        let mime = match word {
+            "hls" => "application/vnd.apple.mpegurl",
+            "dash" => "application/dash+xml",
+            "mp3" => "audio/mpeg",
+            "flac" => "audio/flac",
+            "mp4" | "fmp4" | "m4a" => "audio/mp4",
+            "aac" => "audio/aac",
+            "ogg" | "opus" | "vorbis" => "audio/ogg",
+            "webm" => "audio/webm",
+            "wav" => "audio/wav",
+            _ => "",
+        }
+        if !mime.is_empty() { return mime.clone() }
+    }
+    ""
+}
+
+/// A setting's default, as `key=value`. A per-network one is given for Wi-Fi.
+fn setting(c: std.json.Cursor) -> Option<str> {
+    let name = line(c, "key")
+    let .Some(default) = member(c, "default") else { return .None }
+    let value = if kind(default) == .Object {
+        let .Some(wifi) = member(default, "wifi") else { return .None }
+        scalar(wifi)
+    } else { scalar(default) }
+    // The names of what a question itself carries are not a setting's to take.
+    let taken = name == "q" || name == "skip" || name == "isrc" || name == "title" || name == "artist" || name == "durationMs"
+    if name.is_empty() || taken || value.len() > NAME { return .None }
+    let name = bloodbeat.sources.escape(name)
+    let value = bloodbeat.sources.escape(value)
+    .Some("$name=$value")
+}
+
+fn row(c: std.json.Cursor) -> Option<Row> {
+    let .Some(id) = key(c, "id") else { return .None }
+    let kind = line(c, "type")
+    if kind != "track" && kind != "album" && kind != "artist" && kind != "playlist" { return .None }
+    let name = line(c, "name")
+    .Some(Row { name: if name.is_empty() { id.clone() } else { name }, id, kind })
+}
+
+/// Whether `url` is an http(s) address with a host, and nothing in it that does not belong in one.
+fn web(url: str) -> bool {
+    if url.len() > ADDRESS { return false }
+    let at = find(url, "://")
+    if at + 3 >= url.len() { return false }
+    let scheme = std.text.ascii_lower_str(url[0..at].clone())
+    if scheme != "http" && scheme != "https" { return false }
+    for i in 0..url.len() {
+        let b = url.byte(i)
+        if b <= ' ' || b == 127 { return false }
+    }
+    let host = url.byte(at + 3)
+    host != '/' && host != '?' && host != '#'
+}
+
+fn bare(path: str) -> str {
+    let end = path.len()
+    loop {
+        if end == 0 || path.byte(end - 1) != '/' { break }
+        end -= 1
+    }
+    path[0..end].clone()
+}
+
+/// Where `what` first stands, or the length.
+fn find(text: str, what: str) -> u64 { find_from(text, what, 0) }
+
+fn find_from(text: str, what: str, from: u64) -> u64 {
+    text.find_from(what, from) catch { std.NotFound { .. } => text.len() }
+}

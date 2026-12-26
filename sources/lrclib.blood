@@ -1,0 +1,250 @@
+/// Words from lrclib.net: by the song's signature first, then by searching. Its timed words are LRC.
+namespace bloodbeat.sources.lrclib
+
+/// Further than this from the song's length, a version's times are another recording's.
+const NEAR: f64 = 5000.0
+
+/// The plain letters of U+00E0 to U+017F, in order.
+// shortcut: accents beyond these stay, so such a name agrees only with itself; widen when one is missed.
+const LATIN: str = "aaaaaaaceeeeiiiidnooooo/ouuuuytyaaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkkllllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs"
+
+pub struct Ask {
+    priv title: str
+    priv artist: str
+    priv album: str
+    priv ms: u64
+    /// Past `/api/get`.
+    priv searching: bool
+}
+
+pub fn lyrics(song: bloodbeat.sources.Song) -> Ask {
+    Ask { title: song.title.clone(), artist: song.artist.clone(), album: song.record.clone(), ms: song.ms, searching: song.record.is_empty() }
+}
+
+impl bloodbeat.sources.Talk for Ask {
+    fn first(t: Ask) -> bloodbeat.sources.Request { t.request() }
+
+    fn hear(mut t: Ask, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        if !t.searching && reply.status == 404 {
+            t.searching = true
+            return .Send(t.request())
+        }
+        let body = reply.good()?
+        let records: Vec<Record> = try {
+            if t.searching { std.json.decode<Vec<Record>>(body)? } else { [std.json.decode<Record>(body)?] }
+        } catch { std.json.Bad { .. } => fail .Unreadable }
+        if t.searching {
+            // A search also finds namesakes, and wrong words are worse than none.
+            let title = titled(t.title)
+            let artist = plain(t.artist)
+            records.retain { r => titled(r.track_name) == title && same_artist(plain(r.artist_name), artist) }
+        }
+        if pick(records, t.ms) is .Some(words) { return .Done(bloodbeat.sources.Found { lyrics: .Some(words) }) }
+        if !t.searching {
+            t.searching = true
+            return .Send(t.request())
+        }
+        let title = bare(t.title)
+        if title == t.title { fail .Nothing }
+        t.title = title
+        .Send(t.request())
+    }
+}
+
+fn Ask.request(t: Ask) -> bloodbeat.sources.Request {
+    let way = if t.searching { "search" } else { "get" }
+    let url = "https://lrclib.net/api/$way?track_name=${bloodbeat.sources.escape(t.title)}&artist_name=${bloodbeat.sources.escape(t.artist)}"
+    if !t.searching {
+        url.push("&album_name=${bloodbeat.sources.escape(t.album)}")
+        let secs = (t.ms + 500) / 1000
+        // It refuses a length outside this.
+        if secs >= 1 && secs <= 3600 { url.push("&duration=$secs") }
+    }
+    bloodbeat.sources.Request { url, headers: [bloodbeat.sources.Header { name: "User-Agent", value: "Bloodbeat/0.1 (Android music player)" }] }
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Record {
+    track_name: str = ""
+    artist_name: str = ""
+    duration: Option<f64> = .None
+    instrumental: bool = false
+    plain_lyrics: Option<str> = .None
+    synced_lyrics: Option<str> = .None
+}
+
+/// The nearest in length with times; else the nearest with words; else an instrumental's silence.
+fn pick(records: Vec<Record>, ms: u64) -> Option<bloodbeat.sources.Lyrics> {
+    let timed: Option<u64> = .None
+    let worded: Option<u64> = .None
+    let timed_off = NEAR
+    let worded_off = 1.0e300
+    let quiet = false
+    for i in 0..records.len() {
+        if records[i].instrumental { quiet = true }
+        // An unknown length is as near as any.
+        let off = if records[i].duration is .Some(secs) && ms > 0 { (secs * 1000.0 - ms.to_f64()).abs() } else { 0.0 }
+        let synced = filled(records[i].synced_lyrics)
+        if synced && off <= NEAR && (timed.is_none() || off < timed_off) {
+            timed = .Some(i)
+            timed_off = off
+        }
+        if (synced || filled(records[i].plain_lyrics)) && off < worded_off {
+            worded = .Some(i)
+            worded_off = off
+        }
+    }
+    if timed is .Some(i) {
+        let lines = read(records[i].synced_lyrics.clone() ?? "")
+        if !lines.is_empty() { return .Some(bloodbeat.sources.Lyrics { lines }) }
+    }
+    if worded is .Some(i) {
+        let plain = (records[i].plain_lyrics.clone() ?? "").trim()
+        if plain.is_empty() {
+            let texts = [line.text.clone() for line in read(records[i].synced_lyrics.clone() ?? "")]
+            plain = std.text.join(texts, "\n").trim()
+        }
+        if !plain.is_empty() { return .Some(bloodbeat.sources.Lyrics { plain }) }
+    }
+    if quiet { .Some(bloodbeat.sources.Lyrics {}) } else { .None }
+}
+
+fn filled(text: Option<str>) -> bool { if text is .Some(s) { !s.is_empty() } else { false } }
+
+/// `title` without the trailing notes of a remaster or a guest; a live one is another recording and stays.
+fn bare(title: str) -> str {
+    let out = title.trim()
+    loop {
+        let open = if out.ends_with(")") { " (" } else if out.ends_with("]") { " [" } else { " - " }
+        let at = out.rfind(open) catch { std.NotFound { .. } => break }
+        let note = std.text.ascii_lower_str(out[at + open.len()..out.len()].clone())
+        let guest = note.starts_with("feat") || note.starts_with("ft.")
+        if !guest && !(note.contains("remaster") && !note.contains("live")) { break }
+        out = out[0..at].trim()
+    }
+    out
+}
+
+/// The words of `text`, without case, accents or punctuation; `&` is said as `and`.
+fn plain(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let low = std.text.lower_char(c)
+        // Marks that stand apart from their letter, and what joins a word: `Don't`, `R.E.M.`.
+        if (low >= 0x300 && low < 0x370) || low == '.' || low == '\'' || low == '`' || low == 0xB4 || low == 0x2018 || low == 0x2019 { continue }
+        if low == '&' { out.push(" and ") }
+        else if !std.text.is_alphanumeric(low) { out.push(" ") }
+        else if low == 0xDF { out.push("ss") }
+        else if low == 0xE6 { out.push("ae") }
+        else if low == 0xFE { out.push("th") }
+        else if low == 0x133 { out.push("ij") }
+        else if low == 0x153 { out.push("oe") }
+        else if low >= 0xE0 && low < 0x180 { out.push_scalar(LATIN.byte((low - 0xE0).to_u64()).to_u32()) }
+        else { out.push_scalar(low) }
+    }
+    let words = std.text.join(out.split_whitespace(), " ")
+    // A name of nothing but signs is compared as it is.
+    if words.is_empty() { std.text.lower(text).trim() } else { words }
+}
+
+/// A title as it is compared: a remaster or guest note aside, and `Spider-Man` as `Spiderman`.
+fn titled(title: str) -> str { plain(bare(title)).replace(" ", "") }
+
+/// Whether two names as `plain` gives them are one artist, or one is among the other's words.
+fn same_artist(a: str, b: str) -> bool {
+    a.replace(" ", "") == b.replace(" ", "") || " $a ".contains(" $b ") || " $b ".contains(" $a ")
+}
+
+/// The lines of an LRC text in the order they are sung; an empty one is a break.
+pub fn read(lrc: str) -> Vec<bloodbeat.sources.Line> {
+    let lines: Vec<bloodbeat.sources.Line> = []
+    // `[offset:+n]` shows every line n ms sooner, `-n` later.
+    let sooner: u64 = 0
+    let later: u64 = 0
+    for raw in lrc.lines() {
+        let rest = raw.trim()
+        let stamps: Vec<u64> = []
+        while rest.starts_with("[") {
+            let close = rest.find("]") catch { std.NotFound { .. } => break }
+            let inner = rest[1..close].clone()
+            if stamp(inner) is .Some(ms) {
+                stamps.push(ms)
+                rest = rest[close + 1..rest.len()].trim()
+                continue
+            }
+            if stamps.is_empty() && inner.starts_with("offset:") {
+                let by = inner[7..inner.len()].trim()
+                let back = by.starts_with("-")
+                let from: u64 = if back || by.starts_with("+") { 1 } else { 0 }
+                if digits(by[from..by.len()], 7) is .Some(n) {
+                    if back { later = n } else { sooner = n }
+                }
+            }
+            break
+        }
+        if stamps.is_empty() { continue }
+        let text = unworded(rest)
+        for ms in stamps { lines.push(bloodbeat.sources.Line { ms, text: text.clone() }) }
+    }
+    for line in mut lines {
+        let ms = line.ms + later
+        line.ms = if ms > sooner { ms - sooner } else { 0 }
+    }
+    lines.sort_by { a, b => a.ms.cmp(b.ms) }
+    lines
+}
+
+/// Which line is being sung at `ms`; none before the first.
+pub fn at(lines: [bloodbeat.sources.Line], ms: u64) -> Option<u64> {
+    let past = lines.partition_point { line => line.ms <= ms }
+    if past == 0 { .None } else { .Some(past - 1) }
+}
+
+/// `text` without the `<mm:ss.xx>` of each word.
+fn unworded(text: str) -> str {
+    if !text.contains("<") { return text.clone() }
+    let out = ""
+    let from: u64 = 0
+    loop {
+        let open = text.find_from("<", from) catch { std.NotFound { .. } => break }
+        let close = text.find_from(">", open) catch { std.NotFound { .. } => break }
+        if stamp(text[open + 1..close]).is_some() {
+            out.push(text[from..open])
+            from = close + 1
+        } else {
+            out.push(text[from..open + 1])
+            from = open + 1
+        }
+    }
+    out.push(text[from..text.len()])
+    // A word time between two spaces leaves both.
+    std.text.join(out.split_whitespace(), " ")
+}
+
+/// `mm:ss`, `mm:ss.xx` or `mm:ss.xxx` in ms.
+fn stamp(s: str) -> Option<u64> {
+    let colon = s.find(":") catch { std.NotFound { .. } => return .None }
+    let dot = s.find_from(".", colon) catch { std.NotFound { .. } => s.len() }
+    let .Some(min) = digits(s[0..colon], 4) else { return .None }
+    let .Some(sec) = digits(s[colon + 1..dot], 2) else { return .None }
+    let ms: u64 = 0
+    if dot < s.len() {
+        let .Some(part) = digits(s[dot + 1..s.len()], 3) else { return .None }
+        let places = s.len() - dot - 1
+        ms = part * (if places == 1 { 100 } else if places == 2 { 10 } else { 1 })
+    }
+    .Some((min * 60 + sec) * 1000 + ms)
+}
+
+/// A short run of digits, short enough that nothing made of it overflows.
+fn digits(s: str, most: u64) -> Option<u64> {
+    if s.is_empty() || s.len() > most { return .None }
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}

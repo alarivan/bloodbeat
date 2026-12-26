@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.ExoPlayer;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,20 +35,33 @@ final class Playback {
         return player;
     }
 
-    static void start(Context app, long[] songs, int at) {
-        List<MediaItem> queue = new ArrayList<>(songs.length);
-        int from = 0;
-        for (int i = 0; i < songs.length; i++) {
-            if (i == at) from = queue.size();
-            MediaItem song = Music.song(songs[i]);
-            if (song != null) queue.add(song);
-        }
-        if (queue.isEmpty()) return;
+    static void start(Context app, String[] songs, int at) {
         if (player == null) make(app);
-        player.setMediaItems(queue, from, 0);
+        player.setMediaItems(items(songs), at, 0);
         player.prepare();
         player.play();
         Session.begin(app);
+    }
+
+    /** One item for each id, so the places here are Blood's places. */
+    private static List<MediaItem> items(String[] songs) {
+        List<MediaItem> all = new ArrayList<>(songs.length);
+        for (String id : songs) all.add(Music.song(id));
+        return all;
+    }
+
+    /** Into the queue from a place on; what plays is not disturbed. */
+    static void add(String[] songs, int at) {
+        if (player == null) return;
+        // Played to its end and stopped: more songs must not set it going.
+        if (player.getPlaybackState() == Player.STATE_ENDED) player.pause();
+        player.addMediaItems(at, items(songs));
+    }
+
+    static void drop(int at, int count) {
+        if (player == null) return;
+        // It may have come to one of them since Blood was told; what plays stays.
+        player.removeMediaItems(Math.min(Math.max(at, player.getCurrentMediaItemIndex() + 1), at + count), at + count);
     }
 
     private static void make(Context app) {
@@ -94,15 +108,29 @@ final class Playback {
         player = null;
     }
 
+    /** The music was read anew: a song no longer on the phone is passed over, as the screen has no name for it. */
+    static void read() {
+        while (player != null && player.getCurrentMediaItem() != null && !Music.has(player.getCurrentMediaItem().mediaId)) {
+            if (!player.hasNextMediaItem()) {
+                player.stop();
+                player.clearMediaItems();
+                break;
+            }
+            player.seekToNextMediaItem();
+        }
+        tell();
+    }
+
     static void tell() {
         main.removeCallbacks(telling);
         MediaItem song = player == null ? null : player.getCurrentMediaItem();
         if (song == null) return;
         long length = player.getDuration();
         boolean on = !Util.shouldShowPlayButton(player);
-        Phone.tell(Phone.NOW, ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN).putLong(Long.parseLong(song.mediaId))
+        byte[] id = song.mediaId.getBytes(StandardCharsets.UTF_8);
+        Phone.tell(Phone.NOW, ByteBuffer.allocate(26 + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
                 .putLong(Math.max(0, player.getCurrentPosition())).putLong(length == C.TIME_UNSET ? 0 : length)
-                .put((byte) (on ? 1 : 0)).put((byte) (player.hasNextMediaItem() ? 0 : 1)).array());
+                .put((byte) (on ? 1 : 0)).put((byte) (player.hasNextMediaItem() ? 0 : 1)).put(id).array());
         if (player.isPlaying()) main.postDelayed(telling, TELL_MS);
     }
 }

@@ -1,0 +1,347 @@
+/// MusicBrainz, the backup: Deezer's questions where it can answer them. It has no top songs and no similar artists.
+namespace bloodbeat.sources.musicbrainz
+
+const API: str = "https://musicbrainz.org/ws/2/"
+/// It wants to be told who asks, and takes at most one request a second: the caller paces.
+const AGENT: str = "Bloodbeat/0.1 ( https://github.com/alarivan )"
+/// An artist's releases are followed page by page up to this many.
+const MOST: u64 = 300
+
+@derive(std.Json)
+priv struct Person { id: str, name: str }
+
+@derive(std.Json)
+priv struct Credit { name: str, joinphrase: Option<str>, artist: Person }
+
+@derive(std.Json)
+@std.Json(rename_all: "kebab-case")
+priv struct Group {
+    id: str
+    title: str
+    primary_type: Option<str>
+    secondary_types: Option<Vec<str>>
+    first_release_date: Option<str>
+    artist_credit: Option<Vec<Credit>>
+}
+
+/// A release as a song's search tells of it.
+@derive(std.Json)
+@std.Json(rename_all: "kebab-case")
+priv struct Issue { title: str, status: Option<str>, date: Option<str>, release_group: Option<Group> }
+
+@derive(std.Json)
+@std.Json(rename_all: "kebab-case")
+priv struct Recording {
+    id: str
+    title: str
+    length: Option<u64>
+    isrcs: Option<Vec<str>>
+    first_release_date: Option<str>
+    artist_credit: Option<Vec<Credit>>
+    releases: Option<Vec<Issue>>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "kebab-case")
+priv struct Track {
+    position: Option<u64>
+    title: str
+    length: Option<u64>
+    artist_credit: Option<Vec<Credit>>
+    recording: Recording
+}
+
+@derive(std.Json)
+priv struct Medium { tracks: Option<Vec<Track>> }
+
+/// A release with its songs.
+@derive(std.Json)
+@std.Json(rename_all: "kebab-case")
+priv struct Release { date: Option<str>, release_group: Group, media: Vec<Medium> }
+
+@derive(std.Json)
+priv struct Recordings { recordings: Vec<Recording> }
+
+@derive(std.Json)
+@std.Json(rename_all: "kebab-case")
+priv struct Groups { release_groups: Vec<Group>, release_group_count: Option<u64> }
+
+@derive(std.Json)
+priv struct People { artists: Vec<Person> }
+
+@derive(std.Json)
+priv struct Releases { releases: Vec<Release> }
+
+priv fn get(path: str) -> bloodbeat.sources.Request {
+    let mark = if path.contains("?") { "&" } else { "?" }
+    bloodbeat.sources.Request { url: "$API$path${mark}fmt=json", headers: [bloodbeat.sources.Header { name: "User-Agent", value: AGENT.clone() }] }
+}
+
+priv fn answer<T: std.Json>(reply: bloodbeat.sources.Reply) -> T fails { bloodbeat.sources.Trouble } {
+    let body = reply.good()?
+    std.json.decode<T>(body) catch { std.json.Bad { .. } => fail .Unreadable }
+}
+
+priv fn name(id: str) -> str { "musicbrainz:$id" }
+
+/// The uuid in an id of ours.
+priv fn uuid(id: str) -> str { bloodbeat.sources.escape(id.replace("musicbrainz:", "")) }
+
+priv fn front(group: str) -> str { "https://coverartarchive.org/release-group/$group/front-500" }
+
+/// The names as the release prints them, and the first one's id.
+priv fn credited(credit: Option<Vec<Credit>>) -> (str, str) {
+    let names = ""
+    let first = ""
+    for c in credit ?? [] {
+        if first.is_empty() { first = name(c.artist.id) }
+        names.push(c.name)
+        names.push(c.joinphrase ?? "")
+    }
+    (names, first)
+}
+
+priv fn album_of(g: Group) -> bloodbeat.sources.Album {
+    let (by, by_id) = credited(g.artist_credit)
+    let kind = g.primary_type ?? ""
+    bloodbeat.sources.Album {
+        id: name(g.id)
+        title: g.title.clone()
+        artist: by
+        artist_id: by_id
+        cover: front(g.id)
+        year: bloodbeat.sources.deezer.year(g.first_release_date)
+        kind: if kind == "Single" || kind == "EP" { bloodbeat.sources.Kind.Single } else { bloodbeat.sources.Kind.Album }
+    }
+}
+
+/// How well a release stands for a song: the artist's own album first, then anything official; the earliest of those.
+priv fn standing(i: Issue) -> str {
+    let official = (i.status ?? "") == "Official"
+    let own = if i.release_group is .Some(g) {
+        (g.primary_type ?? "") == "Album" && (g.secondary_types ?? []).is_empty()
+    } else {
+        false
+    }
+    let class = if official && own { "0" } else if official { "1" } else { "2" }
+    let date = i.date ?? ""
+    "$class${if date.is_empty() { "9999" } else { date }}"
+}
+
+priv fn song(r: Recording) -> bloodbeat.sources.Song {
+    let (by, by_id) = credited(r.artist_credit)
+    let s = bloodbeat.sources.Song {
+        id: name(r.id)
+        title: r.title.clone()
+        artist: by
+        artist_id: by_id
+        year: bloodbeat.sources.deezer.year(r.first_release_date)
+        ms: r.length ?? 0
+    }
+    if r.isrcs is .Some(codes) && !codes.is_empty() { s.isrc = codes[0].clone() }
+    if r.releases is .Some(issues) && !issues.is_empty() {
+        let best: u64 = 0
+        for i in 1..issues.len() {
+            if standing(issues[i].clone()).cmp(standing(issues[best].clone())) == .Less { best = i }
+        }
+        if issues[best].release_group is .Some(g) {
+            s.album = name(g.id)
+            s.record = g.title.clone()
+            s.cover = front(g.id)
+        }
+    }
+    s
+}
+
+/// Songs, then albums, then artists.
+pub struct Search {
+    q: str
+    at: u64 = 0
+    found: bloodbeat.sources.Found = bloodbeat.sources.Found {}
+}
+
+pub fn search(text: str) -> Search { Search { q: bloodbeat.sources.escape(text) } }
+
+/// `dismax` takes the text as words, not as the search's own language.
+priv fn Search.request(t: Search) -> bloodbeat.sources.Request {
+    let what = match t.at { 0 => "recording", 1 => "release-group", _ => "artist" }
+    get("$what?dismax=true&limit=25&query=${t.q}")
+}
+
+impl bloodbeat.sources.Talk for Search {
+    fn first(t: Self) -> bloodbeat.sources.Request { t.request() }
+
+    fn hear(mut t: Self, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        match t.at {
+            0 => {
+                let page: Recordings = answer(reply)?
+                for x in page.recordings { t.found.songs.push(song(x)) }
+            }
+            1 => {
+                let page: Groups = answer(reply)?
+                for x in page.release_groups { t.found.albums.push(album_of(x)) }
+            }
+            _ => {
+                let page: People = answer(reply)?
+                for x in page.artists { t.found.artists.push(bloodbeat.sources.Artist { id: name(x.id), name: x.name.clone() }) }
+            }
+        }
+        t.at += 1
+        if t.at < 3 { .Send(t.request()) } else { .Done(std.mem.replace(mut t.found, bloodbeat.sources.Found {})) }
+    }
+}
+
+/// The artist, then their albums, EPs and singles.
+pub struct Profile {
+    id: str
+    who: Option<Person> = .None
+    groups: Vec<Group> = []
+}
+
+pub fn artist(id: str) -> Profile { Profile { id: uuid(id) } }
+
+/// `website-default` leaves out what only bootlegs ever carried.
+priv fn Profile.page(t: Profile) -> bloodbeat.sources.Request {
+    get("release-group?artist=${t.id}&type=album%7Cep%7Csingle&release-group-status=website-default&limit=100&offset=${t.groups.len()}")
+}
+
+impl bloodbeat.sources.Talk for Profile {
+    fn first(t: Self) -> bloodbeat.sources.Request { get("artist/${t.id}") }
+
+    fn hear(mut t: Self, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        if t.who.is_none() {
+            let who: Person = answer(reply)?
+            t.who = .Some(who)
+            return .Send(t.page())
+        }
+        let page: Groups = answer(reply)?
+        for x in page.release_groups { t.groups.push(x.clone()) }
+        let have = t.groups.len()
+        if !page.release_groups.is_empty() && have < (page.release_group_count ?? 0) && have < MOST { return .Send(t.page()) }
+        .Done(t.done())
+    }
+}
+
+priv fn Profile.done(mut t: Profile) -> bloodbeat.sources.Found {
+    let found = bloodbeat.sources.Found {}
+    if std.mem.replace(mut t.who, .None) is .Some(who) {
+        t.groups.sort_by { a, b => (b.first_release_date ?? "").cmp(a.first_release_date ?? "") }
+        for g in t.groups {
+            let a = album_of(g)
+            a.artist = who.name.clone()
+            a.artist_id = name(who.id)
+            found.albums.push(a)
+        }
+        found.artists.push(bloodbeat.sources.Artist { id: name(who.id), name: who.name.clone() })
+    }
+    found
+}
+
+/// What one request answers.
+@derive(Copy, Eq)
+priv enum Ask { Album, Isrc, Name }
+
+pub struct One {
+    path: str
+    ask: Ask
+    code: str = ""
+}
+
+/// An album is a release group here; its songs are those of the group's earliest official release.
+pub fn album(id: str) -> One {
+    One { path: "release?release-group=${uuid(id)}&status=official&inc=recordings+artist-credits+isrcs+release-groups&limit=25", ask: .Album }
+}
+
+pub fn isrc(code: str) -> One {
+    One { path: "recording?query=isrc:${bloodbeat.sources.escape(code)}", ask: .Isrc, code: code.clone() }
+}
+
+/// The artists of this name, the closest first.
+pub fn named(who: str) -> One { One { path: "artist?dismax=true&limit=5&query=${bloodbeat.sources.escape(who)}", ask: .Name } }
+
+priv fn tracklist(releases: Vec<Release>) -> bloodbeat.sources.Found fails { bloodbeat.sources.Trouble } {
+    if releases.is_empty() { fail .Nothing }
+    let best: u64 = 0
+    for i in 1..releases.len() {
+        if (releases[i].date ?? "9999").cmp(releases[best].date ?? "9999") == .Less { best = i }
+    }
+    let album = album_of(releases[best].release_group.clone())
+    let found = bloodbeat.sources.Found {}
+    for medium in releases[best].media {
+        for t in medium.tracks ?? [] {
+            let s = song(t.recording)
+            let (by, by_id) = credited(t.artist_credit)
+            if !by.is_empty() {
+                s.artist = by
+                s.artist_id = by_id
+            }
+            s.title = t.title.clone()
+            s.ms = t.length ?? s.ms
+            s.number = t.position ?? 0
+            s.album = album.id.clone()
+            s.record = album.title.clone()
+            s.cover = album.cover.clone()
+            s.year = album.year
+            found.songs.push(s)
+        }
+    }
+    found.albums.push(album)
+    found
+}
+
+impl bloodbeat.sources.Talk for One {
+    fn first(t: Self) -> bloodbeat.sources.Request { get(t.path) }
+
+    fn hear(mut t: Self, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        let found = bloodbeat.sources.Found {}
+        match t.ask {
+            .Album => {
+                let page: Releases = answer(reply)?
+                return .Done(tracklist(page.releases)?)
+            }
+            .Isrc => {
+                let page: Recordings = answer(reply)?
+                if page.recordings.is_empty() { fail .Nothing }
+                let s = song(page.recordings[0].clone())
+                s.isrc = t.code.clone()
+                found.songs.push(s)
+            }
+            .Name => {
+                let page: People = answer(reply)?
+                if page.artists.is_empty() { fail .Nothing }
+                for x in page.artists { found.artists.push(bloodbeat.sources.Artist { id: name(x.id), name: x.name.clone() }) }
+            }
+        }
+        .Done(found)
+    }
+}
+
+/// Deezer first; MusicBrainz when Deezer has no such thing or will not say.
+pub struct Known {
+    deezer: bloodbeat.sources.deezer.One
+    brainz: One
+    fell: bool = false
+}
+
+/// The song of an ISRC.
+pub fn known(code: str) -> Known { Known { deezer: bloodbeat.sources.deezer.isrc(code), brainz: isrc(code) } }
+
+/// The artists of a name.
+pub fn known_artist(who: str) -> Known { Known { deezer: bloodbeat.sources.deezer.named(who), brainz: named(who) } }
+
+impl bloodbeat.sources.Talk for Known {
+    fn first(t: Self) -> bloodbeat.sources.Request { t.deezer.first() }
+
+    fn hear(mut t: Self, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        if t.fell { return t.brainz.hear(reply)? }
+        let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try t.deezer.hear(reply)
+        match got {
+            .Ok(turn) => turn.clone()
+            .Err(.Nothing) | .Err(.Refused(_)) => {
+                t.fell = true
+                .Send(t.brainz.first())
+            }
+            .Err(why) => fail why
+        }
+    }
+}

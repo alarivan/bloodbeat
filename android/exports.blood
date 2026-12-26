@@ -4,11 +4,16 @@ namespace bloodbeat.android
 extern service Bridge {
     fn view(vm: u64) -> i32 = "blood_android_register_view";
     fn load(vm: u64) -> i32 = "bloodbeat_load";
-    /// Asks for an album's cover, which comes back as a `COVER` event.
-    fn cover(album: u64) = "bloodbeat_cover";
-    /// Plays these songs, from the one at `at`.
-    fn start(ids: [u64], at: u64) = "bloodbeat_start";
-    /// One of `Playback.java`'s commands, with its number.
+    /// Asks for a picture by its name, which comes back as a `COVER` event.
+    fn cover(key: [u8]) = "bloodbeat_cover";
+    /// Plays these songs, their ids a line each, from the one at `at`.
+    fn start(ids: [u8], at: u64) = "bloodbeat_start";
+    /// Puts songs into the player's queue, from `at` on.
+    fn add(ids: [u8], at: u64) = "bloodbeat_add";
+    fn drop(at: u64, count: u64) = "bloodbeat_drop";
+    /// Writes the playlists down.
+    fn keep(json: [u8]) = "bloodbeat_keep";
+    /// One of `Phone.java`'s commands, with its number.
     fn command(what: i32, value: u64) = "bloodbeat_command";
 }
 
@@ -18,23 +23,33 @@ struct Phone {
     /// The screen's height, in dp.
     height: f32 = 0.0
     width: f32 = 0.0
+    /// The finger has scrolled since it came down, so it may be carrying a song.
+    scrolled: bool = false
+    /// It set something down: the glide after it moves nothing.
+    still: bool = false
 }
 
-/// What Java tells. A cover: the album's number, then its picture, `SIDE` pixels a side (`LARGE_SIDE` for a large one).
+/// What Java tells. A cover: the length of its name, the name, then its pixels.
 const COVER: i32 = 1
-const SIDE: u64 = 144
-const LARGE_SIDE: u64 = 720
 /// The phone's music, as JSON; nothing when it may not be read.
 const MUSIC: i32 = 2
-/// How the player is: the song, its place and length in ms, then whether it plays and whether it is the last.
+/// How the player is: the place in its queue, ms and length, whether it plays and whether it is the last, the song.
 const NOW: i32 = 3
+/// What was written down; nothing when there is nothing yet.
+const KEPT: i32 = 4
 
-/// `Playback.java`'s commands.
+/// `Phone.java`'s commands.
 const TOGGLE: i32 = 1
 const NEXT: i32 = 2
 const PREVIOUS: i32 = 3
 const SEEK: i32 = 4
 const ASK: i32 = 5
+const THUD: i32 = 6
+const ASIDE: i32 = 7
+
+/// Where `BloodView`'s scrolling stands, in three bits of `mods`: the finger's from bit 16, the glide's from bit 19.
+const ENDED: u32 = 5
+const CANCELLED: u32 = 6
 
 @export("JNI_OnLoad")
 pub fn jni_on_load(vm: u64, _reserved: u64) -> i32 {
@@ -66,67 +81,129 @@ pub fn reader(handle: u64, mut out: [u8]) -> u64 {
     all.len()
 }
 
+/// The field being typed in, for the View's own `EditText`; nothing when none has focus.
+@export("blood_android_editor")
+pub fn editor(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(p) = std.hot.try_box_take<Phone>(handle) else { return 0 }
+    defer { std.hot.box_put<Phone>(handle, move p) }
+    p.app.field.write(p.surface, bloodbeat.core.field_id(), mut out)
+}
+
 @export("blood_android_event")
 pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce: bool, text: [u8]) -> u32 {
     let .Some(p) = std.hot.try_box_take<Phone>(handle) else { return 0 }
     defer { std.hot.box_put<Phone>(handle, move p) }
     provide { ui.WindowHost, Bridge } {
         p.surface.inner.window.prefer(if reduce { .Instant } else { .Full })
+        p.app.clock = now
+        let capture: u32 = 0
+        let typing = false
+        let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now }
         if kind == ui.android.EV_EXTERNAL {
             if a == COVER { cover(mut p, handle, text) }
             if a == MUSIC { music(mut p, text) }
             if a == NOW { playing(mut p, text) }
+            if a == KEPT { kept(mut p, text) }
         } else if kind == ui.android.EV_EDGES {
             if ui.android.Edges.decode(text) is .Some(edges) {
                 let _ = p.surface.set_insets(edges.combined())
                 fit(mut p)
             }
         } else if kind == ui.android.EV_ACCESS {
-            let _ = p.surface.reader_enabled(ui.engine.HostEvent { kind, mods, a, b, t_ns: now })
+            let _ = p.surface.reader_enabled(ev)
         } else if kind == ui.android.EV_ACCESS_ACTION {
             if mods == ui.android.SCROLL_FORWARD || mods == ui.android.SCROLL_BACKWARD {
                 if p.app.turn(mods == ui.android.SCROLL_FORWARD) { p.surface.inner.window.invalidate() }
             }
+        } else if kind == ui.android.EV_EDIT || kind == ui.android.EV_EDITOR_HEIGHT {
+            if p.app.field.receive(bloodbeat.core.field_id(), ev, text) { p.surface.inner.window.invalidate() }
+        } else if kind == ui.android.EV_SUBMIT {
+            // Not for a field or a text that is gone by now.
+            if text.len() >= 16 && std.bytes.load_u64_le(text, 0) == bloodbeat.core.field_id().bits && std.bytes.load_u64_le(text, 8) == p.app.field.revision {
+                ui.dispatch(mut p.surface.inner.window, mut p.app, bloodbeat.core.Msg.Named)
+            }
         } else if kind != ui.android.EV_PINCH && kind != ui.android.EV_TEXT_SCALE {
-            ui.android.route(mut p.surface.inner.window, mut p.app, ui.engine.HostEvent { kind, mods, a, b, t_ns: now })
+            // What the menu or a held song took must not be a tap on what is under it.
+            if (kind == ui.engine.EV_MOVE && p.app.moved(b.to_f32() / 16.0)) || (kind == ui.engine.EV_UP && p.app.up()) {
+                ui.android.cancel(mut p.surface.inner.window)
+                p.surface.inner.window.invalidate()
+            } else {
+                ui.android.route(mut p.surface.inner.window, mut p.app, ev)
+            }
+            if kind == ui.engine.EV_DOWN {
+                p.scrolled = false
+                p.still = false
+                if p.app.down(b.to_f32() / 16.0) { capture = ui.android.REQ_CAPTURE }
+            }
+            // A touch taken away gets no `EV_UP`. One that has scrolled may be carrying, and ends with its scroll.
+            if kind == ui.engine.EV_BLUR && !p.scrolled && p.app.up() { p.surface.inner.window.invalidate() }
             if kind == ui.engine.EV_RESIZE {
                 p.width = a.to_f32() / 16.0
                 p.height = b.to_f32() / 16.0
                 fit(mut p)
             }
-            if kind == ui.engine.EV_SCROLL && p.app.scroll(-b.to_f32() / 16.0) { p.surface.inner.window.invalidate() }
+            if kind == ui.engine.EV_SCROLL { scrolled(mut p, mods, b) }
             if kind == ui.engine.EV_TICK {
-                p.surface.frame(p.app, handle)
-                for album in p.app.wanted() { Bridge.cover(album) }
+                if p.app.tick(reduce) { p.surface.inner.window.invalidate() }
+                p.surface.step(p.app, handle)
+                typing = p.surface.overlay(bloodbeat.core.field_id())
+                p.surface.show(handle)
+                for key in p.app.wanted() { Bridge.cover(std.bytes.of_str(key)) }
             }
         }
         for wish in p.app.wishes {
             match wish {
-                .Start(at) => Bridge.start(p.app.queue, at)
+                .Start(at) => Bridge.start(lines(p.app.queue), at)
+                .Add(at) => Bridge.add(lines(p.app.added), at)
+                .Drop { at, count } => Bridge.drop(at, count)
                 .Toggle => Bridge.command(TOGGLE, 0)
                 .Next => Bridge.command(NEXT, 0)
                 .Previous => Bridge.command(PREVIOUS, 0)
                 .Seek(ms) => Bridge.command(SEEK, ms)
                 .Ask => Bridge.command(ASK, 0)
+                .Keep => Bridge.keep(std.bytes.of_str(p.app.written()))
+                .Thud => Bridge.command(THUD, 0)
             }
         }
         p.app.wishes.clear()
-        p.surface.requests(0, false) | if p.app.deep() { ui.android.REQ_BACK } else { 0 }
+        p.surface.requests(if typing { 1 } else { 0 }, false) | capture
+            | (if p.app.deep() { ui.android.REQ_BACK } else { 0 })
+            | (if p.app.busy() { ui.android.REQ_WANTS_FRAME } else { 0 })
     }
 }
+
+fn lines(ids: Vec<str>) -> Vec<u8> { std.bytes.of_str(std.text.join(ids, "\n")) }
 
 fn fit(mut p: Phone) {
     p.app.fit(p.width, p.height, p.surface.insets.top, p.surface.insets.bottom)
     p.surface.inner.window.invalidate()
 }
 
+/// The finger's drag, or the glide after it.
+fn scrolled(mut p: Phone, mods: u32, dy: i32) {
+    let phase = (mods >> 16) & 7
+    let glides = (mods >> 19) & 7 != 0
+    if !glides { p.scrolled = true }
+    if phase == ENDED || phase == CANCELLED {
+        // This sets a carried song down.
+        if p.app.up() {
+            p.still = true
+            p.surface.inner.window.invalidate()
+        }
+    } else if !(glides && p.still) && p.app.scroll(dy.to_f32() / 16.0) {
+        p.surface.inner.window.invalidate()
+    }
+}
+
 fn cover(mut p: Phone, handle: u64, data: [u8]) needs { ui.WindowHost } {
-    if data.len() < 8 { return }
-    let album = std.bytes.load_u64_le(data, 0)
-    let side = if album & bloodbeat.core.LARGE != 0 { LARGE_SIDE } else { SIDE }
-    if data.len() != 8 + side * side * 4 { return }
-    let image = ui.WindowHost.image(handle, 0, data[8..data.len()], side, side)
-    if p.app.cover(album, ui.ImageId { raw: image.to_u32() }) is .Some(old) {
+    if data.len() < 5 { return }
+    let n = std.bytes.load_u32_le(data, 0).to_u64()
+    if n == 0 || n > data.len() - 4 { return }
+    let side: u64 = match data[4] { '0' => 144, '1' | '2' => 288, '3' => 720, _ => return }
+    if data.len() != 4 + n + side * side * 4 { return }
+    let key = try { std.text.from_utf8_slice(data[4..4 + n])? } catch { std.Malformed { .. } => return }
+    let image = ui.WindowHost.image(handle, 0, data[4 + n..data.len()], side, side)
+    if p.app.cover(key, ui.ImageId { raw: image.to_u32() }) is .Some(old) {
         let _ = ui.WindowHost.release_image(handle, old.raw.to_u64())
     }
     p.surface.inner.window.invalidate()
@@ -134,15 +211,27 @@ fn cover(mut p: Phone, handle: u64, data: [u8]) needs { ui.WindowHost } {
 
 fn music(mut p: Phone, data: [u8]) {
     if data.len() == 0 { p.app.denied() } else {
-        try { p.app.music(std.text.from_utf8_slice(data)?)? } catch { std.Malformed { .. } => {}, std.json.Bad { .. } => {} }
+        try { let _ = p.app.music(std.text.from_utf8_slice(data)?)? } catch { std.Malformed { .. } => {}, std.json.Bad { .. } => {} }
     }
     p.surface.inner.window.invalidate()
 }
 
 fn playing(mut p: Phone, data: [u8]) {
-    if data.len() != 26 { return }
-    let id = std.bytes.load_u64_le(data, 0)
+    if data.len() < 26 { return }
+    let at = std.bytes.load_u64_le(data, 0)
     let ms = std.bytes.load_u64_le(data, 8)
     let length = std.bytes.load_u64_le(data, 16)
-    if p.app.now(bloodbeat.core.Now { id, ms, length, on: data[24] != 0, last: data[25] != 0 }) { p.surface.inner.window.invalidate() }
+    let id = try { std.text.from_utf8_slice(data[26..data.len()])? } catch { std.Malformed { .. } => return }
+    // A screen drawn anew does not know what an older player holds, but has to count the places up to its song.
+    while p.app.queue.len() <= at { p.app.queue.push("") }
+    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] != 0, last: data[25] != 0 })
+    p.surface.inner.window.invalidate()
+}
+
+/// What was written down. What cannot be read is set aside, not written over.
+fn kept(mut p: Phone, data: [u8]) needs { Bridge } {
+    if data.len() == 0 { return }
+    let read = try { p.app.recall(std.text.from_utf8_slice(data)?) } catch { std.Malformed { .. } => false }
+    if !read { Bridge.command(ASIDE, 0) }
+    p.surface.inner.window.invalidate()
 }

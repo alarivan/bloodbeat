@@ -1,0 +1,275 @@
+namespace bloodbeat.sources.eclipse
+
+// Answers as eclipsemusic.app/docs gives them, and trimmed ones from the ArtistGrid addon (2026-12-25).
+
+fn all() -> Addon {
+    Addon {
+        id: "com.x", name: "X", base: "https://x.test/t", query: "key=a", settings: "quality=high",
+        searches: true, plays: true, albums: true, artists: true, lists: true, isrcs: true, resolves: true,
+        catalogs: [Row { id: "top", name: "Top Songs", kind: "track" }, Row { id: "new", name: "New", kind: "album" }],
+    }
+}
+
+fn hear(move ask: Ask, body: str) -> bloodbeat.sources.Found fails { bloodbeat.sources.Trouble } {
+    let talk = ask
+    match talk.hear(bloodbeat.sources.Reply { status: 200, body: body.clone() })? {
+        .Done(found) => found,
+        .Send(_) => {
+            assert false
+            bloodbeat.sources.Found {}
+        }
+    }
+}
+
+fn learn(body: str) -> Addon fails { bloodbeat.sources.Trouble } {
+    let .Some(a) = addon("https://x.test") else { fail .Nothing }
+    let talk = a.manifest()
+    let turn = talk.hear(bloodbeat.sources.Reply { status: 200, body: body.clone() })?
+    assert turn is .Done(_)
+    talk.addon.clone()
+}
+
+fn trouble(move ask: Ask, status: u64, body: str) -> Option<bloodbeat.sources.Trouble> {
+    let talk = ask
+    let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try talk.hear(bloodbeat.sources.Reply { status, body: body.clone() })
+    got.err()
+}
+
+fn url(ask: Ask) -> str { ask.first().url.clone() }
+
+fn played(id: str) -> bloodbeat.sources.Song { bloodbeat.sources.Song { id: id.clone(), title: "t", artist: "a" } }
+
+test "a pasted address" {
+    let .Some(a) = addon("  HTTPS://my-addon.com/tok/manifest.json?key=1&u=a%20b#x ") else { return assert false }
+    assert a.base == "https://my-addon.com/tok" && a.query == "key=1&u=a%20b" && a.name == "my-addon.com"
+    assert a.manifest().first().url == "https://my-addon.com/tok/manifest.json?key=1&u=a%20b"
+    let .Some(b) = addon("http://192.168.1.100:3000/") else { return assert false }
+    assert b.base == "http://192.168.1.100:3000" && b.query == ""
+    for no in ["", "my-addon.com", "ftp://x.com", "file:///etc/passwd", "eclipse://x.com", "https://", "https:///manifest.json", "https://a b.com", "https://x.com/\r\nHost: y"] {
+        assert addon(no).is_none()
+    }
+}
+
+test "an id holds any addon's id" {
+    let made = id("a:b%3A", "t:1")
+    assert parts(made) == .Some(("a:b%3A", "t:1"))
+    assert id("com.x", "7") == "eclipse:com.x:7"
+    assert parts("youtube:abc").is_none() && parts("eclipse:only").is_none()
+}
+
+test "the docs' manifest, its settings and rows, written down and read again" {
+    let a = learn(r#"{"id":"com.example.myaddon","name":"My Addon","version":"1.0.0",
+        "resources":["search","stream","settings","catalog","isrc"],
+        "settings":[{"key":"quality","type":"select","default":"high","options":[{"value":"high","label":"H"}]},
+            {"key":"videoQuality","type":"select","default":{"wifi":"1080p","cellular":"720p"},"perNetwork":true},
+            {"key":"preferOpus","type":"toggle","default":true},{"key":"max","type":"number","default":2},
+            {"key":"q","default":"taken"},{"type":"text"},7],
+        "catalogs":[{"id":"top","type":"track","name":"Top Songs"},{"id":"new","type":"album","name":"New Releases"},
+            {"id":"bad","type":"movie","name":"No"},null]}"#)?
+    assert a.id == "com.example.myaddon" && a.name == "My Addon"
+    assert a.searches && a.plays && a.isrcs && a.albums && a.artists && a.lists
+    assert a.settings == "quality=high&videoQuality=1080p&preferOpus=true&max=2"
+    assert a.catalogs.len() == 2 && a.catalogs[1].kind == "album"
+    let back = std.json.decode<Addon>(std.json.encode(a.clone()))?
+    assert url(back.search("a b")?) == "https://x.test/search?quality=high&videoQuality=1080p&preferOpus=true&max=2&q=a%20b"
+    assert back.catalogs.len() == 2 && back.lists
+}
+
+test "the live manifests" {
+    let a = learn(r#"{"id":"cx.artistgrid.eclipse.unreleased","name":"ArtistGrid Unreleased","version":"1.0.0","icon":"https://artistgrid.cx/favicon.png","resources":["search","stream","catalog"],"types":["track","album","artist"]}"#)?
+    assert a.searches && a.plays && a.albums && a.artists && a.lists && !a.isrcs && a.catalogs.is_empty()
+    let y = learn(r#"{"id":"app.eclipsemusic.ytm-direct","name":"YouTube Music","version":"2.0.0","resources":["search","stream","catalog","settings"],"types":["track","album","artist","playlist"],"playback":"client-resolved",
+        "settings":[{"key":"audioQuality","type":"select","default":"best","perNetwork":true},{"key":"videoQuality","type":"select","default":"1080","perNetwork":true}]}"#)?
+    assert y.settings == "audioQuality=best&videoQuality=1080"
+}
+
+test "what is no addon's manifest is refused" {
+    let .Some(a) = addon("https://x.test") else { return assert false }
+    for body in ["", "<html>", "[]", "{}", r#"{"id":"a","resources":["meta"]}"#, r#"{"id":"a","resources":["search"]} x"#, r#"{"id":"a","resources":["search"]"#] {
+        let talk = a.manifest()
+        let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try talk.hear(bloodbeat.sources.Reply { status: 200, body: body.clone() })
+        assert got.err() == .Some(bloodbeat.sources.Trouble.Unreadable)
+    }
+}
+
+test "what an addon does not offer is not asked" {
+    let a = learn(r#"{"id":"com.x","name":"X","resources":["search"]}"#)?
+    let no: Result<Ask, bloodbeat.sources.Trouble> = try a.stream(played("eclipse:com.x:1"))
+    assert no.err() == .Some(bloodbeat.sources.Trouble.Nothing)
+    let page: Result<Ask, bloodbeat.sources.Trouble> = try a.album("eclipse:com.x:1")
+    assert page.is_err()
+    let row: Result<Ask, bloodbeat.sources.Trouble> = try all().catalog("nosuch", "")
+    assert row.is_err()
+    let other: Result<Ask, bloodbeat.sources.Trouble> = try all().stream(played("eclipse:com.y:1"))
+    assert other.is_err()
+}
+
+test "the addresses asked" {
+    let a = all()
+    assert url(a.stream(played("eclipse:com.x:a/b?c"))?) == "https://x.test/t/stream/a%2Fb%3Fc?key=a&quality=high"
+    assert url(a.album("eclipse:com.x:al")?) == "https://x.test/t/album/al?key=a&quality=high"
+    assert url(a.artist("eclipse:com.x:ar")?) == "https://x.test/t/artist/ar?key=a&quality=high"
+    assert url(a.list("eclipse:com.x:pl")?) == "https://x.test/t/playlist/pl?key=a&quality=high"
+    assert url(a.isrc("us-rc1-23-45678")?) == "https://x.test/t/resolve-isrc?key=a&quality=high&isrc=USRC12345678"
+    assert url(a.catalog("top", "")?) == "https://x.test/t/catalog/top?key=a&quality=high&skip=0"
+    assert url(a.catalog("top", "100")?) == "https://x.test/t/catalog/top?key=a&quality=high&skip=100"
+}
+
+test "the docs' search" {
+    let found = hear(all().search("song")?, r#"{"tracks":[{"id":"track_123","title":"Song Title","artist":"Artist Name","album":"Album Name","duration":240,"artworkURL":"https://example.com/cover.jpg","isrc":"USRC12345678","format":"mp3"}],
+        "albums":[{"id":"album_456","title":"Album Title","artist":"Artist Name","artworkURL":"https://example.com/album.jpg","trackCount":12,"year":"2024"}],
+        "artists":[{"id":"artist_789","name":"Artist Name","artworkURL":"https://example.com/artist.jpg","genres":["Pop","Rock"]}],
+        "playlists":[{"id":"playlist_123","title":"Best of 2024","creator":"Curator Name","trackCount":50}]}"#)?
+    let s = found.songs[0]
+    assert s.id == "eclipse:com.x:track_123" && s.isrc == "USRC12345678" && s.ms == 240000 && s.record == "Album Name"
+    assert s.cover == "https://example.com/cover.jpg" && s.artist == "Artist Name"
+    assert found.albums[0].id == "eclipse:com.x:album_456" && found.albums[0].year == 2024
+    assert found.artists[0].name == "Artist Name" && found.lists[0].by == "Curator Name"
+}
+
+test "hostile answers keep what is good" {
+    let found = hear(all().search("x")?, r#"{"tracks":[null,7,"a",[],{"title":"no id"},{"id":"","title":"t"},{"id":"..","title":"t"},{"id":{},"title":"t"},{"id":"1"},
+        {"id":42,"name":"  Numbered  ","artist":null,"duration":"61.5","year":2020,"isrc":"","artworkURL":"javascript:alert(1)","album":["x"]},
+        {"id":"2","title":"Late","durationMs":181000,"duration":-4,"artworkUrl":"https://a.test/c d.jpg","isrc":"nonsense"}],
+        "albums":{"id":"1"},"artists":null,"playlists":"none"}"#)?
+    assert found.songs.len() == 2 && found.albums.is_empty() && found.artists.is_empty() && found.lists.is_empty()
+    let n = found.songs[0]
+    assert n.id == "eclipse:com.x:42" && n.title == "Numbered" && n.artist == "" && n.ms == 61500 && n.year == 2020
+    assert n.cover == "" && n.record == "" && n.isrc == ""
+    assert found.songs[1].ms == 181000 && found.songs[1].cover == "https://a.test/c%20d.jpg" && found.songs[1].isrc == ""
+}
+
+test "a huge list is cut" {
+    let body = r#"{"tracks":["#
+    for i in 0..600 { body.push("{\"id\":\"$i\",\"title\":\"t\"},") }
+    body.push(r#"{"id":"last","title":"t"}]}"#)
+    assert hear(all().search("x")?, body)?.songs.len() == 500
+    assert trouble(all().search("x")?, 200, "{\"tracks\":[{]}") == .Some(bloodbeat.sources.Trouble.Unreadable)
+    assert trouble(all().search("x")?, 0, "") == .Some(bloodbeat.sources.Trouble.Offline)
+}
+
+test "the docs' stream, chapters and video passed over" {
+    let found = hear(all().stream(played("eclipse:com.x:1"))?, r#"{"url":"https://cdn.example.com/audio/track_123.mp3","format":"mp3","quality":"320kbps","chapters":[{"title":"One","startTime":0}],"video":{"url":"https://cdn.example.com/t.mp4"}}"#)?
+    let s = found.streams[0]
+    assert s.url == "https://cdn.example.com/audio/track_123.mp3" && s.mime == "audio/mpeg" && s.kbps == 320 && s.headers.is_empty()
+    let hls = hear(all().stream(played("eclipse:com.x:1"))?, r#"{"url":"https://c.test/a.m3u8","codec":"flac","container":"fmp4","manifest":"hls","encrypted":false,"quality":"lossless","headers":{"Referer":"https://c.test/","bad name":"x","X-A":"1\r\nX-B: 2","X-N":null}}"#)?
+    let h = hls.streams[0]
+    assert h.mime == "application/vnd.apple.mpegurl" && h.kbps == 0 && h.headers.len() == 1 && h.headers[0].value == "https://c.test/"
+}
+
+test "a stream that cannot be played" {
+    let a = all()
+    for body in [r#"{}"#, r#"{"url":null}"#, r#"{"error":"gone"}"#, r#"{"url":"file:///x"}"#, r#"{"url":"https://c.test/a","encrypted":true}"#] {
+        assert trouble(a.stream(played("eclipse:com.x:1"))?, 200, body) == .Some(bloodbeat.sources.Trouble.Nothing)
+    }
+    assert trouble(a.stream(played("eclipse:com.x:1"))?, 500, r#"{"error":"Invalid track ID"}"#) == .Some(bloodbeat.sources.Trouble.Refused(500))
+}
+
+test "the live search, stream, album and artist" {
+    let a = all()
+    let found = hear(a.search("kanye")?, r#"{"tracks":[{"id":"eyJ0IjoidHJhY2sifQ","title":"Fort Minor - Unknown [Kanye West Collaboration]","artist":"Kanye West","album":"Late Registration","artworkURL":"https://i.ibb.co/WKTHZWp/late-registration.jpg","format":"mp3","streamURL":"https://artistgrid-eclipse-addon.eclipse-artistgrid-addon.workers.dev/audio/eyJ0IjoidHJhY2sifQ.mp3"}],"albums":[],"artists":[]}"#)?
+    assert found.songs[0].record == "Late Registration" && found.songs[0].ms == 0
+    assert found.songs[0].url == "https://artistgrid-eclipse-addon.eclipse-artistgrid-addon.workers.dev/audio/eyJ0IjoidHJhY2sifQ.mp3"
+    let sound = hear(a.stream(found.songs[0].clone())?, r#"{"url":"https://artistgrid-eclipse-addon.eclipse-artistgrid-addon.workers.dev/audio/eyJ0IjoidHJhY2sifQ.mp3","format":"mp3","quality":"Not Available"}"#)?
+    assert sound.streams[0].mime == "audio/mpeg" && sound.streams[0].kbps == 0
+    let page = hear(a.album("eclipse:com.x:al")?, r#"{"id":"eyJ0IjoiYWxidW0ifQ","title":"Before The College Dropout","artist":"Kanye West","artworkURL":"https://docs.google.com/sheets-images-rt/ADdU=w16383","trackCount":121,
+        "tracks":[{"id":"eyJ0IjoidHJhY2sifQ","title":"10 in a Benz","artist":"Kanye West","album":"Before The College Dropout","duration":254,"format":"mp3"},{"id":"t2","title":"Second"}]}"#)?
+    assert page.albums[0].id == "eclipse:com.x:al" && page.albums[0].title == "Before The College Dropout"
+    assert page.songs[0].number == 1 && page.songs[0].ms == 254000 && page.songs[0].album == "eclipse:com.x:al"
+    assert page.songs[1].number == 2 && page.songs[1].artist == "Kanye West" && page.songs[1].record == "Before The College Dropout"
+    assert page.songs[1].cover == "https://docs.google.com/sheets-images-rt/ADdU=w16383"
+    let who = hear(a.artist("eclipse:com.x:ar")?, r#"{"id":"eyJ0IjoiYXJ0aXN0In0","name":"Kanye West","artworkURL":"https://assets.artistgrid.cx/kanyewest.webp","albums":[{"id":"eyJ0IjoiYWxidW0ifQ","title":"Before The College Dropout","artist":"Kanye West","trackCount":121}]}"#)?
+    assert who.artists[0].id == "eclipse:com.x:ar" && who.songs.is_empty() && who.albums[0].artist_id == "eclipse:com.x:ar"
+}
+
+test "the docs' artist and playlist" {
+    let who = hear(all().artist("eclipse:com.x:artist_789")?, r#"{"id":"artist_789","name":"Artist Name","bio":"b","genres":["Hip-Hop"],"topTracks":[{"id":"track_1","title":"Hit Song","artist":"Artist Name","duration":200,"streamURL":"https://cdn.example.com/hit.mp3"}],
+        "albums":[{"id":"album_1","title":"Album Name","artist":"Artist Name","trackCount":14,"year":2024}]}"#)?
+    assert who.songs[0].artist_id == "eclipse:com.x:artist_789" && who.albums[0].year == 2024
+    let pl = hear(all().list("eclipse:com.x:playlist_123")?, r#"{"id":"playlist_123","title":"Playlist Name","creator":"Curator Name","tracks":[{"id":"track_1","title":"Track One","artist":"Artist Name","duration":240}]}"#)?
+    assert pl.lists[0].name == "Playlist Name" && pl.lists[0].by == "Curator Name" && pl.songs[0].number == 0
+    assert trouble(all().list("eclipse:com.x:p")?, 200, "{\"error\":\"no\"}") == .Some(bloodbeat.sources.Trouble.Unreadable)
+}
+
+test "a recording by its ISRC" {
+    let a = all()
+    for body in [r#"{"trackId":"track_123"}"#, r#"{"id":"track_123"}"#] {
+        let found = hear(a.isrc("USRC12345678")?, body)?
+        assert found.songs[0].id == "eclipse:com.x:track_123" && found.songs[0].isrc == "USRC12345678"
+    }
+    assert trouble(a.isrc("USRC12345678")?, 200, r#"{"trackId":null}"#) == .Some(bloodbeat.sources.Trouble.Nothing)
+    assert trouble(a.isrc("USRC12345678")?, 404, "") == .Some(bloodbeat.sources.Trouble.Nothing)
+}
+
+test "a catalog row, page by page" {
+    let a = all()
+    let found = hear(a.catalog("top", "")?, r#"{"items":[{"id":"516681628","type":"track","title":"Spend Dat","artist":"Yung Miami","album":"Spend Dat","durationMs":181000,"isrc":"USUG12400123","explicit":false,"hiRes":true},{"id":"9","type":"album","title":"Not a song"}]}"#)?
+    assert found.songs.len() == 1 && found.songs[0].ms == 181000 && found.more == ""
+    let body = r#"{"items":["#
+    for i in 0..99 { body.push("{\"id\":\"$i\",\"title\":\"t\"},") }
+    body.push(r#"{"id":"99","title":"t"}]}"#)
+    let full = hear(a.catalog("new", "100")?, body)?
+    assert full.albums.len() == 100 && full.more == "200"
+    assert hear(a.catalog("new", "1900")?, body)?.more == ""
+}
+
+fn given(url: str) -> bloodbeat.sources.Song { bloodbeat.sources.Song { id: "eclipse:com.x:1", title: "t", artist: "a", url: url.clone() } }
+
+test "a song keeps only an address the phone may ask" {
+    let found = hear(all().search("x")?, r#"{"tracks":[{"id":"1","title":"t","streamURL":"https://c.test/1.mp3"},{"id":"2","title":"t","streamURL":"file:///etc/passwd"},{"id":"3","title":"t","streamURL":null}]}"#)?
+    assert found.songs[0].url == "https://c.test/1.mp3" && found.songs[1].url == "" && found.songs[2].url == ""
+}
+
+test "the address a song came with stands in for /stream" {
+    let a = all()
+    let song = given("https://c.test/1.mp3")
+    assert hear(a.stream(song)?, r#"{"url":"https://c.test/fresh.mp3"}"#)?.streams[0].url == "https://c.test/fresh.mp3"
+    for status in [200u64, 404, 500, 503, 401] {
+        let talk = a.stream(song)?
+        let turn = talk.hear(bloodbeat.sources.Reply { status, body: "{}" })?
+        let .Done(found) = turn else { return assert false }
+        assert found.streams[0].url == "https://c.test/1.mp3"
+    }
+    assert trouble(a.stream(song)?, 0, "") == .Some(bloodbeat.sources.Trouble.Offline)
+    assert trouble(a.stream(song)?, 200, "<html>") == .Some(bloodbeat.sources.Trouble.Unreadable)
+}
+
+test "without /stream the song's address is the answer, whatever its head says" {
+    let a = learn(r#"{"id":"com.x","name":"X","resources":["search"]}"#)?
+    let talk = a.stream(given("https://c.test/1.mp3"))?
+    assert talk.first().method == "HEAD" && talk.first().url == "https://c.test/1.mp3"
+    let turn = talk.hear(bloodbeat.sources.Reply { status: 405, body: "" })?
+    let .Done(found) = turn else { return assert false }
+    assert found.streams.len() == 1 && found.streams[0].url == "https://c.test/1.mp3"
+    let none: Result<Ask, bloodbeat.sources.Trouble> = try a.stream(given("ftp://c.test/1"))
+    assert none.err() == .Some(bloodbeat.sources.Trouble.Nothing)
+}
+
+test "an addon says which of its songs a recording is" {
+    let a = learn(r#"{"id":"com.x","name":"X","resources":["search","stream","resolve"]}"#)?
+    let wanted = bloodbeat.sources.Song { id: "deezer:1", isrc: "USUG12400123", title: "Spend Dat", artist: "Yung Miami", ms: 181000 }
+    assert url(a.resolve(wanted)?) == "https://x.test/resolve?isrc=USUG12400123&title=Spend%20Dat&artist=Yung%20Miami&durationMs=181000"
+    assert url(a.resolve(played("youtube:v"))?) == "https://x.test/resolve?title=t&artist=a"
+    let found = hear(a.resolve(wanted)?, r#"{"item":{"id":"516681628","type":"track","title":"Spend Dat","artist":"Yung Miami"}}"#)?
+    assert found.songs[0].id == "eclipse:com.x:516681628" && found.songs[0].isrc == "USUG12400123"
+    for body in [r#"{"item":null}"#, r#"{}"#, r#"{"item":{"id":"1","type":"album","title":"Spend Dat"}}"#, r#"{"item":{"title":"no id"}}"#] {
+        assert trouble(a.resolve(wanted)?, 200, body) == .Some(bloodbeat.sources.Trouble.Nothing)
+    }
+    let other = learn(r#"{"id":"com.x","name":"X","resources":["search"]}"#)?
+    let no: Result<Ask, bloodbeat.sources.Trouble> = try other.resolve(wanted)
+    assert no.is_err()
+}
+
+test "an addon that promises search and has none does not break the others" {
+    let a = all()
+    assert trouble(a.search("x")?, 404, "<!DOCTYPE html><pre>Cannot GET /search</pre>") == .Some(bloodbeat.sources.Trouble.Nothing)
+    let songs: u64 = 0
+    for reply in [bloodbeat.sources.Reply { status: 404, body: "" }, bloodbeat.sources.Reply { status: 200, body: r#"{"tracks":[{"id":"1","title":"t"}]}"# }] {
+        let talk = a.search("x")?
+        let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try talk.hear(bloodbeat.sources.Reply { status: reply.status, body: reply.body.clone() })
+        if got is .Ok(turn) {
+            if turn is .Done(found) { songs += found.songs.len() }
+        }
+    }
+    assert songs == 1
+}

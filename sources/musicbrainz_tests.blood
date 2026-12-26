@@ -1,0 +1,105 @@
+namespace bloodbeat.sources.musicbrainz
+
+const DAFT: str = r#"{"name":"Daft Punk","joinphrase":"","artist":{"id":"056e","name":"Daft Punk","disambiguation":"French electronic duo"}}"#
+const OWN: str = r#"{"title":"Discovery","status":"Official","date":"2001","release-group":{"id":"4811","title":"Discovery","primary-type":"Album","secondary-types":[]}}"#
+const BOOTLEG: str = r#"{"title":"Beta","status":"Bootleg","date":"2000","release-group":{"id":"bbbb","title":"Beta","primary-type":"Album","secondary-types":null}}"#
+const BEST_OF: str = r#"{"title":"Now","status":"Official","release-group":{"id":"cccc","title":"Now","primary-type":"Album","secondary-types":["Compilation"]}}"#
+
+priv fn said(body: str) -> bloodbeat.sources.Reply { bloodbeat.sources.Reply { status: 200, body: body.clone() } }
+
+priv fn asked(turn: bloodbeat.sources.Turn) -> str {
+    match turn { .Send(r) => r.url.clone(), .Done(_) => "" }
+}
+
+priv fn done(move turn: bloodbeat.sources.Turn) -> bloodbeat.sources.Found {
+    match turn { .Done(f) => f, .Send(_) => bloodbeat.sources.Found {} }
+}
+
+priv fn recordings(releases: str) -> bloodbeat.sources.Reply {
+    said("{\"count\":1,\"recordings\":[{\"id\":\"60fa\",\"title\":\"One More Time\",\"length\":320746,\"video\":null,\"first-release-date\":\"2000-11-30\",\"isrcs\":[\"GBAHT1305744\"],\"artist-credit\":[$DAFT],\"releases\":[$releases]}]}")
+}
+
+test "who asks is said, and the answer is asked for as JSON" {
+    let r = artist("musicbrainz:056e").first()
+    assert r.url == "https://musicbrainz.org/ws/2/artist/056e?fmt=json"
+    assert r.headers[0].name == "User-Agent" && r.headers[0].value.starts_with("Bloodbeat/0.1")
+}
+
+test "a song stands on the artist's own official album" {
+    let t = isrc("GBDUW0000053")
+    assert t.first().url == "https://musicbrainz.org/ws/2/recording?query=isrc:GBDUW0000053&fmt=json"
+    let s = done(t.hear(recordings("$BOOTLEG,$BEST_OF,$OWN"))?).songs[0].clone()
+    assert s.id == "musicbrainz:60fa" && s.isrc == "GBDUW0000053" && s.artist == "Daft Punk" && s.artist_id == "musicbrainz:056e"
+    assert s.album == "musicbrainz:4811" && s.record == "Discovery" && s.year == 2000 && s.ms == 320746
+    assert s.cover == "https://coverartarchive.org/release-group/4811/front-500"
+}
+
+test "missing fields are left empty" {
+    let t = search("x")
+    let next = asked(t.hear(said(r#"{"recordings":[{"id":"1","title":"Bare","length":null}]}"#))?)
+    assert next.contains("release-group?dismax=true&limit=25&query=x")
+    let groups = r#"{"release-groups":[{"id":"g","title":"Lone","primary-type":null,"first-release-date":""}]}"#
+    assert asked(t.hear(said(groups))?).contains("artist?dismax=true")
+    let found = done(t.hear(said(r#"{"artists":[{"id":"a","name":"Nobody","type":null}]}"#))?)
+    let s = found.songs[0].clone()
+    assert s.title == "Bare" && s.artist == "" && s.album == "" && s.cover == "" && s.ms == 0 && s.year == 0 && s.isrc == ""
+    assert found.albums[0].year == 0 && found.albums[0].kind == bloodbeat.sources.Kind.Album && found.albums[0].artist == ""
+    assert found.artists[0].id == "musicbrainz:a"
+}
+
+test "an artist's releases are paged, newest first" {
+    let t = artist("musicbrainz:056e")
+    let next = asked(t.hear(said(r#"{"id":"056e","name":"Daft Punk","gender":null,"country":"FR"}"#))?)
+    assert next.contains("release-group?artist=056e") && next.contains("offset=0")
+    let first = r#"{"release-group-count":2,"release-groups":[{"id":"a","title":"Homework","primary-type":"Album","first-release-date":"1997-01-20"}]}"#
+    assert asked(t.hear(said(first))?).contains("offset=1")
+    let rest = r#"{"release-group-count":2,"release-groups":[{"id":"b","title":"Lucky","primary-type":"EP","first-release-date":"2013-04-19"}]}"#
+    let found = done(t.hear(said(rest))?)
+    assert found.artists[0].name == "Daft Punk" && found.albums.len() == 2
+    assert found.albums[0].title == "Lucky" && found.albums[0].kind == bloodbeat.sources.Kind.Single
+    assert found.albums[1].artist == "Daft Punk" && found.albums[1].artist_id == "musicbrainz:056e"
+}
+
+test "an album is its earliest release's songs" {
+    let t = album("musicbrainz:4811")
+    let group = r#"{"id":"4811","title":"Discovery","primary-type":"Album","first-release-date":"2001-02-26","artist-credit":[{"name":"Daft Punk","artist":{"id":"056e","name":"Daft Punk"}}]}"#
+    let late = "{\"date\":\"2021\",\"release-group\":$group,\"media\":[]}"
+    let early = "{\"date\":\"2001-03-07\",\"release-group\":$group,\"media\":[{\"format\":null,\"tracks\":[{\"position\":1,\"title\":\"One More Time\",\"length\":null,\"recording\":{\"id\":\"60fa\",\"title\":\"One More Time\",\"length\":320746,\"isrcs\":[\"GBDUW0000053\"]}},{\"position\":2,\"title\":\"Aerodynamic\",\"recording\":{\"id\":\"2\",\"title\":\"Aerodynamic\",\"length\":null,\"isrcs\":[]}}]}]}"
+    let found = done(t.hear(said("{\"releases\":[$late,$early]}"))?)
+    assert found.albums[0].title == "Discovery" && found.songs.len() == 2
+    let s = found.songs[0].clone()
+    assert s.number == 1 && s.ms == 320746 && s.isrc == "GBDUW0000053" && s.year == 2001 && s.album == "musicbrainz:4811"
+    assert found.songs[1].isrc == "" && found.songs[1].ms == 0
+}
+
+priv fn why(move t: One, reply: bloodbeat.sources.Reply) -> Option<bloodbeat.sources.Trouble> {
+    let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try t.hear(reply)
+    match got { .Ok(_) => .None, .Err(e) => .Some(e) }
+}
+
+test "nothing found, no such address, too fast and not JSON" {
+    assert why(isrc("x"), said(r#"{"count":0,"offset":0,"recordings":[]}"#)) == .Some(bloodbeat.sources.Trouble.Nothing)
+    assert why(album("x"), said(r#"{"releases":[]}"#)) == .Some(bloodbeat.sources.Trouble.Nothing)
+    assert why(named("x"), bloodbeat.sources.Reply { status: 404, body: r#"{"error":"Not Found"}"# }) == .Some(bloodbeat.sources.Trouble.Nothing)
+    assert why(named("x"), bloodbeat.sources.Reply { status: 503, body: "" }) == .Some(bloodbeat.sources.Trouble.Refused(503))
+    assert why(named("x"), said("<html>")) == .Some(bloodbeat.sources.Trouble.Unreadable)
+}
+
+test "what Deezer has not, or will not say, is asked of MusicBrainz" {
+    for no in [r#"{"error":{"code":800}}"#, r#"{"error":{"code":4}}"#] {
+        let t = known("GBDUW0000053")
+        assert t.first().url.starts_with("https://api.deezer.com/track/isrc:")
+        assert asked(t.hear(said(no))?).starts_with("https://musicbrainz.org/")
+        assert done(t.hear(recordings(OWN))?).songs[0].id == "musicbrainz:60fa"
+    }
+    let t = known_artist("Nobody")
+    assert asked(t.hear(said(r#"{"data":[],"total":0}"#))?).starts_with("https://musicbrainz.org/")
+}
+
+test "what Deezer has, or a lost line, ends it there" {
+    let t = known_artist("Daft Punk")
+    assert done(t.hear(said(r#"{"data":[{"id":27,"name":"Daft Punk"}]}"#))?).artists[0].id == "deezer:27"
+    let lost = known("x")
+    let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try lost.hear(bloodbeat.sources.Reply { status: 0, body: "" })
+    assert got.is_err()
+}

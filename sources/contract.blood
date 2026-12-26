@@ -22,6 +22,8 @@ pub struct Song {
     pub ms: u64 = 0
     /// When it came to the library, in seconds.
     pub added: u64 = 0
+    /// The address of its sound, when the source gave it with the song; it may not hold for long.
+    pub url: str = ""
 }
 
 @derive(Copy, Eq, Show)
