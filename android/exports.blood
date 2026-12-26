@@ -33,9 +33,10 @@ struct Phone {
 
 /// What Java tells. A cover: the length of its name, the name, then its pixels.
 const COVER: i32 = 1
-/// The phone's music, as JSON; nothing when it may not be read.
+/// The chosen folder's music, as JSON.
 const MUSIC: i32 = 2
-/// How the player is: the place in its queue, ms and length, whether it plays and whether it is the last, the song.
+/// How the player is: the place in its queue, ms and length, whether it plays, is the last and waits, the length of its
+/// source's name, that name, the song.
 const NOW: i32 = 3
 /// What was written down; nothing when there is nothing yet.
 const KEPT: i32 = 4
@@ -44,6 +45,8 @@ const FOUND: i32 = 5
 const SILENT: i32 = 6
 /// The online songs in the player's queue, as JSON.
 const QUEUED: i32 = 7
+/// The folder the music comes from: `1` while it is being read, else `0`, then its name; no name when none is chosen.
+const FOLDER: i32 = 8
 
 /// `Phone.java`'s commands.
 const TOGGLE: i32 = 1
@@ -114,6 +117,10 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             if a == MUSIC { music(mut p, text) }
             if a == NOW { playing(mut p, text) }
             if a == KEPT { kept(mut p, text) }
+            if a == FOLDER && text.len() > 0 {
+                p.app.folder_is(std.text.from_utf8_slice(text[1..text.len()]) ?? "", text[0] == '1')
+                p.surface.inner.window.invalidate()
+            }
             if a == QUEUED { try { p.app.queued(std.text.from_utf8_slice(text)?)? } catch { std.Malformed { .. } => {}, std.json.Bad { .. } => {} } }
             if a == FOUND && text.len() >= 8 {
                 let n = std.bytes.load_u64_le(text, 0)
@@ -142,12 +149,17 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
         } else if kind == ui.android.EV_SUBMIT {
             submit(mut p, text)
         } else if kind != ui.android.EV_PINCH && kind != ui.android.EV_TEXT_SCALE {
+            let typed = p.surface.inner.window.focused() == bloodbeat.core.query_id()
             // What the menu or a held song took must not be a tap on what is under it.
             if (kind == ui.engine.EV_MOVE && p.app.moved(b.to_f32() / 16.0)) || (kind == ui.engine.EV_UP && p.app.up()) {
                 ui.android.cancel(mut p.surface.inner.window)
                 p.surface.inner.window.invalidate()
             } else {
                 ui.android.route(mut p.surface.inner.window, mut p.app, ev)
+            }
+            // Whatever is touched takes the focus, and the keyboard would go with it.
+            if typed && p.app.searches() && p.surface.inner.window.focused() != bloodbeat.core.query_id() {
+                p.surface.inner.window.input(mut p.app, .Focus { id: bloodbeat.core.query_id() })
             }
             if kind == ui.engine.EV_DOWN {
                 p.scrolled = false
@@ -267,21 +279,21 @@ fn cover(mut p: Phone, handle: u64, data: [u8]) needs { ui.WindowHost } {
 }
 
 fn music(mut p: Phone, data: [u8]) {
-    if data.len() == 0 { p.app.denied() } else {
-        try { let _ = p.app.music(std.text.from_utf8_slice(data)?)? } catch { std.Malformed { .. } => {}, std.json.Bad { .. } => {} }
-    }
+    try { let _ = p.app.music(std.text.from_utf8_slice(data)?)? } catch { std.Malformed { .. } => {}, std.json.Bad { .. } => {} }
     p.surface.inner.window.invalidate()
 }
 
 fn playing(mut p: Phone, data: [u8]) {
-    if data.len() < 27 { return }
+    if data.len() < 28 || data.len() < 28 + data[27].to_u64() { return }
     let at = std.bytes.load_u64_le(data, 0)
     let ms = std.bytes.load_u64_le(data, 8)
     let length = std.bytes.load_u64_le(data, 16)
-    let id = try { std.text.from_utf8_slice(data[27..data.len()])? } catch { std.Malformed { .. } => return }
+    let named = 28 + data[27].to_u64()
+    let source = std.text.from_utf8_slice(data[28..named]) ?? ""
+    let id = try { std.text.from_utf8_slice(data[named..data.len()])? } catch { std.Malformed { .. } => return }
     // A screen drawn anew does not know what an older player holds, but has to count the places up to its song.
     while p.app.queue.len() <= at { p.app.queue.push("") }
-    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] != 0, last: data[25] != 0, waits: data[26] != 0 })
+    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] != 0, last: data[25] != 0, waits: data[26] != 0, source })
     p.surface.inner.window.invalidate()
 }
 

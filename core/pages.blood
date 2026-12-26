@@ -35,7 +35,7 @@ pub enum Word { Albums, Singles, Similar, Playlists, From }
 
 /// The rows of Settings.
 @derive(Copy, Eq)
-pub enum Setting { YouTube, TorBox, NewAddon, Addon(u64) }
+pub enum Setting { Folder, YouTube, TorBox, NewAddon, Addon(u64) }
 
 /// Places in the app's lists; the far ones in the page's own, and `Late` in `Kept.lately`.
 @derive(Copy, Eq)
@@ -142,7 +142,7 @@ fn App.page(a: App, place: Place) -> Option<Page> {
         .Player => {}
         .Search => a.search_rows(mut p)
         .Settings => {
-            p.rows = [Row.Word(.From), .Set(.YouTube), .Set(.TorBox)]
+            p.rows = [Row.Word(.From), .Set(.Folder), .Set(.YouTube), .Set(.TorBox)]
             for i in 0..a.kept.addons.len() { p.rows.push(.Set(.Addon(i))) }
             p.rows.push(.Set(.NewAddon))
         }

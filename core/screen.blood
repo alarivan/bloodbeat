@@ -76,8 +76,8 @@ fn screen(a: App, mut v: ui.View<Msg>) {
         }
         let above = a.above(p.place)
         let room = a.room(p.place)
-        // The library has something to show as soon as anything is one's own, on the phone or saved.
-        if p.place is .Library && a.in_library.is_empty() && a.kept.lists.is_empty() && a.kept.albums.is_empty() && a.kept.artists.is_empty() {
+        // The library has something to show as soon as anything is one's own, on the phone or saved; a part of it, its own.
+        if p.place is .Library && (p.rows.is_empty() || (a.in_library.is_empty() && a.kept.lists.is_empty() && a.kept.albums.is_empty() && a.kept.artists.is_empty())) {
             v.col("body", ui.Box { h: .Fixed(above + room), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v => empty(a, mut v, look) }
         } else if p.place is .Player {
             v.col("body", ui.Box { h: .Fixed(above + room), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v => player(a, mut v, look) }
@@ -122,7 +122,7 @@ fn list_page(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
         }
         if p.place is .List(_) && p.songs.is_empty() {
             v.col("hint", ui.Box { pad: ui.Insets { left: 20.0, top: a.head() + 24.0, right: 20.0, bottom: 0.0 } }) { mut v =>
-                v.text_box("says", "Hold any song, then Add to list", .Fill, .Fixed(18.0), look.soft)
+                v.text_box("says", "Add songs from the dots beside them", .Fill, .Fixed(18.0), look.soft)
             }
         }
     }
@@ -248,7 +248,7 @@ fn marks_phones(a: App, p: Page) -> bool {
 fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, look: Look) {
     let song = p.songs[i]
     let lit = a.playing is .Some(x) && x == song
-    let place = ui.Box { h: .Fixed(ROW), gap: 14.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0), style: row_style(a, .Song(i), look) }
+    let place = ui.Box { h: .Fixed(ROW), gap: 14.0, align: .Center, pad: ui.Insets { left: 20.0, top: 0.0, right: 6.0, bottom: 0.0 }, style: row_style(a, .Song(i), look) }
     v.row_ix(r, place) { mut v =>
         v.on_click(.Song(i))
         if song == GONE {
@@ -258,6 +258,7 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
             let e = a.kept.lists[at].songs.view_of()[i]
             framed(a, mut v, "cover", .Row, "", COVER, look.square, look)
             words(mut v, e.title, e.artist, look.faint, look.faint_soft)
+            dots(mut v, i, e.title, look)
         } else {
             let t = a.tracks.view_of()[song]
             let numbered = a.album_page(p.place)
@@ -272,7 +273,16 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
             }
             if phones && t.id.starts_with("phone:") { sign_in(mut v, .Phone, 18.0, GREY) }
             if numbered && t.ms > 0 { v.text_box("length", clock(t.ms), .Hug, .Fixed(18.0), look.soft) }
+            dots(mut v, i, t.title, look)
         }
+    }
+}
+
+/// Opens a song's menu; as tall as its row.
+fn dots(mut v: ui.View<Msg>, i: u64, title: str, look: Look) {
+    v.stack("more", ui.Box { w: .Fixed(48.0), h: .Fixed(ROW) }) { mut v =>
+        v.col("mark", ui.Box { pad: ui.Insets.xy(13.0, (ROW - 22.0) / 2.0) }) { mut v => sign_in(mut v, .Dots, 22.0, SOFT) }
+        v.button_box("press", "Options for $title", .Fixed(48.0), .Fixed(ROW), look.press, .More(i))
     }
 }
 
@@ -415,6 +425,7 @@ fn best_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
 
 fn setting_row(a: App, mut v: ui.View<Msg>, r: u64, setting: Setting, look: Look) {
     match setting {
+        .Folder => setting_named(a, mut v, r, setting, "Music folder", .None, look)
         .YouTube => setting_named(a, mut v, r, setting, "YouTube Music", .Some(a.kept.youtube), look)
         .TorBox => setting_named(a, mut v, r, setting, "TorBox", .None, look)
         .Addon(i) => setting_named(a, mut v, r, setting, a.kept.addons[i].addon.name, .Some(a.kept.addons[i].on), look)
@@ -428,20 +439,21 @@ fn setting_named(a: App, mut v: ui.View<Msg>, r: u64, setting: Setting, name: st
         if setting == .Addon(i) { look.held } else { look.dim }
     } else { ui.StyleId.none() }
     v.stack_ix(r, ui.Box { h: .Fixed(h), style }) { mut v =>
-        let key = if a.kept.torbox.is_empty() { "Add key" } else { "Key is kept" }
+        let set = if setting == .Folder { !a.folder.is_empty() } else { !a.kept.torbox.is_empty() }
+        let key = if setting == .Folder { if set { a.folder.clone() } else { "Choose" } } else if set { "Key is kept" } else { "Add key" }
         v.row("mark", ui.Box { h: .Fixed(h), gap: 14.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             v.text_box("name", name, .Fill, .Fixed(21.0), look.title)
             if checked is .Some(on) {
                 setting_switch(mut v, on)
-            } else if setting == .TorBox {
-                let state = ink(mut v, if a.kept.torbox.is_empty() { LIT } else { SOFT }, 14.0, ui.FACE_REGULAR, .Right)
+            } else if setting == .TorBox || setting == .Folder {
+                let state = ink(mut v, if set { SOFT } else { LIT }, 14.0, ui.FACE_REGULAR, .Right)
                 v.text_box("state", key, .Hug, .Fixed(18.0), state)
             } else {
                 sign_in(mut v, .Plus, 24.0, GREY)
             }
         }
         v.decorative()
-        if setting == .TorBox {
+        if setting == .TorBox || setting == .Folder {
             v.button_box("press", "$name, $key", .Fill, .Fixed(h), look.press, .Set(setting))
         } else {
             v.button_box("press", name, .Fill, .Fixed(h), look.press, .Set(setting))
@@ -481,11 +493,11 @@ fn says_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
     }
 }
 
-/// No songs: why, and what a tap does about it, at the thumb.
+/// No songs: why. A tap chooses the folder.
 fn empty(a: App, mut v: ui.View<Msg>, look: Look) {
     v.spacer("above", .Fill, .Fill)
     if a.reading == .Waiting { return }
-    let says = if a.reading == .Denied { "Let Bloodbeat read your music" } else { "No music on this phone" }
+    let says = if a.folder.is_empty() { "Choose your music folder" } else if a.reading == .Busy { "Reading ${a.folder}" } else { "No music in ${a.folder}" }
     v.col("empty", ui.Box { h: .Fixed(160.0), gap: 14.0, align: .Center, style: look.row }) { mut v =>
         v.on_click(.Ask)
         icon(mut v, .Song, 36.0, false)
@@ -513,6 +525,8 @@ fn player(a: App, mut v: ui.View<Msg>, look: Look) {
     v.col("words", ui.Box { h: .Fixed(110.0), gap: 4.0, pad: ui.Insets { left: 20.0, top: 20.0, right: 20.0, bottom: 0.0 } }) { mut v =>
         v.text_box("title", t.title, .Fill, .Fixed(34.0), title)
         v.text_box("artist", t.artist, .Fill, .Fixed(22.0), artist)
+        let from = a.from()
+        if !from.is_empty() { v.text_box("from", "From $from", .Fill, .Fixed(18.0), look.soft) }
     }
     v.spacer("under", .Fill, .Fixed(under))
 }

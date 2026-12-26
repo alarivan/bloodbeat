@@ -32,6 +32,8 @@ const UNDO_NS: u64 = 6_000_000_000
 const SLOP: f32 = 8.0
 /// A finger at rest this long no longer flicks.
 const REST_NS: u64 = 100_000_000
+/// Over about this long a finger's speed is taken.
+const STEADY_NS: f32 = 60_000_000.0
 /// Nearer than this to the end of the list a carried song moves the list on.
 const EDGE: f32 = 70.0
 
@@ -39,6 +41,8 @@ const EDGE: f32 = 70.0
 pub enum Msg {
     /// By its place in the page on top.
     Song(u64)
+    /// The same song's menu.
+    More(u64)
     /// By its place in the page's tiles.
     Tile(u64)
     /// By its place in the tiles to add to.
@@ -96,7 +100,7 @@ pub enum Wish {
 
 /// Whether the phone's music was read.
 @derive(Copy, Eq)
-pub enum Reading { Waiting, Denied, Done }
+pub enum Reading { Waiting, Busy, Done }
 
 /// What the phone's player says of itself.
 pub struct Now {
@@ -111,6 +115,8 @@ pub struct Now {
     pub last: bool
     /// It is set to play but still fetches its sound.
     pub waits: bool = false
+    /// The name of the source its sound came from, once that is known; nothing for a song on the phone.
+    pub source: str = ""
 }
 
 @derive(Copy, Eq)
@@ -161,12 +167,14 @@ enum Finger {
     On { song: u64, since: u64 }
     /// It holds the song `App.held`. `moved`: it carries it.
     Holds { moved: bool }
-    /// On the foot or the menu, from where; `pulls` once it moved.
-    Foot { from: f32, last: f32, since: u64, speed: f32, pulls: bool }
+    /// On the foot or the menu, from where, and how far up that stood; `pulls` once it moved.
+    Foot { from: f32, stood: f32, last: f32, since: u64, speed: f32, pulls: bool }
 }
 
 pub struct App {
     reading: Reading = .Waiting
+    /// The name of the folder the phone's music comes from; empty until one is chosen.
+    folder: str = ""
     /// The music as it was read last.
     read: str = ""
     tracks: Vec<bloodbeat.sources.Song> = []
@@ -207,6 +215,8 @@ pub struct App {
 
     /// It fetches its sound.
     waits: bool = false
+    /// As `Now.source`.
+    source: str = ""
 
     /// What was opened of the sources, by id.
     shelves: Map<str, Shelf> = Map.new()
@@ -253,7 +263,10 @@ pub fn App.new() -> App {
     a
 }
 
-pub fn App.denied(mut a: App) { if a.reading == .Waiting { a.reading = .Denied } }
+pub fn App.folder_is(mut a: App, name: str, busy: bool) {
+    a.folder = name.clone()
+    a.reading = if busy { .Busy } else { .Done }
+}
 
 /// The screen's size, or what its system bars and keyboard cover, changed.
 pub fn App.fit(mut a: App, width: f32, height: f32, top: f32, bottom: f32) {
@@ -279,6 +292,9 @@ pub fn field_id() -> ui.Id { ui.key("page").child("naming").child("name") }
 
 /// The field the search is typed in.
 pub fn query_id() -> ui.Id { ui.key("page").child("search").child("query") }
+
+/// Whether the search's field is there to be typed in, whatever else is tapped.
+pub fn App.searches(a: App) -> bool { a.top_place() is .Search && a.peek() > 0.0 }
 
 /// The words in it changed.
 pub fn App.typed(mut a: App) { if a.top_place() is .Search && a.query.value.trim() != a.search_text { a.typing_query() } }
@@ -312,6 +328,7 @@ pub fn App.now(mut a: App, now: Now) {
     a.paused = !now.on
     a.last = now.last
     a.waits = now.waits
+    a.source = now.source.clone()
     a.lasts(now)
     a.unplayed()
 }
@@ -326,6 +343,12 @@ fn App.lasts(mut a: App, now: Now) {
         for e in mut l.songs { if e.id == now.id && e.ms == 0 { e.ms = now.length; kept = true } }
     }
     if kept { a.wishes.push(.Keep) }
+}
+
+/// Where the playing song's sound comes from: not always where the song was found.
+fn App.from(a: App) -> str {
+    let .Some(i) = a.playing else { return "" }
+    if phone_id(a.tracks[i].id) { a.folder.clone() } else { a.source.clone() }
 }
 
 /// With nothing playing there is no player, on top or further down.
@@ -348,12 +371,13 @@ fn App.part_done(a: App) -> f32 {
 pub fn App.down(mut a: App, y: f32) -> bool {
     a.y = y
     if a.grabs(y) {
-        a.finger = .Foot { from: y, last: y, since: a.clock, speed: 0.0, pulls: false }
+        a.finger = .Foot { from: y, stood: a.fold.at, last: y, since: a.clock, speed: 0.0, pulls: false }
         return true
     }
     a.finger = .Off
     if !a.open() {
-        if a.song_at(y) is .Some(song) { a.finger = .On { song, since: a.clock } }
+        // Only what can be carried, or taken out of Settings, is held.
+        if a.top_place() is .List(_) && a.song_at(y) is .Some(song) { a.finger = .On { song, since: a.clock } }
         else if a.top_place() is .Settings && a.row_at(y) is .Some(r) {
             let p = a.pages.view_of()[a.pages.len() - 1]
             if p.rows[r] is .Set(.Addon(i)) { a.finger = .On { song: i, since: a.clock } }
@@ -366,11 +390,13 @@ pub fn App.down(mut a: App, y: f32) -> bool {
 pub fn App.moved(mut a: App, y: f32) -> bool {
     // A finger on a song is measured from where it came down; further than this it holds nothing.
     if a.finger is .On { .. } && (y - a.y).abs() >= SLOP { a.finger = .Off }
-    let .Foot { from, last, since, speed, pulls } = a.finger else { return false }
+    let .Foot { from, stood, last, since, speed, pulls } = a.finger else { return false }
     if !pulls && (y - from).abs() < SLOP { return false }
     let dt = a.clock.saturating_sub(since)
     let now = if dt > 0 { (y - last) / (dt.to_f32() / 1.0e9) } else { speed }
-    a.finger = .Foot { from, last: y, since: a.clock, speed: now, pulls: true }
+    // A finger slows down before it lifts: its last step alone would make every flick a slow one.
+    let weight = if pulls { dt.to_f32() / (dt.to_f32() + STEADY_NS) } else { 1.0 }
+    a.finger = .Foot { from, stood, last: y, since: a.clock, speed: speed + (now - speed) * weight, pulls: true }
     a.pull(y - last)
     true
 }
@@ -380,8 +406,8 @@ pub fn App.up(mut a: App) -> bool {
     let was = a.finger
     a.finger = .Off
     match was {
-        .Foot { since, speed, pulls, .. } => {
-            if pulls { a.drop(if a.clock.saturating_sub(since) > REST_NS { 0.0 } else { speed }) }
+        .Foot { from, stood, since, speed, pulls, .. } => {
+            if pulls { a.drop(from, stood, if a.clock.saturating_sub(since) > REST_NS { 0.0 } else { speed }) }
             pulls
         }
         .Holds { moved } => {
@@ -389,7 +415,7 @@ pub fn App.up(mut a: App) -> bool {
                 a.set_down()
                 // The phone lets the list glide after a lift; after a carry it must not.
                 a.finger = .Holds { moved: false }
-            }
+            } else if !a.open() { a.held = .None }
             true
         }
         _ => false
@@ -442,10 +468,10 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     if a.type_at is .Some(at) && a.clock >= at { a.start_search(); anew = true }
     if a.finger is .On { song, since } && a.clock.saturating_sub(since) >= HOLD_NS {
         a.finger = .Holds { moved: false }
-        // A song that is gone has nothing to be done with, but it can be taken out.
         a.held = .Some(song)
         a.wishes.push(.Thud)
-        a.fold.go(1.0, a.clock)
+        // A song is held to be carried; its menu has a button.
+        if a.top_place() is .Settings { a.fold.go(1.0, a.clock) }
         anew = true
     }
     if a.finger is .Holds { moved } && moved {
@@ -468,11 +494,10 @@ fn App.carry(mut a: App) -> bool {
     let .List(id) = a.pages[n].place else { return false }
     let .Some(at) = a.list_at(id) else { return false }
     if a.finger is .Holds { moved } && !moved {
-        // On its own row the finger only trembles: the menu stays.
+        // On its own row the finger only trembles.
         if a.song_at(a.y) == .Some(from) { return false }
         a.finger = .Holds { moved: true }
         a.carried = .Some((from, a.kept.lists.clone()))
-        a.fold.go(0.0, a.clock)
     }
     // Past an end of the page it goes by that end; above the first song is first, below the last is last.
     let top = a.above(.List(id))
@@ -539,6 +564,7 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     a.length = 0
     a.paused = false
     a.waits = !phone_id(a.tracks[songs[from]].id)
+    a.source = ""
     a.wishes.push(.Start(from))
 }
 
@@ -748,9 +774,9 @@ impl ui.App<Msg> for App {
                         let queue = [x for x in all if x != GONE]
                         a.start(queue, from)
                     }
-                    a.go(.Player)
                 }
             }
+            .More(i) => a.options(i)
             .Tile(i) => {
                 if a.open() { a.shut() } else {
                     let p = a.pages.view_of()[a.pages.len() - 1]
@@ -819,7 +845,7 @@ impl ui.App<Msg> for App {
             .PlayAll => if searched {
                 if a.open() { a.shut() } else {
                     let songs = a.meant()
-                    if !songs.is_empty() { a.start(songs, 0); a.go(.Player) }
+                    if !songs.is_empty() { a.start(songs, 0) }
                 }
             }
             .Set(value) => a.set_option(value)

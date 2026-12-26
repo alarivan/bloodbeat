@@ -2,7 +2,7 @@
 namespace bloodbeat.core
 
 @derive(Copy, Eq)
-enum Sign { Song, Play, Pause, Next, Previous, Back, Up, Down, Tick, Plus, Lists, AddTo, Disc, Person, Lib, Shuffle, After, Minus, Rename, Bin, Undo, Search, Settings, Wipe, Phone }
+enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Plus, Lists, AddTo, Disc, Person, Lib, Shuffle, After, Minus, Rename, Bin, Undo, Search, Settings, Wipe, Phone }
 
 /// Draws `sign`, `size` dp a side; `faint` where it has nothing to do.
 fn icon(mut v: ui.View<Msg>, sign: Sign, size: f32, faint: bool) {
@@ -20,6 +20,7 @@ fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) {
                 path(mut c, [12.0, 17.5, 12.0, 4.0], k, pen)
                 c.quad_bezier(at(12.0, 4.0, k), at(12.5, 8.0, k), at(17.5, 9.5, k), pen)
             }
+            .Dots => for y in [5.5f32, 12.0, 18.5] { circle(mut c, 12.0, y, 0.7, k, pen) }
             .Play => path(mut c, [8.0, 5.0, 19.0, 12.0, 8.0, 19.0, 8.0, 5.0], k, pen)
             .Pause => {
                 path(mut c, [8.5, 5.0, 8.5, 19.0], k, pen)

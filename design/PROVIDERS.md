@@ -5,7 +5,8 @@ where it is known, so that the same song is found at another source. Playlists k
 length beside the id. A cover is an address, on the phone or the web.
 
 ## In the app
-- The phone's own music (MediaStore).
+- The music in the one folder the owner chose (`Music.java`, by Android's folder access; not MediaStore, which has every sound
+  on the phone). What the files say of themselves is kept, so that only a changed file is opened again.
 - **YouTube Music** (`youtube.blood`): search, albums, artists, playlists, streams, and finding a song known from elsewhere.
   It is asked as its website: a request with Android's own name gets a page without the songs' lengths.
 - **Eclipse addons** (`eclipse.blood`), all of the protocol: manifest, search, stream, album, artist, playlist, resolve-isrc,

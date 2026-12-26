@@ -392,6 +392,10 @@ fn App.remember(mut a: App, s: Shelf) {
 }
 
 fn App.follow(mut a: App, move s: Shelf) {
+    // An album of the phone kept under an id it no longer has goes by its names.
+    if s.kind == "album" && phone_id(s.id) && !a.albums.any({ x => x.id == s.id }) {
+        for x in a.albums { if x.title == s.name && x.artist == s.by { s.id = x.id.clone(); break } }
+    }
     a.remember(s)
     let here = s.id.is_empty() || phone_id(s.id) || a.albums.any({ x => x.id == s.id && !online_id(x.id) })
     if here {
@@ -484,6 +488,7 @@ fn App.set_option(mut a: App, value: Setting) {
     if !(a.top_place() is .Settings) { return }
     if a.open() { return a.shut() }
     match value {
+        .Folder => a.wishes.push(.Ask)
         .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep) }
         .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep) }
         .TorBox | .NewAddon => {

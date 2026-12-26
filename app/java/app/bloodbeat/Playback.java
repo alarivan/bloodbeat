@@ -222,9 +222,13 @@ final class Playback {
         boolean on = !Util.shouldShowPlayButton(player);
         boolean waits = player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING;
         byte[] id = song.mediaId.getBytes(StandardCharsets.UTF_8);
-        Phone.tell(Phone.NOW, ByteBuffer.allocate(27 + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
+        byte[] source = Sound.from(song).getBytes(StandardCharsets.UTF_8);
+        // Its length has one byte.
+        if (source.length > 255) source = new byte[0];
+        Phone.tell(Phone.NOW, ByteBuffer.allocate(28 + source.length + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
                 .putLong(Math.max(0, player.getCurrentPosition())).putLong(length == C.TIME_UNSET ? 0 : length)
-                .put((byte) (on ? 1 : 0)).put((byte) (player.hasNextMediaItem() ? 0 : 1)).put((byte) (waits ? 1 : 0)).put(id).array());
+                .put((byte) (on ? 1 : 0)).put((byte) (player.hasNextMediaItem() ? 0 : 1)).put((byte) (waits ? 1 : 0))
+                .put((byte) source.length).put(source).put(id).array());
         if (player.isPlaying()) main.postDelayed(telling, TELL_MS);
     }
 }

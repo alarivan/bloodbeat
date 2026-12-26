@@ -1,15 +1,10 @@
 package app.bloodbeat;
 
-import android.Manifest;
 import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.graphics.Region;
-import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
+import android.provider.DocumentsContract;
 import android.widget.FrameLayout;
 
 import org.bloodlang.ui.BloodView;
@@ -19,8 +14,6 @@ public final class MainActivity extends Activity {
     static {
         System.loadLibrary("bloodbeat");
     }
-
-    private static final String MUSIC = Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
 
     private BloodView screen;
 
@@ -45,41 +38,23 @@ public final class MainActivity extends Activity {
         setContentView(whole);
         // Once it is attached, and ahead of the first read of the music.
         screen.post(() -> Kept.read(getApplicationContext()));
-        if (!allowed()) requestPermissions(new String[] {MUSIC}, 0);
     }
 
     /** Read again each time it is shown: songs may have come or gone. */
     @Override protected void onStart() {
         super.onStart();
         // Not before it is attached: Blood is not there to be told.
-        screen.post(allowed() ? this::read : Playback::shown);
+        screen.post(() -> Music.read(getApplicationContext()));
     }
 
-    private boolean allowed() {
-        return checkSelfPermission(MUSIC) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private void read() {
-        Context app = getApplicationContext();
-        Kept.thread.execute(() -> {
-            Music.read(app);
-            // It names the song by what was read.
-            runOnUiThread(Playback::read);
-        });
-    }
-
-    /** Tapped where there are no songs. */
+    /** Android's own list of folders: what is chosen there is all the app may see. */
     void ask() {
-        if (allowed()) read();
-        else if (shouldShowRequestPermissionRationale(MUSIC)) requestPermissions(new String[] {MUSIC}, 0);
-        // Refused for good: only the settings can change it.
-        else startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")), 0);
     }
 
-    @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
-        if (allowed()) read();
-        // After what was kept, as the music itself is.
-        else screen.post(() -> Kept.thread.execute(() -> Phone.tell(Phone.MUSIC, new byte[0])));
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (result == RESULT_OK && data != null && data.getData() != null) Music.choose(getApplicationContext(), data.getData());
     }
 
     @Override protected void onDestroy() {

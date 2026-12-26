@@ -16,8 +16,11 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   up, 220 ms down): the page's parts, then what can be done with it, then home, search, library, settings.
 - What is chosen in the menu (a part of the library, a section of an artist) or switched on (Shuffle, Repeat, Continue) has
   a short red line under it. Its word keeps the colour of the others: red words are for the song that plays.
-- Holding a song dims the others and folds up what can be done with it: keep, play next, add to a playlist, download,
-  go to the artist.
+- **A tap on a song plays it and the page stays,** in every list. The player opens only when it is asked for, by the cover
+  at the foot.
+- Each song has three dots beside it (48 dp wide, as tall as its row; "Options for" and its title to a screen reader). They
+  dim the others and fold up what can be done with it: keep, play next, add to a playlist, download, go to the artist. Other
+  dots change to their song, the same ones shut it. Holding a song opens nothing: it is for carrying it within a playlist.
 - One sign, one meaning, one word: Save and Saved (a plus, a tick), Play next, Add to list (a stack with a plus), Download,
   Shuffle, Repeat, Artist, Queue (lines), Home, Search, Library, Settings, Playlists (a stack), Remove (a minus), Rename, Delete (a bin); an artist's Songs, Albums, Singles,
   Similar.
@@ -41,7 +44,8 @@ grow upwards from it: the best match nearest the thumb (an artist, large, with p
 A small phone sign marks songs stored on the phone.
 One's own is there at once; the field's line pulses while the rest is fetched. With the keyboard up the foot steps aside.
 Before anything is typed: what was opened from search lately, as covers.
-A tap on a song plays it alone; play by the artist plays the songs found.
+A tap on a song plays it alone; play by the artist plays the songs found. A song's menu comes up under the field, which
+rises: the keyboard stays, and the page moves only if the song would be covered.
 
 ## 3 Artist
 The photo and name, then songs, albums newest first, singles smaller, and similar artists as circles.
@@ -57,21 +61,24 @@ stack in the thumb's corner. A phone sign by the name: the whole playlist is on 
 
 ## 6 One playlist
 Like an album: four of its covers across the top with name, number of songs and length, then the songs with covers.
-Behind the arrow: Shuffle, Play next, Download, Rename, Delete. A held song also has Remove; held and moved, it changes place.
+Behind the arrow: Shuffle, Play next, Download, Rename, Delete. A song's own menu also has Remove; held and moved, it
+changes place.
 - Add to list, anywhere, turns the menu into one's playlists, as the library has them but smaller; a tap adds.
 - A song that is no longer to be found stays in its playlist, faint, and is passed over.
 - A name is typed in the menu's place, just above the keyboard.
 - Nothing asks "are you sure": what was done stands where the song's name is for six seconds, with Undo.
 
 ## 7 Now playing
-The cover from edge to edge, the song and artist under it, and the line being sung with the next one. At the foot: back, previous, pause, next, queue. Previous and
+The cover from edge to edge, the song and artist under it, then where its sound comes from ("From" the folder's name,
+YouTube Music, TorBox or the addon's name: the one that gave it, not the one it was found at), and the line being sung with
+the next one. At the foot: back, previous, pause, next, queue. Previous and
 next stand on the same sides for both hands, on every page.
 - The cover goes with the finger sideways, to the song before or after.
 - Previous goes to the start of the song, or to the song before within its first three seconds. A swipe always changes song.
 - Behind the arrow: Save, Add to list, Download, Artist, Shuffle, Repeat (all, then one, then off). Shuffle off puts the
   queue back in its order.
 - The queue is the same page further down: Queue or a pull upwards brings it, Queue or back leaves it. What plays is on
-  top in red, then what comes; few songs stand on the foot. A tap plays from there. A held song also has Remove, and
+  top in red, then what comes; few songs stand on the foot. A tap plays from there. A song's menu also has Remove, and
   Play next moves it to the front; held and moved, it changes place.
 - With the queue open the arrow is about the queue: Shuffle, Repeat, Continue, Add to list (all of it), Clear (keeps what
   plays).
@@ -81,8 +88,10 @@ next stand on the same sides for both hands, on every page.
 
 ## 8 Settings
 One page of rows standing on the foot, no pages behind it; a tap anywhere on a row changes it.
-- Music from: YouTube Music, TorBox (asks for its key), then addons, each on or off; Add an addon takes an address. A held
-  one can be removed, with Undo.
+- Music from: Music folder, YouTube Music, TorBox (asks for its key), then addons, each on or off; Add an addon takes an
+  address. A held one can be removed, with Undo.
+- **The app never looks for music on the phone.** It has none until a folder is chosen, in Android's own list of folders,
+  and sees nothing outside it. A part of the library with nothing in it says "Choose your music folder"; a tap opens the list.
 - This phone: Computer (when the library last synced; a tap syncs), Download on Wi-Fi only (on), Similar songs after the
   queue (off by default: the music stops; the same setting as Continue in the queue), Left hand (mirrors at once).
 

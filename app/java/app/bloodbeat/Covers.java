@@ -1,13 +1,13 @@
 package app.bloodbeat;
 
-import android.content.ContentUris;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.ColorSpace;
 import android.graphics.ImageDecoder;
 import android.graphics.Rect;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
-import android.provider.MediaStore;
+import android.os.FileUtils;
 import android.util.Base64;
 import android.util.Size;
 
@@ -18,8 +18,10 @@ import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.ListeningExecutorService;
 import com.google.common.util.concurrent.MoreExecutors;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -38,8 +40,9 @@ final class Covers {
 
     private Covers() {}
 
-    static Uri of(long album) {
-        return ContentUris.withAppendedId(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, album);
+    /** The address of the picture inside a sound file. */
+    static String in(Uri sound) {
+        return sound.buildUpon().fragment("inside").build().toString();
     }
 
     /** A picture's name is a digit for its size, as {@code core/app.blood} has them, then the cover's address. */
@@ -80,7 +83,7 @@ final class Covers {
     }
 
     private static Bitmap load(Context app, Uri uri, int side) throws IOException {
-        if ("content".equals(uri.getScheme())) return app.getContentResolver().loadThumbnail(uri, new Size(side, side), null);
+        if ("content".equals(uri.getScheme())) return decode(onPhone(app, uri), side);
         // Plain http too: an addon on a home network has its covers there.
         if (!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme())) throw new IOException("No cover");
         File file = new File(new File(app.getCacheDir(), "covers"), name(uri.toString()));
@@ -90,6 +93,28 @@ final class Covers {
         Bitmap result = decode(fresh, side);
         write(file, fresh);
         return result;
+    }
+
+    private static byte[] onPhone(Context app, Uri uri) throws IOException {
+        Uri file = uri.buildUpon().fragment(null).build();
+        // The folder may have been taken back since, or the file be gone.
+        try {
+            if (uri.getFragment() == null) {
+                try (InputStream in = app.getContentResolver().openInputStream(file)) {
+                    // Android 11 and 12 have no `readAllBytes`.
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    if (in != null) FileUtils.copy(in, out);
+                    return out.toByteArray();
+                }
+            }
+            try (MediaMetadataRetriever r = new MediaMetadataRetriever()) {
+                r.setDataSource(app, file);
+                byte[] picture = r.getEmbeddedPicture();
+                return picture == null ? new byte[0] : picture;
+            }
+        } catch (RuntimeException e) {
+            throw new IOException("No cover");
+        }
     }
 
     private static Bitmap decode(byte[] data, int side) throws IOException {

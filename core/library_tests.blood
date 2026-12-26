@@ -24,8 +24,7 @@ test "nonsense leaves what was there, and the same music again changes nothing" 
     with_list(mut a, [0, 1])
     does(mut a, .Do(.Songs))
     let _ = a.scroll(-200.0)
-    hold(mut a, 5)
-    let _ = a.up()
+    options(mut a, 5)
     let at = a.pages[0].list.offset()
     let written = a.written()
     assert !a.music(json(made(2, 20)))?
@@ -42,9 +41,7 @@ test "new music keeps each page and the playing song, and drops an album that is
     does(mut a, .Tile(tile_of(a, .Album(0))))
     // The newest album, the fourth; its artist has the first as well.
     does(mut a, .Song(1))
-    does(mut a, .Back)
-    hold(mut a, 0)
-    let _ = a.up()
+    options(mut a, 0)
     does(mut a, .Do(.Artist))
     assert a.pages.len() == 3
     let songs = made(4, 3)
@@ -77,10 +74,8 @@ test "playlists find their songs when the phone numbers them anew, and pass over
     assert a.wishes.is_empty() && a.pages.len() == 2
     does(mut a, .Song(2))
     assert a.wishes == [Wish.Start(1)] && a.queue == ["phone:90", "phone:92"]
-    does(mut a, .Back)
     // The one that is gone can be taken out, and nothing else.
-    hold(mut a, 1)
-    let _ = a.up()
+    options(mut a, 1)
     assert a.menu() == [[Act.Remove]]
     does(mut a, .Do(.Remove))
     assert ids(a, 0) == ["phone:0", "phone:2"]
@@ -112,13 +107,12 @@ test "New in the library opens the playlist, and New from a song adds it and sta
     assert a.pages.len() == 2 && a.pages[1].place == .List(1) && a.kept.lists[0].name == "Morning" && a.wishes == [Wish.Keep]
     does(mut a, .Do(.Library))
     does(mut a, .Do(.Songs))
-    hold(mut a, 4)
-    let _ = a.up()
+    options(mut a, 4)
     does(mut a, .Do(.AddTo))
     does(mut a, .To(tile_to(a, .New)))
     name(mut a, "Evening")
     assert a.pages.len() == 1 && a.held is .None && !a.open()
-    assert a.kept.lists[0].name == "Evening" && ids(a, 0) == ["phone:4"] && a.wishes == [Wish.Keep, .Thud, .Keep]
+    assert a.kept.lists[0].name == "Evening" && ids(a, 0) == ["phone:4"] && a.wishes == [Wish.Keep, .Keep]
     does(mut a, .Undo)
     assert a.kept.lists.len() == 1 && a.kept.lists[0].name == "Morning"
 }
@@ -128,10 +122,9 @@ fn tile_to(a: App, t: Tile) -> u64 {
     std.u64.MAX
 }
 
-/// Holds the song at `i` of the page on top and picks `act`.
+/// Picks `act` from the menu of the song at `i` of the page on top.
 fn on_held(mut a: App, i: u64, act: Act) {
-    hold(mut a, i)
-    let _ = a.up()
+    options(mut a, i)
     does(mut a, .Do(act))
 }
 
@@ -189,8 +182,7 @@ test "an undo takes away neither a playlist made since nor what is held or picke
     on_held(mut a, 3, .AddTo)
     does(mut a, .To(tile_to(a, .List(1))))
     open_list(mut a, 1)
-    hold(mut a, 2)
-    let _ = a.up()
+    options(mut a, 2)
     does(mut a, .Undo)
     assert a.held is .None && a.pages[1].songs.len() == 2
     whole(a)
@@ -244,7 +236,6 @@ test "play next goes in after what plays, on the last song too, and starts when 
     assert phone == ["phone:2"] && a.playing == .Some(2)
     does(mut a, .Song(1))
     obey(mut a, mut phone)
-    does(mut a, .Back)
     on_held(mut a, 3, .After)
     obey(mut a, mut phone)
     assert phone == ["phone:0", "phone:1", "phone:3", "phone:2", "phone:3"] && a.queue == phone
@@ -260,7 +251,6 @@ test "undoing play next leaves what the player has come to, and a new queue alon
     does(mut a, .Do(.Songs))
     does(mut a, .Song(0))
     obey(mut a, mut phone)
-    does(mut a, .Back)
     does(mut a, .Do(.Albums))
     does(mut a, .Tile(tile_of(a, .Album(0))))
     does(mut a, .Do(.After))

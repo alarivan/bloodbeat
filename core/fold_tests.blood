@@ -6,12 +6,17 @@ fn hold(mut a: App, i: u64) {
     later(mut a, 420)
 }
 
+/// The dots beside the song at `i`.
+fn options(mut a: App, i: u64) {
+    does(mut a, .More(i))
+    later(mut a, 320)
+}
+
 /// The finger is dragged to `y`.
 fn drag(mut a: App, y: f32) { let _ = a.scroll(y - a.y) }
 
 test "a tap is no hold, 420 ms is, and a finger that moves first holds nothing" {
-    let a = holding(made(1, 30))?
-    does(mut a, .Do(.Songs))
+    let a = playlist(30)?
     let y = on_song(a, 3)
     let _ = a.down(y)
     later(mut a, 419)
@@ -27,10 +32,30 @@ test "a tap is no hold, 420 ms is, and a finger that moves first holds nothing" 
     let _ = a.up()
     hold(mut a, 3)
     assert a.held == .Some(3) && a.wishes == [Wish.Thud]
-    // Lifting it is no tap and leaves the menu.
+    // Lifting it is no tap, and opens nothing.
     assert a.up()
     later(mut a, 320)
-    assert a.held == .Some(3) && a.out() == a.full()
+    assert a.held is .None && a.out() == 0.0 && !a.busy()
+}
+
+test "the dots open their song's menu, another's take it over, and once more they shut it" {
+    let a = holding(made(1, 30))?
+    does(mut a, .Do(.Songs))
+    options(mut a, 3)
+    assert a.held == .Some(3) && a.out() == a.full() && a.menu()[0].contains(Act.AddTo)
+    options(mut a, 5)
+    assert a.held == .Some(5) && a.open()
+    options(mut a, 5)
+    assert a.held is .None && !a.open() && a.wishes.is_empty()
+    // The last song comes out from under the menu.
+    with_list(mut a, [i for i in 0..30])
+    open_list(mut a, 0)
+    let last = a.pages[1].rows.len() - 1
+    let _ = a.scroll(-600.0)
+    let i: u64 = 0
+    for r in 0..last { if row_top(a, r) + ROW < a.height - a.bottom - FOOT && a.pages[1].rows[r] is .Song(x) { i = x } }
+    options(mut a, i)
+    assert on_song(a, i) + ROW / 2.0 <= a.height - a.bottom - FOOT - a.full() + 1.0
 }
 
 /// The playlist of all `n` songs, open.
@@ -79,11 +104,11 @@ test "a song carried past the last is last, and one set back where it was is no 
     assert a.pages[1].songs == [0, 1, 2] && a.wishes.is_empty() && a.undo is .None
 }
 
-test "a trembling finger leaves the menu open" {
+test "a trembling finger carries nothing" {
     let a = playlist(3)?
     hold(mut a, 1)
     drag(mut a, a.y + 10.0)
-    assert a.up() && a.open() && a.held == .Some(1) && a.undo is .None
+    assert a.up() && !a.open() && a.held is .None && a.undo is .None
 }
 
 test "carrying near an edge moves the list on, scrolled or not, to its end" {
@@ -107,13 +132,13 @@ test "carrying near an edge moves the list on, scrolled or not, to its end" {
     assert a.written() == before
 }
 
-test "outside a playlist nothing is carried, and the menu stays with its song" {
+test "outside a playlist nothing is held, and the page stays under an open menu" {
     let a = holding(made(1, 30))?
     does(mut a, .Do(.Songs))
     hold(mut a, 2)
-    assert !a.scroll(-200.0)
-    assert a.up() && a.held == .Some(2) && a.open() && a.pages[0].list.offset() == 0
-    assert !a.scroll(-200.0)
+    assert a.held is .None && !a.up() && a.wishes.is_empty()
+    options(mut a, 2)
+    assert !a.scroll(-200.0) && a.pages[0].list.offset() == 0
     does(mut a, .Shut)
     later(mut a, 220)
     assert a.held is .None && a.scroll(-200.0)
@@ -132,13 +157,11 @@ test "a cancelled touch leaves nothing stuck" {
     assert a.held is .None && !a.busy() && a.pages[1].songs[4] == 2
     let _ = a.down(100.0)
     assert a.scroll(-100.0)
-    // Back while the finger still holds: the song is let go with the menu.
+    // Back while the finger still holds: the song is let go with the page.
     let _ = a.scroll(100.0)
     hold(mut a, 1)
-    later(mut a, 100)
     does(mut a, .Back)
-    later(mut a, 220)
-    assert a.held is .None && a.up() && a.scroll(-100.0)
+    assert a.held is .None && a.up() && a.pages.len() == 1
 }
 
 test "a page changing under the finger sets the carried song down and holds nothing more" {
@@ -211,6 +234,34 @@ test "a pulled menu goes to the nearer end, a flicked one the way it was flicked
     assert !a.up()
 }
 
+test "a flick that slows before it lifts is still a flick, and a tall menu shuts from the arrow" {
+    let a = on_album(3)?
+    assert a.down(816.0)
+    // 8 ms a step, as a real finger comes: fast, then slowing.
+    let y: f32 = 816.0
+    for step in [2.0f32, 5.0, 7.0, 7.0, 5.0, 2.0, 1.0, 0.5] {
+        y -= step
+        a.clock += 8_000_000
+        let _ = a.moved(y)
+    }
+    assert a.up()
+    later(mut a, 400)
+    assert a.open() && a.out() == a.full()
+    // An artist's menu has three rows; from the arrow the screen ends before half of it.
+    does(mut a, .Shut)
+    does(mut a, .Do(.Library))
+    does(mut a, .Do(.Artists))
+    does(mut a, .Tile(tile_of(a, .Artist(0))))
+    does(mut a, .Fold)
+    later(mut a, 320)
+    assert a.full() == 3.0 * MENU
+    // 72 of 216, with 140 to the screen's end.
+    flick(mut a, -72.0, 600, 200)
+    assert a.out() == 0.0
+    flick(mut a, 60.0, 600, 200)
+    assert a.out() == 0.0
+}
+
 test "every page has Search, Library and Settings in a row of their own, which the arrow of the library opens" {
     let a = holding(made(1, 5))?
     assert a.menu() == [[Act.Lists, .Albums, .Artists, .Songs], [.Search, .Library, .Settings]] && a.out() == a.peek()
@@ -234,8 +285,7 @@ test "back shuts the menu first, then leaves the page, and the page takes nothin
     does(mut a, .Back)
     assert !a.deep()
     does(mut a, .Tile(tile_of(a, .Album(0))))
-    hold(mut a, 2)
-    let _ = a.up()
+    options(mut a, 2)
     does(mut a, .Back)
     // The menu has not come down yet.
     does(mut a, .Back)
@@ -244,8 +294,7 @@ test "back shuts the menu first, then leaves the page, and the page takes nothin
 }
 
 fn menu_on(mut a: App, i: u64) -> Vec<Vec<Act>> {
-    hold(mut a, i)
-    let _ = a.up()
+    options(mut a, i)
     let menu = a.menu()
     does(mut a, .Shut)
     later(mut a, 220)

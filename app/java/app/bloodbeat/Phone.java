@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 /** Between Blood and the rest: what it asks comes in here on its own thread, what it is told goes out from here. */
 final class Phone {
     /** What Blood is told, as in {@code exports.blood}. */
-    static final int COVER = 1, MUSIC = 2, NOW = 3, KEPT = 4, FOUND = 5, SILENT = 6, QUEUED = 7;
+    static final int COVER = 1, MUSIC = 2, NOW = 3, KEPT = 4, FOUND = 5, SILENT = 6, QUEUED = 7, FOLDER = 8;
     /** What it asks. */
     private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7;
     private static final Handler main = new Handler(Looper.getMainLooper());

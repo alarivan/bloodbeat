@@ -9,7 +9,8 @@ import java.util.Map;
 
 /** The song and what can be asked for it. Nothing is asked until the player opens the song. */
 record Order(JSONObject song, JSONArray questions) {
-    record Stream(String url, Map<String, String> headers, String source, long holds) {}
+    /** {@code name} is the source's as people know it. */
+    record Stream(String url, Map<String, String> headers, String source, String name, long holds) {}
     record Result(Stream stream, boolean offline) {}
 
     interface Ask {
@@ -37,7 +38,10 @@ record Order(JSONObject song, JSONArray questions) {
                 try {
                     String url = stream.getString("url");
                     Http.address(url);
-                    return new Result(new Stream(url, Http.headers(stream), question.optString("source"), stream.optLong("holds")), false);
+                    String source = question.optString("source");
+                    JSONObject addon = question.optJSONObject("addon");
+                    String name = source.equals("youtube") ? "YouTube Music" : source.equals("torbox") ? "TorBox" : addon == null ? "" : addon.optString("name");
+                    return new Result(new Stream(url, Http.headers(stream), source, name, stream.optLong("holds")), false);
                 } catch (IOException | JSONException | IllegalArgumentException e) {
                     // Not an address the player can open.
                 }

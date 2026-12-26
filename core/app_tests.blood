@@ -86,20 +86,21 @@ test "only the rows near the view are laid out, and the ends of the list stop it
     assert !a.scroll(-10.0)
 }
 
-test "a tapped song starts the queue there and opens the player" {
+test "a tapped song starts the queue there and the page stays; the cover opens the player" {
     let a = holding(made(1, 5))?
     does(mut a, .Do(.Songs))
     does(mut a, .Song(3))
     assert a.wishes == [Wish.Start(3)] && a.queue.len() == 5 && a.queue[3] == "phone:3"
-    assert a.pages[a.pages.len() - 1].place is .Player && a.deep()
-    does(mut a, .Back)
-    assert !a.deep()
+    assert a.pages.len() == 1 && a.pages[0].place is .Library
+    does(mut a, .Open)
+    assert a.pages[1].place is .Player && a.deep()
 }
 
 test "the player moving on moves the foot, and a song no longer there leaves no player to go back to" {
     let a = holding(made(1, 5))?
     does(mut a, .Do(.Songs))
     does(mut a, .Song(0))
+    does(mut a, .Open)
     player_at(mut a, "phone:1", 1)
     assert a.playing == .Some(1) && a.part_done() == 0.25 && !a.paused
     // On from the player to the artist, and the song goes.

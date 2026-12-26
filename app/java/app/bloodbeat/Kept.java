@@ -13,7 +13,7 @@ import java.util.concurrent.Executors;
 
 /** The playlists, as Blood writes them down. All on one thread, so a write is finished before the next read. */
 final class Kept {
-    /** The music is read here too, so that it is told after what was kept. */
+    /** The music's reading starts from here, so that it is told after what was kept. */
     static final ExecutorService thread = Executors.newSingleThreadExecutor();
     private static final String NAME = "library.json";
 

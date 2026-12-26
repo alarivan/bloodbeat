@@ -14,8 +14,10 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.datasource.HttpUtil;
 import androidx.media3.datasource.TransferListener;
+import androidx.media3.datasource.cache.Cache;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.ContentMetadata;
+import androidx.media3.datasource.cache.ContentMetadataMutations;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
 import androidx.media3.exoplayer.source.MediaSource;
@@ -30,6 +32,7 @@ import java.io.InterruptedIOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
@@ -39,7 +42,10 @@ import java.util.concurrent.TimeUnit;
  */
 final class Sound {
     private static final long CACHE_BYTES = 512L * 1024 * 1024;
-    private static SimpleCache cache;
+    private static final String SOURCE = "source";
+    private static volatile SimpleCache cache;
+    /** Which source each song's sound came from, by the song's id. */
+    private static final Map<String, String> sources = new ConcurrentHashMap<>();
 
     private record Lease(Order.Stream stream, long until) {}
     private static final Map<String, Lease> addresses = new LinkedHashMap<>(16, 0.75f, true);
@@ -73,6 +79,29 @@ final class Sound {
 
     static boolean online(MediaItem item) {
         return item != null && item.localConfiguration != null && "bloodbeat".equals(item.localConfiguration.uri.getScheme());
+    }
+
+    /** The source that gave the song's sound; it is kept with the sound, as a song may play without asking again. */
+    static String from(MediaItem item) {
+        SimpleCache kept = cache;
+        if (!online(item) || kept == null) return "";
+        String name = sources.get(item.mediaId);
+        if (name == null) {
+            name = kept.getContentMetadata(item.mediaId).get(SOURCE, "");
+            if (!name.isEmpty()) sources.put(item.mediaId, name);
+        }
+        return name;
+    }
+
+    private static void came(Context app, String id, String name) {
+        sources.put(id, name);
+        try {
+            // The cache forgets it with the sound it drops.
+            if (name.equals(cache(app).getContentMetadata(id).get(SOURCE, ""))) return;
+            cache(app).applyContentMetadataMutations(id, new ContentMetadataMutations().set(SOURCE, name));
+        } catch (Cache.CacheException e) {
+            // It is known until the app ends.
+        }
     }
 
     static boolean disconnected(Context app) {
@@ -209,8 +238,10 @@ final class Sound {
             long had = ContentMetadata.getContentLength(cache(app).getContentMetadata(id));
             if (had != C.LENGTH_UNSET && total != C.LENGTH_UNSET && had != total) {
                 cache(app).removeResource(id);
+                sources.remove(id);
                 throw new Changed();
             }
+            came(app, id, using.name());
             return got;
         }
 

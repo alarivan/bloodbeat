@@ -80,9 +80,11 @@ const GONE: u64 = std.u64.MAX
 
 /// The phone's music came. False when it is what was there already.
 pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
-    if a.reading == .Done && a.read == data { return false }
+    if a.read == data { return false }
     let tracks = std.json.decode<Vec<bloodbeat.sources.Song>>(data)?
-    a.shut_now()
+    // The folder is told in parts: a key or a name being typed stays, unless it is for songs, whose places change.
+    let types = if a.naming is .Some(n) { n.songs.is_empty() } else { false }
+    if !types { a.shut_now() }
     let was: Option<str> = if a.playing is .Some(i) { .Some(a.tracks[i].id.clone()) } else { .None }
     let old = std.mem.take(mut a.tracks)
     let phone = a.phone_count
@@ -94,7 +96,6 @@ pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
     a.phone_count = a.tracks.len()
     for i in phone..old.len() { let _ = a.meet(old.view_of()[i]) }
     a.read = data.clone()
-    a.reading = .Done
     a.playing = if was is .Some(id) { a.places.lookup(id) } else { .None }
     a.unplayed()
     a.library_changed()
@@ -215,7 +216,10 @@ fn App.find(a: App, e: Entry) -> u64 {
 }
 
 /// The title's length keeps one title and artist from reading as another.
-fn name_key(title: str, artist: str) -> str { "${title.len()}:$title$artist" }
+fn name_key(title: str, artist: str) -> str {
+    let name = title.trim()
+    "${name.len()}:$name${artist.trim()}"
+}
 
 fn App.entry(a: App, i: u64) -> Entry {
     let t = a.tracks.view_of()[i]

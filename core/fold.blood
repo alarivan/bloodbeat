@@ -107,14 +107,37 @@ fn App.full(a: App) -> f32 {
 
 /// What of it always stands out: the library's parts, or the search's field.
 fn App.peek(a: App) -> f32 {
-    let bare = a.held is .None && a.picking is .None && a.naming is .None
-    if bare && a.top_place() is .Library | .Search { MENU } else { 0.0 }
+    if a.picking is .Some(_) || a.naming is .Some(_) { return 0.0 }
+    // Without its field the search would lose the keyboard, and the page would move under a song's menu.
+    if a.top_place() is .Search || (a.held is .None && a.top_place() is .Library) { MENU } else { 0.0 }
 }
 
 /// How much of it is out now.
 fn App.out(a: App) -> f32 { a.peek() + (a.full() - a.peek()) * a.fold.at }
 
 fn App.open(a: App) -> bool { a.fold.to > 0.0 }
+
+/// The menu of the song at this place in the page; once more, or while something else is asked, it shuts.
+fn App.options(mut a: App, i: u64) {
+    if a.picking is .Some(_) || a.naming is .Some(_) || (a.open() && a.held == .Some(i)) { return a.shut() }
+    if i >= a.pages[a.pages.len() - 1].songs.len() { return }
+    a.held = .Some(i)
+    a.fold.go(1.0, a.clock)
+    a.reveal(i)
+}
+
+/// Moves the page as far as the song needs to stand clear of the menu.
+fn App.reveal(mut a: App, i: u64) {
+    let n = a.pages.len() - 1
+    let place = a.pages[n].place.clone()
+    let end = a.above(place) + a.page_gap(a.pages[n]) - ui.engine.points(a.pages[n].list.offset())
+    for r in a.pages[n].rows {
+        end += a.tall(r)
+        if r == Row.Song(i) { break }
+    }
+    let under = end - (a.height - a.bottom - a.foot_height(place) - a.full())
+    if under > 0.0 { let _ = a.pages[n].list.scroll_by(under) }
+}
 
 fn App.shut(mut a: App) {
     a.fold.go(0.0, a.clock)
@@ -163,9 +186,13 @@ pub fn App.pull(mut a: App, dy: f32) {
     a.fold.to = a.fold.at
 }
 
-/// The finger let go of it, going down at `speed` dp a second.
-pub fn App.drop(mut a: App, speed: f32) {
-    let up = if speed.abs() > 300.0 { speed < 0.0 } else { a.fold.at > 0.5 }
+/// The finger let go of it, going down at `speed` dp a second; it had taken it at `from`, when it stood at `stood`.
+pub fn App.drop(mut a: App, from: f32, stood: f32, speed: f32) {
+    let way = a.full() - a.peek()
+    let down = a.fold.at < stood
+    // Half way is far enough; under the arrow there is less room than a tall menu is high, so half of that is.
+    let half = std.num.min<f32>(way, if down { a.height - from } else { from }) / 2.0
+    let up = if speed.abs() > 300.0 { speed < 0.0 } else if (a.fold.at - stood).abs() * way >= half { !down } else { stood > 0.5 }
     a.fold.go(if up { 1.0 } else { 0.0 }, a.clock)
     if a.fold.still() && !up { a.let_go() }
 }
