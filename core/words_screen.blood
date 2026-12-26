@@ -1,0 +1,170 @@
+/// How the words are drawn.
+namespace bloodbeat.core
+
+
+/// The line being sung and the next one, in the player's `h` dp under the names. A tap opens all of them.
+fn sung(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
+    let found = a.words_now()
+    // Lower than a target there is nothing to tap, and so nothing to show.
+    if found.is_none() || h < SHORT { return v.spacer("sung", .Fill, .Fixed(h)) }
+    let .Some(k) = found else { return }
+    let now = ""
+    let then = "Lyrics"
+    if a.words.known[k].timed {
+        then = ""
+        let n = a.words.known[k].lines.len()
+        let from: u64 = 0
+        if a.words.line is .Some(l) && l < n {
+            now = a.words.known[k].lines[l].text.clone()
+            from = l + 1
+        }
+        for j in from..n {
+            if !a.words.known[k].lines[j].text.is_empty() { then = a.words.known[k].lines[j].text.clone(); break }
+        }
+    }
+    v.stack("sung", ui.Box { h: .Fixed(h) }) { mut v =>
+        v.col("lines", ui.Box { gap: 8.0, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+            if !now.is_empty() {
+                let lit = ink(mut v, look.accent.lit, 20.0, ui.FACE_LIGHT, .Left)
+                v.text_box("now", now, .Fill, .Fixed(26.0), lit)
+            }
+            if !then.is_empty() && (now.is_empty() || h >= 56.0) {
+                let soft = ink(mut v, SOFT, 16.0, ui.FACE_REGULAR, .Left)
+                v.text_box("then", then, .Fill, .Fixed(22.0), soft)
+            }
+        }
+        v.decorative()
+        v.button_box("press", "Lyrics", .Fill, .Fixed(h), look.press, .Words)
+    }
+}
+
+/// All of them, large, over the foot; `h` is the height they have, from the screen's top.
+fn words_page(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
+    let .Some(i) = a.playing else { return }
+    let t = a.tracks.view_of()[i]
+    let head = a.top + HEAD
+    v.stack("words", ui.Box { h: .Fixed(h), style: look.clip }) { mut v =>
+        if a.words_now() is .Some(k) { all_words(a, mut v, k, h, look) }
+        v.col("foot-fade", ui.Box { h: .Fill, justify: .End }) { mut v => shade_over(mut v) }
+        v.col("head-fade", ui.Box { pad: ui.Insets { left: 0.0, top: head, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let shade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(BLACK, 1.0), to: ui.Color.from_rgb(BLACK, 0.0), vertical: true }) })
+            v.rect("shade", ui.Box { h: .Fixed(FADE), style: shade })
+        }
+        v.stack("head", ui.Box { h: .Fixed(head) }) { mut v =>
+            v.rect("ground", ui.Box { h: .Fixed(head), style: look.black })
+            v.row("song", ui.Box { h: .Fixed(head), gap: 14.0, align: .Center, pad: ui.Insets { left: SIDES, top: a.top, right: SIDES, bottom: 0.0 } }) { mut v =>
+                framed(a, mut v, "cover", .Row, t.cover, COVER, look.square, look)
+                words(mut v, t.title, t.artist, look.title, look.soft, .None, look)
+            }
+            v.decorative()
+            // All of it, so that no line hidden behind takes a tap.
+            v.button_box("press", "Back to the player from ${t.title}", .Fill, .Fixed(head), look.press, .Words)
+            // The artist's name, over it, goes to the artist.
+            if !t.artist.is_empty() {
+                let left = SIDES + COVER + 14.0
+                let wide = who_width(mut v, t.artist, 13.0, a.width - left - SIDES)
+                v.col("who", ui.Box { pad: ui.Insets { left, top: a.top + HEAD / 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.button_box("press", "Artist, ${t.artist}", .Fixed(wide), .Fixed(HEAD / 2.0), look.press, .Who(.Playing))
+                }
+            }
+        }
+    }
+}
+
+/// The lines themselves: the one `Words.pos` says stands where the sung one is read, two fifths down the page.
+fn all_words(a: App, mut v: ui.View<Msg>, k: u64, h: f32, look: Look) {
+    let timed = a.words.known[k].timed
+    let font = ui.Font.sized(24.0, ui.FACE_LIGHT)
+    let wide = std.num.max<f32>(a.width - 2.0 * SIDES, 1.0)
+    let n = a.words.known[k].lines.len()
+    // Words without times are read from the top.
+    let clear = a.top + HEAD + FADE
+    let lead = if timed { std.num.max<f32>(h * 0.4, clear) } else { clear }
+    let tail = std.num.max<f32>(h - lead, 0.0)
+    let pieces: Vec<Vec<str>> = []
+    let talls: Vec<f32> = []
+    let heights: Vec<i64> = [ui.engine.height_units(lead)]
+    let down: f32 = 0.0
+    for j in 0..n {
+        let cut = broken(a.words.known[k].lines[j].text, wide, { piece => v.measure_text(piece, font) })
+        // A line to tap is a target; an empty one of words without times only parts two verses.
+        let tall = if cut.is_empty() && !timed { 24.0 } else { std.num.max<f32>(cut.len().to_f32() * LARGE + 16.0, SHORT) }
+        down += tall * std.num.clamp<f32>(a.words.pos - j.to_f32(), 0.0, 1.0)
+        heights.push(ui.engine.height_units(tall))
+        talls.push(tall)
+        pieces.push(move cut)
+    }
+    heights.push(ui.engine.height_units(tail))
+    let list = ui.VList.from(n + 2, 0, heights, [false for _j in 0..n + 2], h, 0.0)
+    let _ = list.scroll_to(ui.engine.units(down))
+    let lit = ink(mut v, look.accent.lit, 24.0, ui.FACE_LIGHT, .Left)
+    let other = ink(mut v, if timed { SOFT } else { TEXT }, 24.0, ui.FACE_LIGHT, .Left)
+    v.list("lines", ui.Box { h: .Fixed(h) }, list.shown()) { mut v =>
+        let at = list.shown()
+        for r in at.first..at.end {
+            if r == 0 { v.spacer("lead", .Fill, .Fixed(lead)); continue }
+            if r > n { v.spacer("tail", .Fill, .Fixed(tail)); continue }
+            let j = r - 1
+            let sung = timed && a.words.line == .Some(j)
+            v.stack_ix(r, ui.Box { h: .Fixed(talls[j]) }) { mut v =>
+                v.col("text", ui.Box { pad: ui.Insets.xy(SIDES, 8.0) }) { mut v =>
+                    for x in 0..pieces[j].len() {
+                        v.row_ix(x, ui.Box { h: .Fixed(LARGE) }) { mut v =>
+                            v.text_box("piece", pieces.view_of()[j].view_of()[x], .Fill, .Fixed(LARGE), if sung { lit } else { other })
+                        }
+                    }
+                    // A break in the singing.
+                    if timed && pieces[j].is_empty() { sign_in(mut v, .Song, 24.0, if sung { look.accent.lit } else { SOFT }) }
+                }
+                if timed {
+                    v.decorative()
+                    let text = a.words.known.view_of()[k].lines.view_of()[j].text
+                    v.button_box("press", if text.is_empty() { "Music" } else { text }, .Fill, .Fixed(talls[j]), look.press, .Line(j))
+                    if sung { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
+                }
+            }
+        }
+    }
+}
+
+/// `text` as the lines it takes in `w` dp, by the widths `wide_of` gives in the phone's font.
+fn broken(text: str, w: f32, wide_of: |str| -> f32) -> Vec<str> {
+    if text.is_empty() { return [] }
+    if wide_of(text) <= w { return [text.clone()] }
+    let space = wide_of(" ")
+    let out: Vec<str> = []
+    let row = ""
+    let used: f32 = 0.0
+    for word in text.split(" ") {
+        if word.is_empty() { continue }
+        let wide = wide_of(word)
+        if !row.is_empty() {
+            if used + space + wide <= w {
+                row.push(" ")
+                row.push(word)
+                used += space + wide
+                continue
+            }
+            out.push(std.mem.take(mut row))
+            used = 0.0
+        }
+        if wide <= w {
+            row.push(word)
+            used = wide
+            continue
+        }
+        // Writing without spaces, or one very long word, is broken between letters.
+        for c in word.chars() {
+            let letter = std.text.from_scalar(c)
+            let one = wide_of(letter)
+            if !row.is_empty() && used + one > w {
+                out.push(std.mem.take(mut row))
+                used = 0.0
+            }
+            row.push(letter)
+            used += one
+        }
+    }
+    if !row.is_empty() { out.push(move row) }
+    out
+}

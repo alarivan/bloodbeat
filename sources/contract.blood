@@ -12,6 +12,8 @@ pub struct Song {
     pub artist: str
     /// As `id` is; empty when the source does not say.
     pub artist_id: str = ""
+    /// Each of them, when the source names more than one; `artist` is all of them as one text.
+    pub artists: Vec<Artist> = []
     pub album: str = ""
     /// The album's title.
     pub record: str = ""
@@ -72,6 +74,20 @@ pub struct Stream {
 @derive(std.Json)
 pub struct Line { pub ms: u64, pub text: str }
 
+/// What is known of an album beside its songs. Each is empty when it is not said.
+@derive(std.Json)
+pub struct About {
+    /// The day it came out, `2001-03-07`, or only the year.
+    pub date: str = ""
+    pub label: str = ""
+    pub genres: Vec<str> = []
+    /// `album`, `single`, `ep` or `compilation`.
+    pub kind: str = ""
+    /// A few words on it, and who wrote them.
+    pub text: str = ""
+    pub by: str = ""
+}
+
 /// `lines` when they have times, else `plain`; neither for an instrumental.
 @derive(std.Json)
 pub struct Lyrics {
@@ -89,6 +105,7 @@ pub struct Found {
     /// The best first.
     pub streams: Vec<Stream> = []
     pub lyrics: Option<Lyrics> = .None
+    pub about: Option<About> = .None
     /// What to ask for the rest with; empty when this is all.
     pub more: str = ""
 }
@@ -142,7 +159,8 @@ pub struct Question {
     /// `youtube`, `eclipse`, `deezer` (then MusicBrainz), `lrclib` or `torbox`.
     pub source: str
     /// `search`, `more`, `album`, `artist`, `list`, `stream`, `match`, `isrc`, `named`, `lyrics`, `catalog`, `manifest`,
-    /// `resolve` or `check`; not every source has each.
+    /// `similar`, `about` (an album: its title in `song.record`, its artist in `song.artist`), `resolve` or `check`; not every
+    /// source has each.
     pub what: str
     /// The words, the id or the rest's name it is about.
     pub text: str = ""

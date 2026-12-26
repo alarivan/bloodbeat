@@ -64,7 +64,7 @@ fn refused(q: bloodbeat.sources.Question) -> Option<bloodbeat.sources.Trouble> {
 
 test "what no source has is nothing, and a missing key is said" {
     let nothing: Option<bloodbeat.sources.Trouble> = .Some(.Nothing)
-    for q in [asked("", "search", "x"), asked("napster", "search", "x"), asked("youtube", "lyrics", "x"), asked("youtube", "stream", ""),
+    for q in [asked("", "search", "x"), asked("napster", "search", "x"), asked("youtube", "lyrics", "x"), asked("youtube", "stream", ""), asked("youtube", "similar", ""),
         asked("eclipse", "search", "x"), asked("eclipse", "manifest", "not an address"), asked("deezer", "stream", "x"),
         asked("lrclib", "search", "x"), asked("lrclib", "lyrics", ""), asked("torbox", "search", "x")] {
         assert refused(q) == nothing
@@ -194,6 +194,22 @@ test "deezer, and MusicBrainz when it has no such thing or the id is its own" {
     assert sent(mut t, r#"{"error":{"type":"DataException","message":"no data","code":800}}"#)?.url.contains("recording?query=isrc:GBDUW0000053")
     let all = found(mut t, r#"{"recordings":[{"id":"60fa","title":"One More Time"}]}"#)?
     assert all.songs[0].id == "musicbrainz:60fa" && all.songs[0].isrc == "GBDUW0000053"
+}
+
+test "deezer: about an album" {
+    let song = elsewhere("phone:1", "")
+    assert refused(about("deezer", "about", song)) == .Some(bloodbeat.sources.Trouble.Nothing)
+    song.record = "Random Access Memories"
+    let t = begin(about("deezer", "about", song))?
+    assert t.first().url == "https://api.deezer.com/search/album?limit=25&q=Daft%20Punk%20Random%20Access%20Memories"
+    assert sent(mut t, r#"{"data":[{"id":6575789,"title":"Random Access Memories","artist":{"id":27,"name":"Daft Punk"}}]}"#)?.url == "https://api.deezer.com/album/6575789"
+    assert sent(mut t, r#"{"label":"Columbia"}"#)?.url.starts_with("https://musicbrainz.org/ws/2/release-group?")
+    assert found(mut t, r#"{"release-groups":[]}"#)?.about.is_some()
+}
+
+test "youtube: songs like one" {
+    let t = begin(about("youtube", "similar", elsewhere("youtube:abc", "")))?
+    assert t.first().url == "https://music.youtube.com/youtubei/v1/next?prettyPrint=false"
 }
 
 test "lyrics" {

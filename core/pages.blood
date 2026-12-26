@@ -4,13 +4,15 @@ namespace bloodbeat.core
 /// Known by what stays the same when the music is read anew.
 @derive(Eq)
 pub enum Place {
-    Library, Album(str), Artist(str), List(u64), Player, Search, Settings
+    Library, Album(str), Artist(str), List(u64), Player, Queue, Words, Search, Settings
     /// An album, artist or playlist at a source, by its id: a `Shelf`.
     Far(str)
+    /// A directory of the podcasts, by its id; the chosen folder's page is the Library's.
+    Cast(str)
 }
 
 @derive(Copy, Eq)
-pub enum Part { Lists, Albums, Artists, Songs }
+pub enum Part { Lists, Albums, Artists, Songs, Podcasts }
 
 @derive(Copy, Eq)
 enum Row {
@@ -28,14 +30,20 @@ enum Row {
     /// Why there is nothing here.
     Says
     Set(Setting)
+    /// A place in `App.casts.dirs`.
+    Dir(u64)
+    /// The name of a directory of the podcasts, over what is in it.
+    CastHead
+    /// What else is known of an album, under its songs; about this many dp high.
+    About(u64)
 }
 
 @derive(Copy, Eq)
-pub enum Word { Albums, Singles, Similar, Playlists, From }
+pub enum Word { Albums, Singles, Similar, Playlists, From, Phone }
 
 /// The rows of Settings.
 @derive(Copy, Eq)
-pub enum Setting { Folder, YouTube, TorBox, NewAddon, Addon(u64) }
+pub enum Setting { Folder, Podcasts, YouTube, TorBox, NewAddon, Similar, Colour, Addon(u64) }
 
 /// Places in the app's lists; the far ones in the page's own, and `Late` in `Kept.lately`.
 @derive(Copy, Eq)
@@ -135,16 +143,33 @@ fn App.picks(a: App, move songs: Vec<u64>) -> Page {
     p
 }
 
+/// Several artists of one song, to pick from as playlists are; one of the library shows its cover there.
+fn App.choice(a: App, move artists: Vec<bloodbeat.sources.Artist>) -> Page {
+    for x in mut artists {
+        if !x.cover.is_empty() { continue }
+        for y in a.artists { if y.name == x.name { x.cover = a.albums[y.albums[0]].cover.clone() } }
+    }
+    let p = Page { place: .Library, artists: move artists, list: empty_list() }
+    tiled(mut p, [Tile.FarArtist(i) for i in 0..p.artists.len()], 4)
+    a.measure(mut p, a.picks_room(p))
+    let _ = p.list.scroll_by(1.0e7)
+    p
+}
+
 /// The page as it is now, or none when what it showed is gone.
 fn App.page(a: App, place: Place) -> Option<Page> {
     let p = Page { place: place.clone(), list: empty_list() }
     match place {
-        .Player => {}
+        .Player | .Words => {}
+        .Queue => a.queue_rows(mut p)
         .Search => a.search_rows(mut p)
         .Settings => {
-            p.rows = [Row.Word(.From), .Set(.Folder), .Set(.YouTube), .Set(.TorBox)]
+            p.rows = [Row.Word(.From), .Set(.Folder), .Set(.Podcasts), .Set(.YouTube), .Set(.TorBox)]
             for i in 0..a.kept.addons.len() { p.rows.push(.Set(.Addon(i))) }
             p.rows.push(.Set(.NewAddon))
+            p.rows.push(.Word(.Phone))
+            p.rows.push(.Set(.Similar))
+            p.rows.push(.Set(.Colour))
         }
         .Far(id) => {
             let .Some(s) = a.shelves.get_view(id) else { return .None }
@@ -178,6 +203,12 @@ fn App.page(a: App, place: Place) -> Option<Page> {
                 tiled(mut p, move them, 3)
             }
             .Songs => p.songs = a.in_library.clone()
+            .Podcasts => a.cast_rows(mut p, "")
+        }
+        .Cast(dir) => {
+            if !a.has_dir(dir) { return .None }
+            p.rows.push(.CastHead)
+            a.cast_rows(mut p, dir)
         }
         .Album(id) => {
             for i in 0..a.albums.len() { if a.albums[i].id == id { p.songs = a.albums[i].songs.clone() } }
@@ -200,6 +231,11 @@ fn App.page(a: App, place: Place) -> Option<Page> {
     }
     if !(place is .Search | .Far(_)) {
         for i in 0..p.songs.len() { p.rows.push(.Song(i)) }
+    }
+    // Below the last song, so that nothing moves when it comes.
+    if !p.songs.is_empty() {
+        let tall = a.about_height(place)
+        if tall > 0 { p.rows.push(.About(tall)) }
     }
     if place is .Artist(_) {
         // Newest first, read from the top as the songs are.
@@ -226,6 +262,10 @@ fn App.tall(a: App, r: Row) -> f32 {
         .Best => 106.0
         .Wait => ROW
         .Says => ROW
+        .Dir(_) | .CastHead => ROW
+        .About(tall) => tall.to_f32()
+        // Its name, and the colours under it.
+        .Set(.Colour) => 98.0
         .Set(_) => 58.0
     }
 }
@@ -240,22 +280,29 @@ fn App.head(a: App) -> f32 { std.num.min<f32>(a.width * 0.92, a.height * 0.45) }
 
 /// Where a page begins: a head goes under the status bar.
 fn App.above(a: App, place: Place) -> f32 {
-    match place { .Library | .Player | .Search | .Settings => a.top, _ => 0.0 }
+    match place { .Library | .Player | .Queue | .Words | .Search | .Settings | .Cast(_) => a.top, _ => 0.0 }
 }
 
-/// While the keyboard stands under Search, the foot steps aside.
+/// While the keyboard stands under Search, the foot steps aside. Outside the player it holds the card of what plays.
 fn App.foot_height(a: App, place: Place) -> f32 {
-    if place is .Search && a.bottom >= 96.0 { 0.0 } else { FOOT }
+    if place is .Search && a.bottom >= 96.0 { return 0.0 }
+    let song: f32 = if of_song(place) { LINE + NAMES } else if a.playing is .Some(_) { HANDLE + CARD + CARD_LINE } else { HANDLE }
+    let parts: f32 = if a.parted(place) { TABS } else { 0.0 }
+    song + BUTTONS + parts
 }
+
+/// Whether the library's parts stand in the foot. On a low screen, as a phone on its side is, only in the Library: the
+/// foot would eat the other pages. Back leads there.
+fn App.parted(a: App, place: Place) -> bool { a.height >= LOW || place is .Library }
 
 /// The height a page has over the foot and any row that always stands out.
 fn App.room(a: App, place: Place) -> f32 {
-    let peek = if place is .Library | .Search { MENU } else { 0.0 }
+    let peek = if place is .Search { MENU } else { 0.0 }
     std.num.max<f32>(a.height - a.above(place) - a.foot_height(place) - a.bottom - peek, 0.0)
 }
 
 fn App.page_gap(a: App, p: Page) -> f32 {
-    if p.place is .Library | .Search | .Settings { std.num.max<f32>(a.room(p.place) - a.filled(p), 0.0) } else { 0.0 }
+    if p.place is .Library | .Search | .Settings | .Queue | .Cast(_) { std.num.max<f32>(a.room(p.place) - a.filled(p), 0.0) } else { 0.0 }
 }
 
 fn App.artist_page(a: App, place: Place) -> bool {
@@ -275,13 +322,18 @@ fn App.filled(a: App, p: Page) -> f32 {
 
 /// Lays every page anew, each at the row it was; one whose thing is gone is left out.
 fn App.lay(mut a: App) {
+    // The podcasts' part goes when the podcasts do.
+    let gone = a.part == .Podcasts && !a.has_podcasts()
+    if gone { a.part = .Lists }
     let old = std.mem.take(mut a.pages)
     for p in mut old {
         let .Some(fresh) = a.page(p.place) else { continue }
-        a.restore_position(mut p, mut fresh, false)
+        a.restore_position(mut p, mut fresh, gone && p.place is .Library)
         a.pages.push(move fresh)
     }
-    if std.mem.replace<Option<Page>>(mut a.picking, .None) is .Some(q) { a.picking = .Some(a.picks(q.songs.clone())) }
+    if std.mem.replace<Option<Page>>(mut a.picking, .None) is .Some(q) {
+        a.picking = .Some(if q.artists.is_empty() { a.picks(q.songs.clone()) } else { a.choice(q.artists.clone()) })
+    }
 }
 
 fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
@@ -289,7 +341,8 @@ fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
     let offset = old.list.offset()
     let _ = old.list.scroll_by(1.0e7)
     let from_end = old.list.offset() - offset
-    if reset || fresh.place is .Search || (from_end == 0 && (fresh.place is .Settings || (fresh.place is .Library && a.part != .Songs))) {
+    // The songs and the podcasts are read from their start, the rest of the library from its newest end.
+    if reset || fresh.place is .Search || (from_end == 0 && (fresh.place is .Settings || (fresh.place is .Library && !(a.part is .Songs | .Podcasts)))) {
         let _ = fresh.list.scroll_by(1.0e7)
         if !reset { let _ = fresh.list.scroll_to(fresh.list.offset() - from_end) }
     } else {
@@ -334,12 +387,19 @@ fn App.go(mut a: App, place: Place) {
         if !a.shelves.contains(id) { a.shelves.insert(id.clone(), s.clone()) }
         if s.waits || !s.trouble.is_empty() { a.ask_shelf(id) }
     }
-    // The player is there once.
-    if place is .Player { a.pages.retain({ p => !(p.place is .Player) }) }
+    // With its songs there, an album is asked about; one still coming, when they come.
+    a.ask_about(place)
+    // The player is there once, the queue or the words on it.
+    if place is .Player { a.pages.retain({ p => !of_song(p.place) }) }
+    if place is .Queue | .Words { a.pages.retain({ p => !(p.place is .Queue | .Words) }) }
     let .Some(p) = a.page(place) else { return }
     if place is .Search | .Settings { let _ = p.list.scroll_by(1.0e7) }
     a.pages.push(move p)
+    a.words_shown(place is .Words)
 }
+
+/// The player, and what stands on it: the foot has the song's times there.
+fn of_song(place: Place) -> bool { place is .Player | .Queue | .Words }
 
 fn App.leave(mut a: App) {
     if a.pages.len() == 1 { return }
@@ -347,6 +407,9 @@ fn App.leave(mut a: App) {
     if a.artist_question is .Some(n) { let _ = a.questions.remove(n); a.artist_question = .None }
     let place = a.top_place().to_owned()
     a.pages.truncate(a.pages.len() - 1)
+    // The words may be left, or come back to from an artist's page.
+    let words = a.top_place() is .Words
+    a.words_shown(words)
     if place is .Search { a.clear_search(); a.search_text = "" }
     if place is .Far(id) && !a.pages.any({ p => p.place == place }) && a.loading.remove(id) is .Some(n) {
         let _ = a.questions.remove(n)
@@ -354,7 +417,7 @@ fn App.leave(mut a: App) {
     if a.top_place() is .Search { a.repage(.Search, false) }
 }
 
-/// Opens a part of the library: tiles from their end, where the newest are, songs from their start.
+/// Opens a part of the library: tiles from their end, where the newest are, songs and podcasts from their start.
 fn App.turn_to(mut a: App, part: Part) {
     a.shut_now()
     a.clear_search()
@@ -364,7 +427,7 @@ fn App.turn_to(mut a: App, part: Part) {
     a.part = part
     a.pages = []
     a.go(.Library)
-    if part != .Songs { let _ = a.pages[0].list.scroll_by(1.0e7) }
+    if !(part is .Songs | .Podcasts) { let _ = a.pages[0].list.scroll_by(1.0e7) }
 }
 
 /// The row under `y`, of the page on top.

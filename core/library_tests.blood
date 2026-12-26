@@ -22,7 +22,7 @@ fn whole(a: App) {
 test "nonsense leaves what was there, and the same music again changes nothing" {
     let a = holding(made(2, 20))?
     with_list(mut a, [0, 1])
-    does(mut a, .Do(.Songs))
+    does(mut a, .Part(.Songs))
     let _ = a.scroll(-200.0)
     options(mut a, 5)
     let at = a.pages[0].list.offset()
@@ -37,7 +37,7 @@ test "nonsense leaves what was there, and the same music again changes nothing" 
 
 test "new music keeps each page and the playing song, and drops an album that is gone" {
     let a = holding(made(4, 3))?
-    does(mut a, .Do(.Albums))
+    does(mut a, .Part(.Albums))
     does(mut a, .Tile(tile_of(a, .Album(0))))
     // The newest album, the fourth; its artist has the first as well.
     does(mut a, .Song(1))
@@ -86,7 +86,7 @@ test "playlists find their songs when the phone numbers them anew, and pass over
 test "what was written down comes back, odd names and all" {
     let a = holding(made(1, 2))?
     for text in ["Say \"hi\" \\ bye", "Þórunn ærir öllu", "🎵 🔥"] {
-        does(mut a, .Do(.Library))
+        does(mut a, .Part(.Lists))
         does(mut a, .Tile(tile_of(a, .New)))
         name(mut a, text)
     }
@@ -105,8 +105,8 @@ test "New in the library opens the playlist, and New from a song adds it and sta
     assert a.naming is .Some(_) && a.kept.lists.is_empty() && a.wishes.is_empty()
     name(mut a, " Morning ")
     assert a.pages.len() == 2 && a.pages[1].place == .List(1) && a.kept.lists[0].name == "Morning" && a.wishes == [Wish.Keep]
-    does(mut a, .Do(.Library))
-    does(mut a, .Do(.Songs))
+    does(mut a, .Part(.Lists))
+    does(mut a, .Part(.Songs))
     options(mut a, 4)
     does(mut a, .Do(.AddTo))
     does(mut a, .To(tile_to(a, .New)))
@@ -171,14 +171,14 @@ test "an undo takes away neither a playlist made since nor what is held or picke
     with_list(mut a, [0, 1, 2])
     open_list(mut a, 0)
     on_held(mut a, 0, .Remove)
-    does(mut a, .Do(.Library))
+    does(mut a, .Part(.Lists))
     does(mut a, .Tile(tile_of(a, .New)))
     name(mut a, "New")
     does(mut a, .Undo)
     assert a.kept.lists.len() == 2 && a.kept.lists[0].name == "New"
     // Added to; the added one is held when the adding is taken back.
-    does(mut a, .Do(.Library))
-    does(mut a, .Do(.Songs))
+    does(mut a, .Part(.Lists))
+    does(mut a, .Part(.Songs))
     on_held(mut a, 3, .AddTo)
     does(mut a, .To(tile_to(a, .List(1))))
     open_list(mut a, 1)
@@ -187,8 +187,8 @@ test "an undo takes away neither a playlist made since nor what is held or picke
     assert a.held is .None && a.pages[1].songs.len() == 2
     whole(a)
     // A playlist is picked from while its making is taken back.
-    does(mut a, .Do(.Library))
-    does(mut a, .Do(.Songs))
+    does(mut a, .Part(.Lists))
+    does(mut a, .Part(.Songs))
     on_held(mut a, 0, .AddTo)
     does(mut a, .To(tile_to(a, .New)))
     name(mut a, "Third")
@@ -230,7 +230,7 @@ fn obey(mut a: App, mut phone: Vec<str>) {
 test "play next goes in after what plays, on the last song too, and starts when nothing does" {
     let a = holding(made(1, 4))?
     let phone: Vec<str> = []
-    does(mut a, .Do(.Songs))
+    does(mut a, .Part(.Songs))
     on_held(mut a, 2, .After)
     obey(mut a, mut phone)
     assert phone == ["phone:2"] && a.playing == .Some(2)
@@ -248,10 +248,10 @@ test "play next goes in after what plays, on the last song too, and starts when 
 test "undoing play next leaves what the player has come to, and a new queue alone" {
     let a = holding(made(2, 3))?
     let phone: Vec<str> = []
-    does(mut a, .Do(.Songs))
+    does(mut a, .Part(.Songs))
     does(mut a, .Song(0))
     obey(mut a, mut phone)
-    does(mut a, .Do(.Albums))
+    does(mut a, .Part(.Albums))
     does(mut a, .Tile(tile_of(a, .Album(0))))
     does(mut a, .Do(.After))
     player_at(mut a, "phone:3", 1)
@@ -263,4 +263,70 @@ test "undoing play next leaves what the player has come to, and a new queue alon
     a.wishes.clear()
     does(mut a, .Undo)
     assert a.wishes.is_empty() && a.queue.len() == 3
+}
+
+fn names_of(all: Vec<bloodbeat.sources.Artist>) -> Vec<str> { [x.name.clone() for x in all] }
+
+fn by(n: u64, artist: str) -> bloodbeat.sources.Song { bloodbeat.sources.Song { id: "phone:$n", title: "Song $n", artist: artist.clone(), album: "al", record: "Record", number: n + 1 } }
+
+test "an artist's text is taken apart where it surely names several, and a band with & is one when the library knows it" {
+    let a = holding([by(0, "Simon & Garfunkel"), by(1, "Ana feat. Bo; Cy"), by(2, "Little Feat")])?
+    assert names_of(a.named_by("Simon & Garfunkel", "", [])) == ["Simon & Garfunkel"]
+    assert names_of(a.named_by("Ike & Tina", "", [])) == ["Ike & Tina", "Ike", "Tina"]
+    assert names_of(a.named_by("Dee Ft. Bo featuring Dee", "", [])) == ["Dee", "Bo"]
+    assert names_of(a.named_by("Little Feat", "", [])) == ["Little Feat"]
+    // One with an id is one, whatever the name looks like.
+    assert names_of(a.named_by("Ike & Tina", "youtube:i", [])) == ["Ike & Tina"]
+    // The library has each of them, with the song.
+    assert [x.name.clone() for x in a.artists] == ["Simon & Garfunkel", "Ana", "Bo", "Cy", "Little Feat"]
+    a.go(.Artist("Bo"))
+    assert [a.tracks[i].id.clone() for i in a.pages[a.pages.len() - 1].songs] == ["phone:1"]
+}
+
+test "an artist's name opens the artist from the player at the first tap, and back leads to the player" {
+    let a = holding(made(1, 2))?
+    let with_id = bloodbeat.sources.Song { id: "youtube:a", title: "A", artist: "Far One", artist_id: "youtube:UC1" }
+    let without = bloodbeat.sources.Song { id: "youtube:b", title: "B", artist: "Far Two" }
+    let _ = a.meet(with_id)
+    let _ = a.meet(without)
+    for id in ["phone:0", "youtube:a", "youtube:b"] {
+        a.pages.truncate(1)
+        player_at(mut a, id, 0)
+        does(mut a, .Open)
+        does(mut a, .Who(.Playing))
+        if id == "youtube:b" {
+            assert a.pages.len() == 2
+            let n = a.artist_question ?? std.u64.MAX
+            let found = bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UC2", name: "Far Two" }] }
+            a.answered(n, std.json.encode<bloodbeat.sources.Answer>(bloodbeat.sources.Answer { found: move found }))
+        }
+        assert a.pages.len() == 3
+        if id == "phone:0" { assert a.top_place() is .Artist("Artist 0") }
+        if id == "youtube:a" { assert a.top_place() is .Far("youtube:UC1") }
+        if id == "youtube:b" { assert a.top_place() is .Far("youtube:UC2") }
+        does(mut a, .Back)
+        assert a.top_place() is .Player
+    }
+}
+
+test "several artists of one song are offered where the menu is, and the choice shuts again" {
+    let a = holding(made(1, 2))?
+    let both: Vec<bloodbeat.sources.Artist> = [bloodbeat.sources.Artist { id: "youtube:UC1", name: "Ana" }, bloodbeat.sources.Artist { id: "", name: "Artist 0" }]
+    let _ = a.meet(bloodbeat.sources.Song { id: "youtube:d", title: "Duet", artist: "Ana, Artist 0", artists: move both })
+    player_at(mut a, "youtube:d", 0)
+    does(mut a, .Who(.Playing))
+    assert a.picking is .Some(p) && p.artists.len() == 2 && a.open() && a.pages.len() == 1
+    // A tap on a name while it is open only shuts it.
+    does(mut a, .Who(.Playing))
+    later(mut a, 220)
+    assert a.picking is .None && a.pages.len() == 1
+    does(mut a, .Who(.Playing))
+    does(mut a, .To(tile_to(a, .FarArtist(0))))
+    assert a.top_place() is .Far("youtube:UC1")
+    does(mut a, .Back)
+    assert a.pages.len() == 1
+    // The one the folder has goes to the folder's page.
+    does(mut a, .Who(.Playing))
+    does(mut a, .To(tile_to(a, .FarArtist(1))))
+    assert a.top_place() is .Artist("Artist 0")
 }

@@ -1,0 +1,237 @@
+namespace bloodbeat.core
+
+fn phones(of: Vec<u64>) -> Vec<str> { ["phone:$i" for i in of] }
+
+/// `n` songs of one album in the queue, the one at `at` playing, and the queue's page open.
+fn playing(n: u64, at: u64) -> App fails { std.json.Bad } {
+    let a = holding(made(1, n))?
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(at))
+    does(mut a, .Queue)
+    a.wishes.clear()
+    a
+}
+
+/// Chooses this in the menu of the song at `i` of the queue's page.
+fn chooses(mut a: App, i: u64, act: Act) {
+    does(mut a, .More(i))
+    does(mut a, .Do(act))
+}
+
+fn similar_asked(a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for n in a.questions.keys_view() {
+        if a.questions.get_view(n) is .Some(q) && q.what == "similar" { out.push(n) }
+    }
+    out
+}
+
+fn found(mut a: App, n: u64, move songs: Vec<bloodbeat.sources.Song>, trouble: str) {
+    let answer = bloodbeat.sources.Answer { found: bloodbeat.sources.Found { songs: move songs }, trouble: trouble.clone() }
+    a.answered(n, std.json.encode<bloodbeat.sources.Answer>(answer))
+}
+
+fn like(id: str, title: str) -> bloodbeat.sources.Song { bloodbeat.sources.Song { id: id.clone(), title: title.clone(), artist: "Artist 0" } }
+
+test "the queue shows what plays, then what comes; a tap jumps there, and on what plays only resumes" {
+    let a = playing(5, 1)?
+    assert a.pages[1].songs == [1, 2, 3, 4]
+    does(mut a, .Song(0))
+    assert a.wishes.is_empty()
+    does(mut a, .Pause)
+    a.wishes.clear()
+    does(mut a, .Song(0))
+    assert !a.paused && a.wishes == [Wish.Toggle]
+    a.wishes.clear()
+    does(mut a, .Song(2))
+    assert a.wishes == [Wish.Jump(3)] && a.at == 3 && a.playing == .Some(3) && a.ms == 0 && !a.last
+    assert a.pages[1].songs == [3, 4]
+}
+
+test "play next, remove and clear change the queue, and Undo puts it back" {
+    let a = playing(5, 1)?
+    chooses(mut a, 3, .After)
+    assert a.queue == phones([0, 1, 4, 2, 3]) && a.wishes == [Wish.Arrange(1)] && a.held is .None
+    assert a.undo is .Some(u) && u.says == "Moved"
+    does(mut a, .Undo)
+    assert a.queue == phones([0, 1, 2, 3, 4]) && a.at == 1
+    a.wishes.clear()
+    chooses(mut a, 2, .Remove)
+    assert a.queue == phones([0, 1, 2, 4]) && a.wishes == [Wish.Arrange(1)] && a.pages[1].songs == [1, 2, 4]
+    does(mut a, .Undo)
+    assert a.queue == phones([0, 1, 2, 3, 4])
+    does(mut a, .Do(.Clear))
+    assert a.queue == phones([1]) && a.at == 0 && a.last && a.pages[1].songs == [1]
+    does(mut a, .Undo)
+    assert a.queue == phones([0, 1, 2, 3, 4]) && a.at == 1 && !a.last
+    // What plays is not taken out.
+    a.wishes.clear()
+    does(mut a, .More(0))
+    a.queue_remove(0)
+    assert a.queue.len() == 5 && a.wishes.is_empty()
+}
+
+test "Undo after the player moved on keeps what plays, once" {
+    let a = playing(5, 0)?
+    chooses(mut a, 2, .Remove)
+    player_at(mut a, "phone:1", 1)
+    a.wishes.clear()
+    does(mut a, .Undo)
+    assert a.queue == phones([0, 1, 2, 3, 4]) && a.at == 1 && a.wishes == [Wish.Arrange(1)]
+    // The song moved up is the one that plays now.
+    chooses(mut a, 3, .After)
+    player_at(mut a, "phone:4", 2)
+    does(mut a, .Undo)
+    assert a.queue == phones([0, 1, 4, 2, 3]) && a.at == 2
+    // The player passed the place of the one taken out: it comes after what plays.
+    chooses(mut a, 1, .Remove)
+    player_at(mut a, "phone:3", 3)
+    does(mut a, .Undo)
+    assert a.queue == phones([0, 1, 4, 3, 2]) && a.at == 3 && !a.last
+    // It went back to the song before.
+    chooses(mut a, 1, .Remove)
+    player_at(mut a, "phone:4", 2)
+    does(mut a, .Undo)
+    assert a.queue == phones([0, 1, 4, 3, 2]) && a.at == 2
+}
+
+test "Undo of Clear, after similar songs came and one plays, keeps them" {
+    let a = playing(4, 2)?
+    does(mut a, .Do(.Clear))
+    does(mut a, .Do(.Continue))
+    found(mut a, similar_asked(a)[0], [like("youtube:a", "A"), like("youtube:b", "B")], "")
+    player_at(mut a, "youtube:a", 1)
+    does(mut a, .Undo)
+    assert a.queue == ["phone:0", "phone:1", "phone:2", "youtube:a", "phone:3", "youtube:b"] && a.at == 3
+}
+
+test "a held song is carried to another place, never above what plays" {
+    let a = playing(5, 1)?
+    let _ = a.down(on_song(a, 3))
+    later(mut a, 500)
+    assert a.scroll(-1000.0)
+    let _ = a.up()
+    assert a.queue == phones([0, 1, 4, 2, 3]) && a.wishes == [Wish.Thud, .Arrange(1)] && a.held is .None
+    does(mut a, .Undo)
+    assert a.queue == phones([0, 1, 2, 3, 4])
+    a.wishes.clear()
+    let _ = a.down(on_song(a, 0))
+    later(mut a, 500)
+    assert !a.scroll(80.0)
+    let _ = a.up()
+    assert a.queue == phones([0, 1, 2, 3, 4]) && a.wishes == [Wish.Thud]
+}
+
+test "when the player moves on, an open menu stays with its song" {
+    let a = playing(5, 0)?
+    does(mut a, .More(3))
+    player_at(mut a, "phone:1", 1)
+    assert a.held == .Some(2) && a.pages[1].songs[2] == 3
+    player_at(mut a, "phone:3", 3)
+    assert a.held is .None
+}
+
+test "mixing changes only what comes; off keeps what was put in and taken out since" {
+    let a = playing(8, 2)?
+    does(mut a, .Do(.Mix))
+    assert a.order is .Some(_) && a.wishes == [Wish.Arrange(2)] && a.queue.slice(0, 3) == phones([0, 1, 2])
+    assert a.queue.len() == 8 && a.queue != phones([0, 1, 2, 3, 4, 5, 6, 7])
+    for id in phones([3, 4, 5, 6, 7]) { assert a.queue.contains(id) }
+    let gone = a.queue[3].clone()
+    chooses(mut a, 1, .Remove)
+    // A song already in the queue, to play next once more.
+    does(mut a, .Back)
+    chooses(mut a, 0, .After)
+    does(mut a, .Queue)
+    does(mut a, .Do(.Mix))
+    let want = phones([0, 1, 2, 0])
+    for id in phones([3, 4, 5, 6, 7]) { if id != gone { want.push(id.clone()) } }
+    assert a.order is .None && a.queue == want && a.at == 2
+    // What plays goes on from its own place in the order.
+    does(mut a, .Do(.Mix))
+    does(mut a, .Song(2))
+    let now = a.queue[a.at].clone()
+    does(mut a, .Do(.Mix))
+    assert a.queue == want && a.queue[a.at] == now
+}
+
+test "repeat goes through all, one and off" {
+    let a = playing(2, 1)?
+    a.last = true
+    does(mut a, .Do(.Repeat))
+    assert a.repeat == .All && !a.last
+    does(mut a, .Do(.Repeat))
+    does(mut a, .Do(.RepeatOne))
+    assert a.repeat == .Off && a.last && a.wishes == [Wish.Repeat(.All), .Repeat(.One), .Repeat(.Off)]
+}
+
+test "with Continue off the last songs ask for nothing; with it on, once, and five new ones come" {
+    let a = playing(12, 9)?
+    player_at(mut a, "phone:9", 9)
+    player_at(mut a, "phone:10", 10)
+    assert similar_asked(a).is_empty() && !a.more_comes()
+    does(mut a, .Do(.Continue))
+    player_at(mut a, "phone:11", 11)
+    assert similar_asked(a).len() == 1 && a.more_comes()
+    a.wishes.clear()
+    // The last ten are not heard again, under this id or another; an older one may be.
+    let songs: Vec<bloodbeat.sources.Song> = [like("phone:11", "Song 11"), like("phone:2", "Song 2"), like("youtube:five", "song 5"), like("phone:0", "Song 0")]
+    for i in 1..7 { songs.push(like("youtube:$i", "New $i")) }
+    found(mut a, similar_asked(a)[0], move songs, "")
+    assert a.added == ["phone:0", "youtube:1", "youtube:2", "youtube:3", "youtube:4"]
+    assert a.queue.len() == 17 && a.queue[12] == "phone:0" && a.wishes == [Wish.Add(12)] && !a.last
+}
+
+test "similar songs are not asked for before the last but one, with YouTube off, or while repeating" {
+    let a = playing(12, 9)?
+    a.kept.similar = true
+    player_at(mut a, "phone:9", 9)
+    assert similar_asked(a).is_empty()
+    a.kept.youtube = false
+    player_at(mut a, "phone:10", 10)
+    assert similar_asked(a).is_empty() && !a.more_comes()
+    a.kept.youtube = true
+    does(mut a, .Do(.Repeat))
+    player_at(mut a, "phone:11", 11)
+    assert similar_asked(a).is_empty() && !a.more_comes()
+}
+
+/// An app with these ids as the queue, the one at `at` playing.
+fn queue_of(of: Vec<str>, at: u64) -> App fails { std.json.Bad } {
+    let a = holding(made(1, 4))?
+    let songs = [a.meet(like(id, id)) for id in of]
+    a.start(songs, at)
+    a.wishes.clear()
+    a
+}
+
+test "an episode is not mixed, and nothing similar follows one" {
+    let a = queue_of(["cast:a", "phone:0", "phone:1", "phone:2"], 0)?
+    a.mix()
+    assert a.order is .None && a.queue == ["cast:a", "phone:0", "phone:1", "phone:2"] && a.wishes.is_empty()
+    let b = queue_of(["cast:a"], 0)?
+    b.kept.similar = true
+    b.goes_on()
+    assert similar_asked(b).is_empty() && !b.more_comes()
+}
+
+test "a failure is not asked about again; an answer not wanted any more is dropped" {
+    let a = playing(3, 1)?
+    does(mut a, .Do(.Continue))
+    let first = similar_asked(a)[0]
+    does(mut a, .Do(.Continue))
+    found(mut a, first, [like("youtube:a", "A")], "")
+    assert a.queue.len() == 3
+    // Wanted again, it is asked again.
+    does(mut a, .Do(.Continue))
+    found(mut a, similar_asked(a)[0], [], "offline")
+    player_at(mut a, "phone:2", 2)
+    assert similar_asked(a).is_empty() && !a.more_comes() && a.queue.len() == 3
+    // Another queue meanwhile.
+    let b = playing(3, 1)?
+    does(mut b, .Do(.Continue))
+    let old = similar_asked(b)[0]
+    b.start([0, 1], 0)
+    found(mut b, old, [like("youtube:a", "A")], "")
+    assert b.queue == phones([0, 1])
+}

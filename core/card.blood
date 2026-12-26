@@ -1,0 +1,70 @@
+/// The card of what plays, in the foot of every page but the player's.
+namespace bloodbeat.core
+
+/// The room the sound's source keeps on the artist's line: this much at the most, and never more than half.
+const SOURCE: f32 = 110.0
+
+/// Its cover and names, which open the player (the artist's name opens the artist), and what can be done with it.
+/// `CARD` high.
+fn card(a: App, mut v: ui.View<Msg>, look: Look) {
+    let .Some(i) = a.playing else { return }
+    let t = a.tracks.view_of()[i]
+    // What the cover, the margins and the two buttons leave.
+    let names = std.num.max<f32>(a.width - 16.0 - COVER - 12.0 - 2.0 * 48.0 - 8.0, 0.0)
+    v.row("card", ui.Box { h: .Fixed(CARD), align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 8.0, bottom: 0.0 } }) { mut v =>
+        let wide = COVER + 12.0 + names
+        v.stack("now", ui.Box { w: .Fixed(wide), h: .Fixed(CARD) }) { mut v =>
+            let from = a.from()
+            let phone = phone_id(t.id)
+            let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+            let source: f32 = if from.is_empty() { 0.0 } else {
+                let all = v.measure_text(from, font) + 1.0 + if phone { 16.0 } else { 0.0 }
+                std.num.min<f32>(all, std.num.min<f32>(SOURCE, names / 2.0))
+            }
+            let between: f32 = if from.is_empty() || t.artist.is_empty() { 0.0 } else { 14.0 }
+            let artist = std.num.min<f32>(v.measure_text(t.artist, font) + 1.0, std.num.max<f32>(names - source - between, 0.0))
+            v.row("mark", ui.Box { h: .Fixed(CARD), gap: 12.0, align: .Center }) { mut v =>
+                v.stack("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v =>
+                    if is_cast(t.id) { blank(mut v, .Podcast, COVER, look) } else { shot(a, mut v, .Row, t.cover, COVER, look) }
+                }
+                v.col("words", ui.Box { w: .Fixed(names), gap: 2.0 }) { mut v =>
+                    v.text_box("title", t.title, .Fill, .Fixed(19.0), look.title)
+                    v.row("under", ui.Box { h: .Fixed(17.0), align: .Center }) { mut v =>
+                        if !t.artist.is_empty() { v.text_box("artist", t.artist, .Fixed(artist), .Fixed(17.0), look.soft) }
+                        if between > 0.0 {
+                            let dot = ink(mut v, SOFT, 13.0, ui.FACE_REGULAR, .Center)
+                            v.text_box("dot", "·", .Fixed(between), .Fixed(17.0), dot)
+                        }
+                        if !from.is_empty() {
+                            v.row("from", ui.Box { w: .Fixed(source), h: .Fixed(17.0), gap: 3.0, align: .Center }) { mut v =>
+                                if phone { sign_in(mut v, .Phone, 13.0, SOFT) }
+                                v.text_box("name", from, .Fill, .Fixed(17.0), look.soft)
+                            }
+                        }
+                    }
+                }
+            }
+            let spoken = if t.artist.is_empty() { "Player, ${t.title}" } else { "Player, ${t.title}, ${t.artist}" }
+            v.button_box("press", spoken, .Fixed(wide), .Fixed(CARD), look.press, .Open)
+            if !t.artist.is_empty() {
+                let target = std.num.max<f32>(artist, 48.0)
+                v.col("who", ui.Box { pad: ui.Insets { left: COVER + 12.0, top: CARD - 27.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.button_box("press", "${if is_cast(t.id) { "Folder" } else { "Artist" }}, ${t.artist}", .Fixed(target), .Fixed(27.0), look.press, .Who(.Playing))
+                }
+            }
+        }
+        // An episode is kept in no list: its bin stands there.
+        if is_cast(t.id) { card_button(mut v, "keep", .Bin, .EraseNow, "Delete ${t.title}", look) } else {
+            card_button(mut v, "keep", .AddTo, .Keep, "Add to list", look)
+        }
+        card_button(mut v, "speaker", .Speaker, .Speaker, "Speaker", look)
+    }
+}
+
+/// Narrower than the foot's buttons, so that the names have room.
+fn card_button(mut v: ui.View<Msg>, key: str, sign: Sign, msg: Msg, name: str, look: Look) {
+    v.stack(key, ui.Box { w: .Fixed(48.0), h: .Fixed(CARD) }) { mut v =>
+        v.col("mark", ui.Box { pad: ui.Insets.xy(12.0, (CARD - 24.0) / 2.0) }) { mut v => icon(mut v, sign, 24.0, false, look) }
+        v.button_box("press", name, .Fixed(48.0), .Fixed(CARD), look.press, msg)
+    }
+}

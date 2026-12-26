@@ -10,14 +10,35 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
 - **Every button is within the thumb's reach, on every page:** in the lowest third of the screen, nothing to press at the
   top. A page that does not fill the screen stands on the foot, not under the status bar. Each target is at least 48 dp.
 - Shape says the kind: a square is an album, a circle an artist, a stack a playlist.
-- **The foot is Bloodypipe's,** the same on every page (tried in `build/design/fold/`): a thin line for the song, under it
-  the song and artist (while it is open: the times) with a small arrow between them, then back, pause, next, and the cover
-  of what plays, which opens it. The arrow, tapped or pulled, folds the rest up from behind the line as one piece (320 ms
-  up, 220 ms down): the page's parts, then what can be done with it, then home, search, library, settings.
+- **The foot,** from its top: the arrow, with the held song or what was just done and Undo beside it; the card of what plays, and
+  right under it a thin line for how far it is, without times; back (or search), pause, next, and the queue in the corner. The
+  player, the queue and the lyrics have the song's line on top instead, to move in the song, and the times beside the arrow. On
+  the bottom row, Playlists, Albums, Artists, Songs and Podcasts when available, are one tap away, with the line under the
+  open part only in the library. Pause
+  stands in the same place everywhere. In the player, the queue and the lyrics there is no card.
+- **The player and the library's parts are two areas:** a grey border from edge to edge between them, never in the accent, so that
+  it is not taken for the song's line, with room on both sides. The parts stand clear of Android's bar, and the line under the
+  open one is as far from its word as the word from its sign. The queue's line is right under its button, above the border. On
+  a screen lower than 512 dp only the Library has the parts.
+- **The card,** as Spotify's: the cover, the song's name, below it the artist and where the sound comes from, and at the right
+  Add to list and the speakers (Android's own choice of them). The cover and title open the player; the artist's name opens the artist.
+- **There is always a picture:** where a song has no cover, or it has not come yet, a grey note stands in its place, a
+  microphone for an episode.
+- The arrow, tapped or pulled, folds the menu up from above the card as one piece (320 ms up, 220 ms down), as Bloodypipe's:
+  what can be done with the page, then search and settings.
 - What is chosen in the menu (a part of the library, a section of an artist) or switched on (Shuffle, Repeat, Continue) has
   a short red line under it. Its word keeps the colour of the others: red words are for the song that plays.
+- One colour beside the greys, blood red until the owner chooses another in Settings: Amber, Green, Blue, Violet, Pink. Signs,
+  lines, switches, what plays and the words being sung are in it (`core/colour.blood`); where these pages say red, it is meant.
+  The app's icon stays as it is.
+- **Nothing shows under a finger:** no circle, shape or colour behind an arrow, a button or a row while it is pressed or
+  after. Only the song whose menu is open, or that is carried, has a dark band.
 - **A tap on a song plays it and the page stays,** in every list. The player opens only when it is asked for, by the cover
   at the foot.
+- **A song is its name with the artist right below it,** wherever one appears: the lists, albums, the queue, the card.
+- **An artist's name opens the artist's page wherever it stands:** in the player, on the card, in the lists, on albums and under
+  their covers. Back returns. Where there are several, the menu's place offers them as circles, as it offers playlists for Add
+  to list. In a list the rest of the row still plays the song.
 - Each song has three dots beside it (48 dp wide, as tall as its row; "Options for" and its title to a screen reader). They
   dim the others and fold up what can be done with it: keep, play next, add to a playlist, download, go to the artist. Other
   dots change to their song, the same ones shut it. Holding a song opens nothing: it is for carrying it within a playlist.
@@ -44,6 +65,7 @@ grow upwards from it: the best match nearest the thumb (an artist, large, with p
 A small phone sign marks songs stored on the phone.
 One's own is there at once; the field's line pulses while the rest is fetched. With the keyboard up the foot steps aside.
 Before anything is typed: what was opened from search lately, as covers.
+Putting the keyboard away closes Search too. The keyboard's Enter only makes room for the results; so does coming back from one.
 A tap on a song plays it alone; play by the artist plays the songs found. A song's menu comes up under the field, which
 rises: the keyboard stays, and the page moves only if the song would be covered.
 
@@ -51,12 +73,23 @@ rises: the keyboard stays, and the page moves only if the song would be covered.
 The photo and name, then songs, albums newest first, singles smaller, and similar artists as circles.
 
 ## 4 Album
-The cover across the top with the title, artist and year on it, then the songs with number, phone sign and length; the
-one playing is red. A tap plays from there. Behind the arrow: Save, Play next, Add to list, Download, Artist.
+The cover across the top with the title and artist on it, and in one line under them what it is, its year, how many songs and how
+long ("Album · 2008 · 10 songs · 43 min"). Then the songs with number, phone sign and length; the one playing is in the accent. A
+tap plays from there. Below the last song, what else is known: the day it came out, genre, label, and a few words about it with
+who wrote them. What is not known is left out, never shown as empty; the page never waits or jumps for it.
+Behind the arrow: Save, Play next, Add to list, Download, Artist.
+
+## Podcasts
+From a folder of their own, chosen in Settings; the music never shows them. Once there are any, Podcasts stands with the
+library's parts at the bottom. The page is the folder as it is ordered on the phone: a directory's directories, then its files,
+by name. A tap plays that one episode from where it was left; at its end it stops, and no other starts. Under each name what is left, with
+a thin line; "Heard" at the end. The place is kept all the time, also when the phone kills the app.
+A bin stands where songs have their dots, and on the card: one press deletes the file from the phone, once the six seconds of Undo
+are over. Deleting the one that plays stops it, and nothing else starts. Nothing is ever deleted by itself, and directories never.
 
 ## 5 Library
-Four parts: Playlists, Albums, Artists, Songs, the first when it opens. Here the menu's first row always stands out above
-the line, so a part is one tap. Covers in threes, standing on the foot, the latest nearest the thumb; New is an empty
+Four parts: Playlists, Albums, Artists, Songs, the first when it opens; they stand at the bottom of every page. Covers in
+threes, standing on the foot, the latest nearest the thumb; New is an empty
 stack in the thumb's corner. A phone sign by the name: the whole playlist is on the phone.
 
 ## 6 One playlist
@@ -89,16 +122,18 @@ next stand on the same sides for both hands, on every page.
 ## 8 Settings
 One page of rows standing on the foot, no pages behind it; a tap anywhere on a row changes it.
 - Music from: Music folder, YouTube Music, TorBox (asks for its key), then addons, each on or off; Add an addon takes an
-  address. A held one can be removed, with Undo.
+  address. A held one can be removed, with Undo. The separate Podcast folder needs write access for episode deletion.
 - **The app never looks for music on the phone.** It has none until a folder is chosen, in Android's own list of folders,
   and sees nothing outside it. A part of the library with nothing in it says "Choose your music folder"; a tap opens the list.
 - This phone: Computer (when the library last synced; a tap syncs), Download on Wi-Fi only (on), Similar songs after the
-  queue (off by default: the music stops; the same setting as Continue in the queue), Left hand (mirrors at once).
+  queue (off by default: the music stops; the same setting as Continue in the queue), Left hand (mirrors at once), Colour (six
+  dots, each 48 dp to tap; the chosen one has a ring and a tick, and it changes at once).
 
 ## 9 Lyrics
 A tap on the line being sung in the player opens all of them, large, the line being sung in red and kept in the same place
 as the song goes. The song on top, or back, returns to the player.
-- A tap on a line plays from there. Scrolling by hand stops the following; it goes on four seconds after the last touch.
+- A tap on a line plays from there, a paused song too. Scrolling by hand stops the following; it goes on four seconds after
+  the last touch, or when the song plays again.
 - Behind the arrow: Earlier and Later move the words half a second against the song, remembered for that song. They do not
   change sides with the hand.
 - From lrclib.net (free, no account; it is told the song and artist), the version nearest in length, line by line, kept

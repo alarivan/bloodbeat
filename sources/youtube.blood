@@ -17,6 +17,8 @@ const VIDEOS: str = "EgWKAQIQAWoMEA4QChADEAQQCRAF"
 const MOST: u64 = 1000
 /// A version further than this from the song's length is another recording.
 const NEAR: u64 = 5000
+/// No more songs like one are given than this.
+const ALIKE: u64 = 25
 /// Words in a title that make it another recording.
 const VERSIONS: [str; 10] = [" live ", " remix ", " cover ", " karaoke ", " instrumental ", " acoustic ", " sped up ", " slowed ", " nightcore ", " demo "]
 
@@ -25,7 +27,7 @@ const ARTIST: str = "MUSIC_PAGE_TYPE_ARTIST"
 const PLAYLIST: str = "MUSIC_PAGE_TYPE_PLAYLIST"
 
 @derive(Copy, Eq)
-priv enum Step { Songs, Rest, More, Album, Artist, Top, List, ListMore, Visitor, Player, Isrc, Named, Videos }
+priv enum Step { Songs, Rest, More, Album, Artist, Top, List, ListMore, Visitor, Player, Isrc, Named, Videos, Radio }
 
 pub struct Ask {
     priv step: Step
@@ -33,11 +35,13 @@ pub struct Ask {
     priv key: str
     /// The song looked for, when matching.
     priv want: bloodbeat.sources.Song
+    /// The match is only the way to the songs like it.
+    priv like: bool
     priv found: bloodbeat.sources.Found
 }
 
 fn ask(step: Step, key: str) -> Ask {
-    Ask { step, key: key.clone(), want: bloodbeat.sources.Song { id: "", title: "", artist: "" }, found: bloodbeat.sources.Found {} }
+    Ask { step, key: key.clone(), want: bloodbeat.sources.Song { id: "", title: "", artist: "" }, like: false, found: bloodbeat.sources.Found {} }
 }
 
 fn bare(id: str) -> str { if id.starts_with("youtube:") { id[8..id.len()].clone() } else { id.clone() } }
@@ -59,6 +63,14 @@ pub fn stream(song: bloodbeat.sources.Song) -> Ask { ask(.Visitor, bare(song.id)
 pub fn r#match(song: bloodbeat.sources.Song) -> Ask {
     let a = ask(if song.isrc.is_empty() { .Named } else { .Isrc }, "")
     a.want = song.clone()
+    a
+}
+
+/// Songs like this one, from its radio. One from elsewhere is first looked for here, as `match` does.
+pub fn similar(song: bloodbeat.sources.Song) -> Ask {
+    if song.id.starts_with("youtube:") { return ask(.Radio, bare(song.id)) }
+    let a = r#match(song)
+    a.like = true
     a
 }
 
@@ -105,6 +117,7 @@ fn Ask.request(t: Ask) -> bloodbeat.sources.Request {
         .Isrc => found_by("\"${t.want.isrc}\"", SONGS),
         .Named => found_by("${t.want.artist} ${t.want.title}", SONGS),
         .Videos => found_by("${t.want.artist} ${t.want.title}", VIDEOS),
+        .Radio => web("next", "\"videoId\":${std.json.encode(t.key)},\"playlistId\":${std.json.encode("RDAMVM${t.key}")}"),
     }
 }
 
@@ -250,12 +263,25 @@ fn Ask.browsed(mut t: Ask, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.
             add_songs(mut songs, p)
             if pick(t.want, songs, t.step == .Isrc, t.step == .Videos) is .Some(i) {
                 let song = songs[i].clone()
+                if t.like {
+                    t.key = bare(song.id)
+                    return t.next(.Radio)
+                }
                 if t.step == .Isrc { song.isrc = t.want.isrc.clone() }
                 t.found.songs.push(move song)
                 return t.done()
             }
             if t.step == .Videos { fail .Nothing }
             t.next(if t.step == .Isrc { .Named } else { .Videos })
+        }
+        .Radio => {
+            let own = "youtube:${t.key}"
+            for i in 0..p.radio.len() {
+                if t.found.songs.len() >= ALIKE { break }
+                if radio_song(p.radio[i]) is .Some(s) && s.id != own { t.found.songs.push(s.clone()) }
+            }
+            if t.found.songs.is_empty() { fail .Nothing }
+            t.done()
         }
         .Visitor | .Player => fail .Unreadable,
     }
@@ -273,6 +299,14 @@ fn Ask.album_page(mut t: Ask, p: Page) fails { bloodbeat.sources.Trouble } {
         year: if parts.is_empty() { 0 } else { year(parts[parts.len() - 1]) },
         kind: if !parts.is_empty() && is_single(parts[0]) { .Single } else { .Album },
     }
+    let word = if parts.is_empty() { "" } else { std.text.lower(parts[0]) }
+    let (words, by) = credited(text(head.description.music_description_shelf_renderer.description))
+    t.found.about = .Some(bloodbeat.sources.About {
+        date: if album.year > 0 { "${album.year}" } else { "" },
+        kind: if word == "album" || word == "single" || word == "ep" { move word } else { "" },
+        text: move words,
+        by: move by,
+    })
     for i in 0..p.items.len() {
         let .Some(song) = song(p.items[i]) else { continue }
         song.album = album.id.clone()
@@ -282,6 +316,7 @@ fn Ask.album_page(mut t: Ask, p: Page) fails { bloodbeat.sources.Trouble } {
         if song.artist.is_empty() {
             song.artist = album.artist.clone()
             song.artist_id = album.artist_id.clone()
+            song.artists = artists(head.strapline_text_one, 0)
         }
         t.found.songs.push(move song)
     }
@@ -336,6 +371,15 @@ fn place(mut found: bloodbeat.sources.Found, nav: Nav, move name: str, about: Te
 
 fn is_single(word: str) -> bool { word == "Single" || word == "EP" }
 
+/// A description without its last paragraph, and whom that names when it is "From Wikipedia (address) under …".
+fn credited(all: str) -> (str, str) {
+    let whole = all.trim()
+    let at = std.text.rfind(whole, "\n\nFrom ") catch { std.NotFound { .. } => return (whole.clone(), "") }
+    let line = whole[at + 7..whole.len()].clone()
+    let end = line.find(" (http") catch { std.NotFound { .. } => return (whole.clone(), "") }
+    (whole[0..at].trim().clone(), line[0..end].clone())
+}
+
 fn add_songs(mut songs: Vec<bloodbeat.sources.Song>, p: Page) {
     for i in 0..p.items.len() {
         if song(p.items[i]) is .Some(s) { songs.push(s.clone()) }
@@ -371,11 +415,39 @@ fn song(item: Item) -> Option<bloodbeat.sources.Song> {
         title: column(item, 0),
         artist: if at < parts.len() { parts[at].clone() } else { "" },
         artist_id: linked(about, ARTIST),
+        artists: artists(about, at),
         album: move album,
         record: move record,
         cover: cover(item.thumbnail),
         number: std.num.parse_u64(text(item.index)) ?? 0,
         ms,
+    })
+}
+
+/// A song of a radio; none for one that cannot be played.
+fn radio_song(row: Panel) -> Option<bloodbeat.sources.Song> {
+    if row.video_id.is_empty() || row.unplayable_text.is_some() { return .None }
+    // As "Artist • Album • 2013", or "Channel • 60M views • …" for a video.
+    let about = row.long_byline_text.clone()
+    let parts = text(about).split(" • ")
+    let album = ""
+    let record = ""
+    for r in 0..about.runs.len() {
+        if about.runs[r].navigation_endpoint is .Some(nav) && page_type(nav) == ALBUM && nav.browse_endpoint is .Some(to) {
+            album = "youtube:${to.browse_id}"
+            record = about.runs[r].text.clone()
+        }
+    }
+    .Some(bloodbeat.sources.Song {
+        id: "youtube:${row.video_id}",
+        title: text(row.title),
+        artist: if parts.is_empty() { "" } else { parts[0].clone() },
+        artist_id: linked(about, ARTIST),
+        artists: artists(about, 0),
+        album: move album,
+        record: move record,
+        cover: cover(Thumb { music_thumbnail_renderer: Pictures { thumbnail: row.thumbnail.clone() } }),
+        ms: clock(text(row.length_text)),
     })
 }
 
@@ -401,14 +473,37 @@ fn page_type(nav: Nav) -> str {
     ""
 }
 
+/// The id of the page of this type that `run` leads to; empty when it leads to none.
+fn leads(run: Run, kind: str) -> str {
+    if run.navigation_endpoint is .Some(nav) && page_type(nav) == kind && nav.browse_endpoint is .Some(to) {
+        return "youtube:${to.browse_id}"
+    }
+    ""
+}
+
 /// The id of the first of `t`'s words that leads to a page of this type.
 fn linked(t: Text, kind: str) -> str {
     for i in 0..t.runs.len() {
-        if t.runs[i].navigation_endpoint is .Some(nav) && page_type(nav) == kind && nav.browse_endpoint is .Some(to) {
-            return "youtube:${to.browse_id}"
-        }
+        let id = leads(t.runs[i], kind)
+        if !id.is_empty() { return id }
     }
     ""
+}
+
+/// Each artist in the `at`th part of a line between dots, when it names more than one; one without a page has no id.
+fn artists(about: Text, at: u64) -> Vec<bloodbeat.sources.Artist> {
+    let all: Vec<bloodbeat.sources.Artist> = []
+    let part: u64 = 0
+    for i in 0..about.runs.len() {
+        let name = about.runs[i].text.clone()
+        if name == " • " {
+            part += 1
+        } else if part == at && name != ", " && name != " & " {
+            all.push(bloodbeat.sources.Artist { id: leads(about.runs[i], ARTIST), name: move name })
+        }
+    }
+    if all.len() < 2 { all.clear() }
+    all
 }
 
 /// `1:02:03` in ms; 0 for anything else.
@@ -526,6 +621,7 @@ priv fn pick(want: bloodbeat.sources.Song, songs: [bloodbeat.sources.Song], by_i
 priv struct Page {
     items: Vec<Item> = []
     tiles: Vec<Tile> = []
+    radio: Vec<Panel> = []
     card: Option<Card> = .None
     head: Option<Head> = .None
     /// The rest of a playlist, and of a search.
@@ -551,6 +647,11 @@ fn walk(mut json: std.json.Pull, mut out: Page) fails { std.json.Bad } {
                 let .Some(key) = json.next_field_key()? else { break }
                 if std.json.key_eq(key, "musicResponsiveListItemRenderer") {
                     out.items.push(json.decode<Item>()?)
+                } else if std.json.key_eq(key, "playlistPanelVideoRenderer") {
+                    out.radio.push(json.decode<Panel>()?)
+                } else if std.json.key_eq(key, "counterpart") {
+                    // The same song's video, or its audio: the one beside it is enough.
+                    json.skip_value()?
                 } else if std.json.key_eq(key, "musicTwoRowItemRenderer") {
                     let two = json.decode<Two>()?
                     out.tiles.push(Tile { two: move two, single: out.singles })
@@ -590,6 +691,18 @@ priv struct Item {
     navigation_endpoint: Option<Nav> = .None
     music_item_renderer_display_policy: str = ""
     index: Text = Text {}
+}
+
+/// A row of a radio.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Panel {
+    video_id: str = ""
+    title: Text = Text {}
+    long_byline_text: Text = Text {}
+    length_text: Text = Text {}
+    thumbnail: Sizes = Sizes {}
+    unplayable_text: Option<Text> = .None
 }
 
 @derive(std.Json)
@@ -676,7 +789,15 @@ priv struct Head {
     strapline_text_one: Text = Text {}
     thumbnail: Thumb = Thumb {}
     facepile: Facepile = Facepile {}
+    description: Described = Described {}
 }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Described { music_description_shelf_renderer: Shelf = Shelf {} }
+
+@derive(std.Json)
+priv struct Shelf { description: Text = Text {} }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")

@@ -1,10 +1,15 @@
 package app.bloodbeat;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Region;
+import android.media.MediaRouter2;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.provider.Settings;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
 
 import org.bloodlang.ui.BloodView;
@@ -16,6 +21,8 @@ public final class MainActivity extends Activity {
     }
 
     private BloodView screen;
+    /** The screen's width in dp while the keyboard is up under a window that has the keys; else 0. */
+    private int typing;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -33,6 +40,11 @@ public final class MainActivity extends Activity {
                 empty.setEmpty();
                 return true;
             }
+
+            @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+                keyboard(insets);
+                return super.onApplyWindowInsets(insets);
+            }
         };
         whole.addView(screen);
         setContentView(whole);
@@ -44,17 +56,87 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         // Not before it is attached: Blood is not there to be told.
-        screen.post(() -> Music.read(getApplicationContext()));
+        screen.post(() -> {
+            Music.read(getApplicationContext());
+            Podcasts.read(getApplicationContext());
+        });
+    }
+
+    private boolean up(WindowInsets insets) {
+        return insets != null && insets.getInsets(WindowInsets.Type.ime()).bottom >= 96 * getResources().getDisplayMetrics().density;
+    }
+
+    /** Tells Blood when the keyboard is put away by hand: the window still has the keys and was not turned. */
+    private void keyboard(WindowInsets insets) {
+        int width = getResources().getConfiguration().screenWidthDp;
+        if (hasWindowFocus() && up(insets)) typing = width;
+        else if (typing != 0 && !insets.isVisible(WindowInsets.Type.ime())) {
+            int was = typing;
+            typing = 0;
+            // Leaving the app hides it too, and Android may say so before it says the window lost the keys.
+            screen.postDelayed(() -> {
+                WindowInsets now = screen.getRootWindowInsets();
+                if (hasWindowFocus() && getResources().getConfiguration().screenWidthDp == was && now != null
+                        && !now.isVisible(WindowInsets.Type.ime())) Phone.tell(Phone.KEYBOARD, new byte[0]);
+            }, 200);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        typing = 0;
+        // It may still be up from before, with no new insets to say so.
+        if (has) screen.postDelayed(() -> {
+            if (hasWindowFocus() && up(screen.getRootWindowInsets())) typing = getResources().getConfiguration().screenWidthDp;
+        }, 300);
+    }
+
+    /** Android's own choice of where this app's sound comes out. */
+    void speaker() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            if (MediaRouter2.getInstance(this).showSystemOutputSwitcher()) return;
+        } else if (Build.VERSION.SDK_INT >= 31) {
+            sendBroadcast(new Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG").setPackage("com.android.systemui")
+                    .putExtra("package_name", getPackageName()));
+            return;
+        } else if (opened(new Intent("com.android.settings.panel.action.MEDIA_OUTPUT")
+                .putExtra("com.android.settings.panel.extra.PACKAGE_NAME", getPackageName()))) return;
+        opened(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+    }
+
+    private boolean opened(Intent intent) {
+        try {
+            startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            return false;
+        }
     }
 
     /** Android's own list of folders: what is chosen there is all the app may see. */
     void ask() {
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI,
-                DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")), 0);
+        startActivityForResult(folders("primary:Music"), 0);
+    }
+
+    /** The podcasts' folder; written to, as episodes are deleted from it. */
+    void askPodcasts() {
+        startActivityForResult(folders("primary:Podcasts").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION), 1);
+    }
+
+    private static Intent folders(String at) {
+        return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", at));
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
-        if (result == RESULT_OK && data != null && data.getData() != null) Music.choose(getApplicationContext(), data.getData());
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        if (request == 0) Music.choose(getApplicationContext(), data.getData());
+        else {
+            Podcasts.choose(getApplicationContext(), data);
+            // The music leaves out what is now the podcasts'.
+            Music.read(getApplicationContext());
+        }
     }
 
     @Override protected void onDestroy() {

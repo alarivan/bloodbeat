@@ -1,0 +1,219 @@
+/// The words of the song that plays: fetched, followed, moved against the song.
+namespace bloodbeat.core
+
+/// How far the words of a song are moved, in ms; later is more.
+@derive(std.Json)
+pub struct Shift { pub id: str, pub ms: i64 }
+
+/// One press of Earlier or Later.
+const NUDGE: i64 = 500
+/// How many songs' shifts are written down, and how many songs' words are held in memory.
+const SHIFTS: u64 = 500
+const HELD_WORDS: u64 = 8
+/// After a finger moved the words they stay this long.
+const FREE_NS: u64 = 4_000_000_000
+/// How long the words take to move on to a line.
+const GLIDE_NS: u64 = 320_000_000
+/// The player's time may come this much behind what was counted on; the line must not go back for it.
+const HAIR_MS: i64 = 250
+/// On their page: the song under the status bar, the fade under it, and the least height of a line.
+const HEAD: f32 = 64.0
+const FADE: f32 = 32.0
+const SHORT: f32 = 48.0
+/// The height of one line of all the words.
+const LARGE: f32 = 32.0
+
+/// What a source said of a song's words. None of them when `lines` is empty.
+struct Known {
+    id: str
+    waits: bool = true
+    /// Nothing came back: asked again when a page is opened anew.
+    failed: bool = false
+    timed: bool = false
+    lines: Vec<bloodbeat.sources.Line> = []
+}
+
+/// What is known of songs' words, and where the playing one's stand.
+struct Words {
+    known: Vec<Known> = []
+    /// The song that `line` and `pos` are of.
+    id: str = ""
+    /// The line being sung.
+    line: Option<u64> = .None
+    /// What stands at the reading place, in lines: 2.5 is half way down the third. Lines, not dp, since only drawing can
+    /// measure how high each is.
+    pos: f32 = 0.0
+    from: f32 = 0.0
+    to: f32 = 0.0
+    since: u64 = 0
+    /// Until then a finger's scroll holds the following off.
+    free: u64 = 0
+    /// Which page was on top last: 1 the player, 2 the words, 0 another.
+    page: u8 = 0
+    awake: bool = false
+}
+
+/// A frame is due. Asks for the words of a song shown for the first time, and follows them. True when what is seen changed.
+fn App.words_tick(mut a: App) -> bool {
+    let page: u8 = match a.top_place() { .Player => 1, .Words => 2, _ => 0 }
+    if page != a.words.page {
+        a.words.page = page
+        if page != 0 { a.words.known.retain({ x => !x.failed }) }
+    }
+    if page == 0 { return false }
+    let .Some(i) = a.playing else { return false }
+    let changed = false
+    if a.words.id != a.tracks[i].id {
+        a.words.id = a.tracks[i].id.clone()
+        a.words.line = .None
+        a.words.pos = 0.0
+        a.words.to = 0.0
+        a.words.free = 0
+        changed = true
+    }
+    a.words_ask(i)
+    let .Some(k) = a.words_now() else { return changed }
+    if a.words.known[k].timed {
+        let t = a.ms_now().to_i64() - a.words_moved(a.words.id)
+        let line = if t < 0 { Option<u64>.None } else { bloodbeat.sources.lrclib.at(a.words.known[k].lines, t.to_u64()) }
+        let next = if line is .Some(l) { l + 1 } else { 0 }
+        if !a.paused && a.words.line is .Some(was) && was == next && was < a.words.known[k].lines.len() && a.words.known[k].lines[was].ms.to_i64() - t <= HAIR_MS {
+            line = .Some(was)
+        }
+        if line != a.words.line { a.words.line = line; changed = true }
+        let to = (line ?? 0).to_f32()
+        if page == 2 && a.clock >= a.words.free && a.words.to != to {
+            a.words.from = a.words.pos
+            a.words.to = to
+            a.words.since = a.clock
+        }
+    }
+    if a.words.pos != a.words.to {
+        let q = if a.reduced { 1.0 } else { std.num.min<f32>(a.clock.saturating_sub(a.words.since).to_f32() / GLIDE_NS.to_f32(), 1.0) }
+        let left = 1.0 - q
+        a.words.pos = if q >= 1.0 { a.words.to } else { a.words.to - (a.words.to - a.words.from) * left * left * left }
+        changed = true
+    }
+    changed
+}
+
+/// Once for a song, and not for one the source cannot be told of.
+fn App.words_ask(mut a: App, i: u64) {
+    // A podcast is talk: there is nothing to sing along to.
+    if is_cast(a.words.id) || a.words.known.any({ x => x.id == a.words.id }) { return }
+    if a.tracks[i].title.is_empty() || a.tracks[i].artist.is_empty() { return }
+    // The length tells which version the times are of; the player is about to say it.
+    if a.tracks[i].ms == 0 && a.waits { return }
+    let song = a.tracks.view_of()[i].clone()
+    let _ = a.question(bloodbeat.sources.Question { source: "lrclib", what: "lyrics", song: .Some(move song) })
+    a.words.known.push(Known { id: a.words.id.clone() })
+    if a.words.known.len() > HELD_WORDS { let _ = a.words.known.remove(0) catch { std.NotFound { .. } => return } }
+}
+
+/// The place in `Words.known` of the playing song's words, when it has some.
+fn App.words_now(a: App) -> Option<u64> {
+    let .Some(i) = a.playing else { return .None }
+    for k in 0..a.words.known.len() {
+        if a.words.known[k].id == a.tracks[i].id && !a.words.known[k].lines.is_empty() { return .Some(k) }
+    }
+    .None
+}
+
+/// Whether it has to be told of every frame.
+fn App.words_busy(a: App) -> bool {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    if p.place is .Words && a.words.pos != a.words.to { return true }
+    if !(p.place is .Player | .Words) || a.paused || a.waits { return false }
+    a.words_now() is .Some(k) && a.words.known[k].timed
+}
+
+fn App.receive_words(mut a: App, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
+    let .Some(song) = q.song else { return }
+    for x in mut a.words.known {
+        if x.id != song.id { continue }
+        x.waits = false
+        x.failed = !answer.trouble.is_empty() && answer.trouble != "nothing"
+        let .Some(words) = answer.found.lyrics else { continue }
+        x.timed = !words.lines.is_empty()
+        if x.timed {
+            x.lines = words.lines.clone()
+        } else if !words.plain.is_empty() {
+            x.lines = [bloodbeat.sources.Line { ms: 0, text: line.trim() } for line in words.plain.split("\n")]
+        }
+    }
+}
+
+/// About how high a line is drawn, to keep the words under a moving finger.
+// shortcut: by its letters, as scrolling cannot measure; a line that wraps otherwise passes a little fast or slow.
+fn App.words_rough(a: App, text: str) -> f32 {
+    let letters = 0.0f32
+    for _c in text.chars() { letters += 1.0 }
+    let wide = std.num.max<f32>(a.width - 2.0 * SIDES, 1.0)
+    let rows = std.f32.ceil(letters * 12.0 / wide)
+    std.num.max<f32>(rows * LARGE + 16.0, SHORT)
+}
+
+/// A finger drags all the words, or they glide on after it. True when they moved.
+fn App.words_scroll(mut a: App, dy: f32) -> bool {
+    let .Some(k) = a.words_now() else { return false }
+    let last = a.words.known[k].lines.len() - 1
+    let j = std.num.min<u64>(a.words.pos.to_u64(), last)
+    let pos = std.num.clamp<f32>(a.words.pos + dy / a.words_rough(a.words.known[k].lines[j].text), 0.0, last.to_f32())
+    let moved = pos != a.words.pos
+    a.words.pos = pos
+    a.words.to = pos
+    a.words.free = a.clock + FREE_NS
+    moved
+}
+
+/// The line at this place was tapped.
+fn App.words_tap(mut a: App, i: u64) {
+    if a.open() { return a.shut() }
+    let .Some(k) = a.words_now() else { return }
+    if !a.words.known[k].timed || i >= a.words.known[k].lines.len() { return }
+    let to = a.words.known[k].lines[i].ms.to_i64() + a.words_moved(a.words.known[k].id)
+    let ms = if to < 0 { 0 } else { to.to_u64() }
+    a.ms = if a.length > 0 { std.num.min<u64>(ms, a.length) } else { ms }
+    a.told = a.clock
+    a.wishes.push(.Seek(a.ms))
+    if a.paused { a.paused = false; a.wishes.push(.Toggle) }
+    a.words.line = .Some(i)
+    a.words.free = 0
+}
+
+/// How far this song's words are moved.
+fn App.words_moved(a: App, id: str) -> i64 {
+    for s in a.kept.shifts { if s.id == id { return s.ms } }
+    0
+}
+
+/// Half a second earlier or later against the song.
+fn App.words_shift(mut a: App, later: bool) {
+    let .Some(i) = a.playing else { return }
+    let id = a.tracks[i].id.clone()
+    let ms = a.words_moved(id) + (if later { NUDGE } else { -NUDGE })
+    a.kept.shifts.retain({ s => s.id != id })
+    if ms != 0 {
+        a.kept.shifts.push(Shift { id: move id, ms })
+        if a.kept.shifts.len() > SHIFTS { let _ = a.kept.shifts.remove(0) catch { std.NotFound { .. } => return } }
+    }
+    a.wishes.push(.Keep)
+    // A step back asked for is not the player's time falling behind.
+    a.words.line = .None
+    let far = (if ms < 0 { -ms } else { ms }).to_u64()
+    let secs = "${far / 1000}${if far % 1000 == 0 { "" } else { ".5" }}"
+    let says = if ms == 0 { "Lyrics as they came" } else { "Lyrics $secs s ${if ms > 0 { "later" } else { "earlier" }}" }
+    a.done(says, .None, .None)
+}
+
+/// The page of the words was opened, or left.
+fn App.words_shown(mut a: App, on: bool) {
+    if on == a.words.awake { return }
+    a.words.awake = on
+    a.wishes.push(.Awake(on))
+    if !on { return }
+    // It opens at the line being sung, not on the way there.
+    a.words.pos = (a.words.line ?? 0).to_f32()
+    a.words.to = a.words.pos
+    a.words.free = 0
+}

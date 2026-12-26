@@ -8,20 +8,24 @@ length beside the id. A cover is an address, on the phone or the web.
 - The music in the one folder the owner chose (`Music.java`, by Android's folder access; not MediaStore, which has every sound
   on the phone). What the files say of themselves is kept, so that only a changed file is opened again.
 - **YouTube Music** (`youtube.blood`): search, albums, artists, playlists, streams, and finding a song known from elsewhere.
-  It is asked as its website: a request with Android's own name gets a page without the songs' lengths.
+  It is asked as its website: a request with Android's own name gets a page without the songs' lengths. Also songs like one song
+  (its radio), for the queue's end, and the few words an album's page has about it.
 - **Eclipse addons** (`eclipse.blood`), all of the protocol: manifest, search, stream, album, artist, playlist, resolve-isrc,
   resolve and catalog. An addon is added by its address in Settings. Playlists play in the app from a practice addon written
   after the documentation; resolve-isrc, resolve and catalog were only seen in the documentation, the rest at a real addon.
   No page shows a catalog yet: its rows belong on Home. HLS and DASH streams do not play.
 - **TorBox** (`torbox.blood`): plays what is in the owner's account. It has no search any more, so it finds nothing new by
   itself; where torrents would come from is not decided. Only the refusal of a wrong key was seen live: no key yet. It is
-  asked after YouTube Music, so with that on it is heard only when YouTube has no sound for the song.
+  asked first for every online song, for at most six seconds; its list of files is remembered for five minutes.
+- **LRCLIB** (`lrclib.blood`): lyrics, line by line, asked for only while the player or the lyrics are open. Answers are kept
+  for 30 days, so they are there offline.
+- **Deezer** (`deezer.blood`): for an album's page its genre and label; **MusicBrainz** (`musicbrainz.blood`) checks when it
+  first came out, since Deezer can give a reissue's date. Both are told the album's title and artist, including albums from the phone.
 
 `desk.blood` takes each question to its source.
 
 ## Built and tested by themselves (`sources/`), not yet joined to the app
-- **Deezer** (`deezer.blood`): artists, albums and ISRCs; **MusicBrainz** (`musicbrainz.blood`) when Deezer has none.
-- **LRCLIB** (`lrclib.blood`): lyrics, line by line.
+- Deezer's artists, albums and ISRCs; MusicBrainz when Deezer has none.
 
 ## What they ask of the phone
 - Sending a `Request` as it is, `HEAD` too, and giving the `Reply`; the stream's headers when playing; covers from the web.

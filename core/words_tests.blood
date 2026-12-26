@@ -1,0 +1,206 @@
+namespace bloodbeat.core
+
+/// The player, open on the first of `songs`, which plays at `ms`.
+fn singing(songs: Vec<bloodbeat.sources.Song>, ms: u64) -> App fails { std.json.Bad } {
+    let a = holding(songs)?
+    a.clock = 1_000_000_000
+    let _ = a.now(Now { id: "phone:0", at: 0, ms, length: 120_000, on: true, last: false })
+    does(mut a, .Open)
+    later(mut a, 0)
+    a
+}
+
+/// The numbers of the questions for words that have not been sent on yet.
+fn asks(mut a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for w in a.wishes {
+        if w is .Find(n) && a.questions.get_view(n) is .Some(q) && q.source == "lrclib" && q.what == "lyrics" { out.push(n) }
+    }
+    a.wishes.clear()
+    out
+}
+
+fn hears_words(mut a: App, lines: Vec<bloodbeat.sources.Line>, plain: str, trouble: str) {
+    let n = asks(mut a)[0]
+    let found = bloodbeat.sources.Found {}
+    if trouble.is_empty() { found.lyrics = .Some(bloodbeat.sources.Lyrics { lines: lines.clone(), plain: plain.clone() }) }
+    a.answered(n, std.json.encode<bloodbeat.sources.Answer>(bloodbeat.sources.Answer { found: move found, trouble: trouble.clone() }))
+    later(mut a, 0)
+}
+
+/// Lines ten seconds apart, the first at ten seconds.
+fn verses(n: u64) -> Vec<bloodbeat.sources.Line> {
+    [bloodbeat.sources.Line { ms: (j + 1) * 10_000, text: "line $j" } for j in 0..n]
+}
+
+test "words are asked for once, only while the player is on top, and only of a song with names" {
+    let a = holding(made(1, 3))?
+    player_at(mut a, "phone:0", 0)
+    later(mut a, 0)
+    assert asks(mut a).is_empty()
+    does(mut a, .Open)
+    later(mut a, 0)
+    assert asks(mut a).len() == 1
+    later(mut a, 1_000)
+    player_at(mut a, "phone:0", 0)
+    later(mut a, 0)
+    assert asks(mut a).is_empty()
+    player_at(mut a, "phone:1", 1)
+    later(mut a, 0)
+    assert asks(mut a).len() == 1
+
+    let songs = made(1, 1)
+    songs[0].artist = ""
+    let b = singing(songs, 0)?
+    assert asks(mut b).is_empty()
+}
+
+test "nothing found is not asked again; no connection is, when the page is opened anew" {
+    for (trouble, again) in [("nothing", 0u64), ("offline", 1u64)] {
+        let a = singing(made(1, 1), 0)?
+        hears_words(mut a, [], "", trouble)
+        later(mut a, 5_000)
+        assert asks(mut a).is_empty() && !a.words_busy()
+        does(mut a, .Back)
+        later(mut a, 0)
+        does(mut a, .Open)
+        later(mut a, 0)
+        assert asks(mut a).len() == again
+    }
+}
+
+test "the line follows the song between the player's reports, moved by the song's shift" {
+    let a = singing(made(1, 1), 9_800)?
+    hears_words(mut a, verses(3), "", "")
+    assert a.words.line is .None
+    assert a.words_busy()
+    a.clock += 300_000_000
+    assert a.words_tick()
+    assert a.words.line == .Some(0)
+    assert !a.words_tick()
+    // A report a hair behind what was counted on.
+    let _ = a.now(Now { id: "phone:0", at: 0, ms: 9_950, length: 120_000, on: true, last: false })
+    assert !a.words_tick()
+    assert a.words.line == .Some(0)
+    does(mut a, .Words)
+    a.act(.Later)
+    later(mut a, 0)
+    assert a.words.line is .None
+    a.act(.Earlier)
+    a.act(.Earlier)
+    let _ = a.now(Now { id: "phone:0", at: 0, ms: 19_600, length: 120_000, on: false, last: false })
+    later(mut a, 0)
+    assert a.words.line == .Some(1)
+    // Still again once the words have glided there.
+    later(mut a, 400)
+    assert !a.words_busy()
+}
+
+test "a finger's scroll stops the following, which goes on four seconds after the last touch" {
+    let a = singing(made(1, 1), 10_000)?
+    hears_words(mut a, verses(9), "", "")
+    does(mut a, .Words)
+    assert a.words.pos == 0.0
+    assert a.scroll(-120.0) && a.words.pos == 2.5
+    later(mut a, 3_000)
+    assert !a.scroll(0.0)
+    later(mut a, 3_000)
+    assert a.words.pos == 2.5 && a.words.line == .Some(0)
+    later(mut a, 1_100)
+    later(mut a, 100)
+    assert a.words.pos < 2.5 && a.words.pos > 0.0 && a.words_busy()
+    later(mut a, 400)
+    assert a.words.pos == 0.0
+    // As far as the last line, and back to the first.
+    assert a.scroll(-10_000.0) && a.words.pos == 8.0 && !a.scroll(-10.0)
+    assert a.scroll(10_000.0) && a.words.pos == 0.0
+    // With nothing to move on the phone, a new line is there at once.
+    let _ = a.tick(true)
+    later(mut a, 10_000)
+    a.words.free = 0
+    let _ = a.tick(true)
+    assert a.words.pos == 1.0
+}
+
+test "a tapped line is played from there, and the screen stays on only while the words are open" {
+    let a = singing(made(1, 1), 0)?
+    hears_words(mut a, verses(3), "", "")
+    a.wishes.clear()
+    a.act(.Later)
+    does(mut a, .Words)
+    assert a.wishes == [Wish.Keep, .Awake(true)]
+    a.wishes.clear()
+    does(mut a, .Line(1))
+    assert a.wishes == [Wish.Seek(20_500)] && a.ms == 20_500
+    later(mut a, 0)
+    assert a.words.line == .Some(1)
+    does(mut a, .Pause)
+    a.wishes.clear()
+    does(mut a, .Line(2))
+    assert a.wishes == [Wish.Seek(30_500), .Toggle] && !a.paused
+    a.wishes.clear()
+    // Under an open menu the tap only shuts it.
+    does(mut a, .Fold)
+    does(mut a, .Line(0))
+    assert a.wishes.is_empty() && !a.open()
+    does(mut a, .Words)
+    assert a.wishes == [Wish.Awake(false)]
+}
+
+test "a shift is written down per song, dropped at nothing, and only so many are held" {
+    let a = singing(made(1, 2), 0)?
+    a.wishes.clear()
+    a.words_shift(true)
+    assert a.wishes == [Wish.Keep] && a.words_moved("phone:0") == 500 && a.undo is .Some(u) && u.says == "Lyrics 0.5 s later"
+    a.words_shift(false)
+    assert a.kept.shifts.is_empty()
+    a.words_shift(false)
+    a.words_shift(false)
+    assert a.words_moved("phone:0") == -1_000 && a.kept.shifts.len() == 1 && a.undo is .Some(v) && v.says == "Lyrics 1 s earlier"
+    a.kept.shifts = [Shift { id: "old:$j", ms: 500 } for j in 0..500]
+    player_at(mut a, "phone:1", 1)
+    a.words_shift(true)
+    assert a.kept.shifts.len() == 500 && a.words_moved("old:0") == 0 && a.words_moved("phone:1") == 500
+}
+
+test "words without times are only scrolled, to their end, and a song without words has none to open" {
+    let a = singing(made(1, 2), 0)?
+    hears_words(mut a, [], std.text.join(["word $j" for j in 0..30], "\n"), "")
+    assert a.words_now() is .Some(_) && !a.words_busy()
+    does(mut a, .Words)
+    a.wishes.clear()
+    does(mut a, .Line(3))
+    assert a.wishes.is_empty()
+    assert a.scroll(-100_000.0) && a.words.pos == 29.0 && !a.scroll(-10.0)
+    later(mut a, 10_000)
+    assert a.words.pos == 29.0
+
+    does(mut a, .Back)
+    player_at(mut a, "phone:1", 1)
+    later(mut a, 0)
+    hears_words(mut a, [], "", "")
+    assert a.words_now() is .None && !a.words_busy()
+}
+
+/// Ten dp a letter.
+fn ten(text: str) -> f32 {
+    let w = 0.0f32
+    for _c in text.chars() { w += 10.0 }
+    w
+}
+
+test "a long line is broken between words, one without spaces between letters, and none is lost" {
+    assert broken("short line", 200.0, { x => ten(x) }) == ["short line"]
+    assert broken("one two three four five six seven", 100.0, { x => ten(x) }) == ["one two", "three four", "five six", "seven"]
+    assert broken("abcdefghijklmnopqrstuvw", 100.0, { x => ten(x) }) == ["abcdefghij", "klmnopqrst", "uvw"]
+}
+
+test "a podcast is never asked for words" {
+    let a = holding(made(1, 1))?
+    let _ = a.meet(bloodbeat.sources.Song { id: "cast:1", title: "Episode", artist: "Show" })
+    player_at(mut a, "cast:1", 0)
+    does(mut a, .Open)
+    later(mut a, 0)
+    assert a.playing is .Some(_)
+    assert asks(mut a).is_empty()
+}

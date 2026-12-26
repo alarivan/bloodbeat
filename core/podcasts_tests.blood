@@ -1,0 +1,202 @@
+namespace bloodbeat.core
+
+fn dir(id: str, name: str, within: str) -> Dir { Dir { id: id.clone(), name: name.clone(), within: within.clone() } }
+
+/// An episode of half an hour; `path` is what Java finds it by.
+fn episode(path: str, title: str, in_dir: str) -> Episode { Episode { id: "cast:$path", title: title.clone(), dir: in_dir.clone(), ms: 1_800_000 } }
+
+/// Directories three deep, and a file name that two of them have.
+fn talks() -> Podcasts {
+    Podcasts {
+        folder: "Talks"
+        dirs: [dir("Show", "Show", ""), dir("S10", "Season 10", "Show"), dir("S9", "season 9", "Show"), dir("Deep", "Deep", "S9"), dir("Other", "Other", "")]
+        episodes: [episode("Show/Ep 10", "Ep 10", "Show"), episode("Show/Ep 9", "Ep 9", "Show"), episode("S9/Deep/x", "x", "Deep"),
+            episode("S10/Intro", "Intro", "S10"), episode("Other/Ep 9", "Ep 9", "Other"), episode("loose", "Loose", "")]
+    }
+}
+
+fn hears_of(mut a: App, casts: Podcasts) fails { std.json.Bad } { a.podcasts(std.json.encode<Podcasts>(casts))? }
+
+/// An app with music and these podcasts, on the directory `open`.
+fn casting(open: str) -> App fails { std.json.Bad } {
+    let a = holding(made(1, 3))?
+    hears_of(mut a, talks())?
+    does(mut a, .Part(.Podcasts))
+    if !open.is_empty() { a.go(.Cast(open.clone())) }
+    a.wishes.clear()
+    a
+}
+
+/// What stands on the page, row by row.
+fn listed(a: App) -> Vec<str> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let out: Vec<str> = []
+    for r in p.rows {
+        match r {
+            .Dir(i) => out.push("${a.casts.dirs[i].name}/${a.casts.dirs[i].count}")
+            .Song(i) => out.push(a.tracks[p.songs[i]].title.clone())
+            .Says => out.push(a.says(p))
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Taps the directory on row `r`.
+fn open_row(mut a: App, r: u64) {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    if p.rows[r] is .Dir(i) { does(mut a, .Dir(i)) }
+}
+
+fn place_of(a: App, id: str) -> u64 {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    for i in 0..p.songs.len() { if a.tracks[p.songs[i]].id == id { return i } }
+    std.u64.MAX
+}
+
+fn says_now(a: App) -> str { if a.undo is .Some(u) { u.says.clone() } else { "" } }
+
+fn now_at(mut a: App, id: str, ms: u64, on: bool) {
+    a.now(Now { id: id.clone(), at: 0, ms, length: 1_800_000, on, last: false })
+}
+
+fn status_of(a: App, id: str) -> str {
+    let .Some(n) = a.episode_at(id) else { return "gone" }
+    a.casts.episodes.view_of()[n].status()
+}
+
+test "directories come first, numbers by their worth, and each counts all below it" {
+    let a = casting("")?
+    assert listed(a) == ["Other/1", "Show/4", "Loose"]
+    open_row(mut a, 1)
+    assert a.top_place() is .Cast("Show") && listed(a) == ["season 9/1", "Season 10/1", "Ep 9", "Ep 10"]
+    // The same name in another directory is another file.
+    does(mut a, .Back)
+    open_row(mut a, 0)
+    assert listed(a) == ["Ep 9"] && a.tracks[a.pages[a.pages.len() - 1].songs[0]].id == "cast:Other/Ep 9"
+}
+
+test "three deep is reached row by row, and a directory that goes takes its page" {
+    let a = casting("S9")?
+    assert listed(a) == ["Deep/1"]
+    open_row(mut a, 1)
+    assert listed(a) == ["x"] && a.tracks[a.pages[a.pages.len() - 1].songs[0]].artist == "Deep"
+    hears_of(mut a, Podcasts { folder: "Talks" })?
+    assert !(a.top_place() is .Cast("Deep"))
+}
+
+test "their part stands while there are episodes, and a folder that cannot be reached is an empty list" {
+    let casts = talks()
+    casts.episodes = [e.clone() for e in casts.episodes if e.id == "cast:loose"]
+    let a = casting("")?
+    hears_of(mut a, casts)?
+    does(mut a, .Erase(0))
+    assert a.has_podcasts() && a.part == .Podcasts && listed(a) == ["No episodes here"]
+    hears_of(mut a, Podcasts { folder: "Talks" })?
+    assert !a.has_podcasts() && a.part == .Lists
+    a.go(.Cast(""))
+    assert listed(a) == ["No episodes here"]
+}
+
+test "what is left, heard, or the length" {
+    assert Episode { id: "cast:a", title: "a", ms: 2_700_000 }.status() == "45 min"
+    assert Episode { id: "cast:a", title: "a", ms: 2_700_000, at: 780_000 }.status() == "32 min left"
+    assert Episode { id: "cast:a", title: "a", ms: 3_900_000, heard: true }.status() == "Heard"
+    assert Episode { id: "cast:a", title: "a", ms: 3_900_000 }.status() == "1 h 5 min"
+    assert Episode { id: "cast:a", title: "a", ms: 20_000, at: 5_000 }.status() == "1 min left"
+    assert Episode { id: "cast:a", title: "a" }.status() == ""
+}
+
+test "a tapped episode plays alone, from where it was left" {
+    let casts = talks()
+    casts.episodes[1].at = 600_000
+    let a = casting("Show")?
+    hears_of(mut a, casts)?
+    does(mut a, .Song(place_of(a, "cast:Show/Ep 9")))
+    assert a.queue == ["cast:Show/Ep 9"] && a.wishes == [.Start(0)] && a.last
+    assert a.ms == 600_000 && a.length == 1_800_000 && !a.waits
+    assert a.line_for("cast:Show/Ep 9") == "cast:Show/Ep 9"
+}
+
+test "playing keeps the row in step, and its end marks it heard" {
+    let a = casting("Show")?
+    does(mut a, .Song(place_of(a, "cast:Show/Ep 9")))
+    now_at(mut a, "cast:Show/Ep 9", 900_000, true)
+    assert status_of(a, "cast:Show/Ep 9") == "15 min left" && a.last
+    // Under five seconds is not begun.
+    now_at(mut a, "cast:Show/Ep 9", 4_000, true)
+    assert status_of(a, "cast:Show/Ep 9") == "30 min"
+    now_at(mut a, "cast:Show/Ep 9", 1_790_000, false)
+    assert status_of(a, "cast:Show/Ep 9") == "Heard" && a.last
+}
+
+test "an erased episode is gone at once, and Undo brings it back with its position" {
+    let casts = talks()
+    casts.episodes[1].at = 600_000
+    let a = casting("Show")?
+    hears_of(mut a, casts)?
+    does(mut a, .Erase(place_of(a, "cast:Show/Ep 9")))
+    assert listed(a) == ["season 9/1", "Season 10/1", "Ep 10"] && says_now(a) == "Deleted" && a.undoable()
+    assert a.wishes == [.Erase("cast:Show/Ep 9")]
+    a.wishes.clear()
+    does(mut a, .Undo)
+    assert listed(a) == ["season 9/1", "Season 10/1", "Ep 9", "Ep 10"] && a.wishes == [.Spare("cast:Show/Ep 9")]
+    assert status_of(a, "cast:Show/Ep 9") == "20 min left" && a.playing is .None
+}
+
+test "erasing what plays stops it and starts nothing, whatever stood after it" {
+    for after in [false, true] {
+        let a = casting("Show")?
+        does(mut a, .Song(place_of(a, "cast:Show/Ep 9")))
+        now_at(mut a, "cast:Show/Ep 9", 600_000, true)
+        if after { a.queue.push("phone:0") }
+        a.go(.Player)
+        a.wishes.clear()
+        does(mut a, .EraseNow)
+        assert a.playing is .None && a.queue.is_empty() && a.paused && a.top_place() is .Cast("Show")
+        assert a.wishes == [.Erase("cast:Show/Ep 9")]
+        // Said before the player let go of it.
+        now_at(mut a, "cast:Show/Ep 9", 601_000, true)
+        assert a.playing is .None
+        does(mut a, .Undo)
+        assert a.playing is .None && place_of(a, "cast:Show/Ep 9") != std.u64.MAX && status_of(a, "cast:Show/Ep 9") == "20 min left"
+        assert !a.wishes.contains(.Start(0))
+    }
+}
+
+test "what is told during the wait does not bring it back, and after it nothing is waited for" {
+    let a = casting("Other")?
+    does(mut a, .Erase(0))
+    hears_of(mut a, talks())?
+    assert listed(a) == ["No episodes here"] && a.erased == ["cast:Other/Ep 9"]
+    let casts = talks()
+    casts.episodes = [e.clone() for e in casts.episodes if e.id != "cast:Other/Ep 9"]
+    hears_of(mut a, casts)?
+    assert a.erased.is_empty()
+}
+
+test "Undo is for the last of two, and a refused one is shown again" {
+    let a = casting("Show")?
+    does(mut a, .Erase(place_of(a, "cast:Show/Ep 9")))
+    later(mut a, 1_000)
+    does(mut a, .Erase(place_of(a, "cast:Show/Ep 10")))
+    assert listed(a) == ["season 9/1", "Season 10/1"]
+    // The first could not be deleted while the second can still be taken back.
+    a.refused("cast:Show/Ep 9")
+    assert listed(a) == ["season 9/1", "Season 10/1", "Ep 9"] && says_now(a) == "Deleted"
+    does(mut a, .Undo)
+    assert listed(a) == ["season 9/1", "Season 10/1", "Ep 9", "Ep 10"]
+    does(mut a, .Erase(place_of(a, "cast:Show/Ep 9")))
+    later(mut a, 6_500)
+    a.refused("cast:Show/Ep 9")
+    assert listed(a) == ["season 9/1", "Season 10/1", "Ep 9", "Ep 10"] && says_now(a) == "Could not be deleted" && !a.undoable()
+}
+
+test "an episode's directory is opened from what plays" {
+    let a = casting("")?
+    a.go(.Cast("Show"))
+    does(mut a, .Song(0))
+    a.go(.Player)
+    a.to_cast("cast:Show/Ep 9")
+    assert a.top_place() is .Cast("Show")
+}

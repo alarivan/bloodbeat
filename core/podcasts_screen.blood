@@ -1,0 +1,55 @@
+/// How podcasts are drawn: a directory's name, its directories and its episodes.
+namespace bloodbeat.core
+
+/// A directory: its sign, its name, and how many episodes are in it.
+fn dir_row(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
+    let d = a.casts.dirs.view_of()[i]
+    let count = "${d.count} episode${if d.count == 1 { "" } else { "s" }}"
+    v.stack_at("dir", i, ui.Box { h: .Fixed(ROW), style: look.row }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(ROW), gap: 14.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+            v.col("sign", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), align: .Center, justify: .Center }) { mut v => icon(mut v, .Folder, 28.0, false, look) }
+            words(mut v, d.name, count, look.title, look.soft, .None, look)
+        }
+        v.decorative()
+        v.button_box("press", "${d.name}, $count", .Fill, .Fixed(ROW), look.press, .Dir(i))
+    }
+}
+
+/// An episode, `i` its place in the page's songs: its title, what is left of it and how far it is, and the bin.
+fn episode_row(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
+    let song = a.pages.view_of()[a.pages.len() - 1].songs[i]
+    let t = a.tracks.view_of()[song]
+    let .Some(n) = a.episode_at(t.id) else { return }
+    let e = a.casts.episodes.view_of()[n]
+    let status = e.status()
+    let large = if a.playing is .Some(x) && x == song { look.lit } else { look.title }
+    let wide = std.num.max<f32>(a.width - SIDES - 48.0 - 6.0, 0.0)
+    v.row_at("episode", i, ui.Box { h: .Fixed(ROW), pad: ui.Insets { left: SIDES, top: 0.0, right: 6.0, bottom: 0.0 }, style: look.row }) { mut v =>
+        v.stack("main", ui.Box { w: .Fill, h: .Fixed(ROW) }) { mut v =>
+            v.col("words", ui.Box { gap: 3.0, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.text_box("title", t.title, .Fill, .Fixed(21.0), large)
+                v.text_box("status", status, .Fill, .Fixed(17.0), look.soft)
+                if e.at > 0 && e.ms > 0 { lit_line(mut v, wide * std.num.min<f32>(e.at.to_f32() / e.ms.to_f32(), 1.0), 2.0, false, look) }
+            }
+            v.decorative()
+            v.button_box("press", if status.is_empty() { t.title.clone() } else { "${t.title}, $status" }, .Fill, .Fixed(ROW), look.press, .Song(i))
+        }
+        v.stack("bin", ui.Box { w: .Fixed(48.0), h: .Fixed(ROW) }) { mut v =>
+            v.col("mark", ui.Box { pad: ui.Insets.xy(13.0, (ROW - 22.0) / 2.0) }) { mut v => sign_in(mut v, .Bin, 22.0, SOFT) }
+            v.button_box("press", "Delete ${t.title}", .Fixed(48.0), .Fixed(ROW), look.press, .Erase(i))
+        }
+    }
+}
+
+/// Which directory the page is of, a row high over what is in it.
+fn cast_head(a: App, mut v: ui.View<Msg>, dir: str, look: Look) {
+    let name = if dir.is_empty() { a.casts.folder.clone() } else {
+        let found = ""
+        for d in a.casts.dirs { if d.id == dir { found = d.name.clone() } }
+        found
+    }
+    v.row("cast-head", ui.Box { h: .Fixed(ROW), align: .Center, pad: ui.Insets.xy(SIDES, 0.0), style: look.row }) { mut v =>
+        let large = ink(mut v, TEXT, 22.0, ui.FACE_LIGHT, .Left)
+        v.text_box("name", name, .Fill, .Fixed(30.0), large)
+    }
+}

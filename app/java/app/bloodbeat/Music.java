@@ -69,8 +69,11 @@ final class Music {
     static void choose(Context app, Uri tree) {
         var resolver = app.getContentResolver();
         resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Uri casts = Podcasts.tree(app);
         for (UriPermission old : resolver.getPersistedUriPermissions()) {
-            if (!old.getUri().equals(tree)) resolver.releasePersistableUriPermission(old.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (!old.getUri().equals(tree) && !old.getUri().equals(casts)) {
+                resolver.releasePersistableUriPermission(old.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
         }
         read(app);
     }
@@ -82,12 +85,15 @@ final class Music {
     }
 
     private static void scan(Context app, int mine) {
-        List<UriPermission> allowed = app.getContentResolver().getPersistedUriPermissions();
-        Uri tree = allowed.isEmpty() ? null : allowed.get(0).getUri();
+        Uri casts = Podcasts.tree(app);
+        Uri tree = app.getContentResolver().getPersistedUriPermissions().stream().map(UriPermission::getUri)
+                .filter(u -> !u.equals(casts)).findFirst().orElse(null);
         if (!Objects.equals(tree, of)) {
             of = tree;
             known = tree == null ? new ConcurrentHashMap<>() : recall(app, tree);
         }
+        // What has become the podcasts' is not shown even while the folder is read.
+        boolean gone = tree != null && known.keySet().removeIf(id -> Podcasts.inside(app, tree, id.substring("phone:".length())));
         String name = tree == null ? "" : name(app, tree);
         folder(name, tree != null);
         tell(known, tree == null);
@@ -110,7 +116,7 @@ final class Music {
             else fresh.add(f);
         }
         for (String folder : unread) known.forEach((id, old) -> { if (id.startsWith("phone:" + folder + "/")) now.put(id, old); });
-        boolean changed = !fresh.isEmpty() || now.size() != known.size();
+        boolean changed = gone || !fresh.isEmpty() || now.size() != known.size();
         known = now;
         ExecutorService readers = Executors.newFixedThreadPool(4);
         for (Found f : fresh) readers.execute(() -> { if (mine == turn) now.put(f.id, tags(app, f)); });
@@ -146,6 +152,7 @@ final class Music {
                     String id = c.getString(0), name = c.getString(1), mime = c.getString(2);
                     // The player is given ids a line each.
                     if (id == null || name == null || mime == null || name.startsWith(".") || id.contains("\n")) continue;
+                    if (Podcasts.inside(app, tree, id)) continue;
                     Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, id);
                     if (mime.equals(Document.MIME_TYPE_DIR)) folders.add(id);
                     else if (sound(mime)) here.add(new Found("phone:" + id, uri, name, folder, c.getLong(4), c.getLong(4) + " " + c.getLong(3), ""));
@@ -210,7 +217,7 @@ final class Music {
         return n == 0 ? 0 : Long.parseLong(text.substring(0, n));
     }
 
-    private static String name(Context app, Uri tree) {
+    static String name(Context app, Uri tree) {
         String id = DocumentsContract.getTreeDocumentId(tree);
         try (Cursor c = app.getContentResolver().query(DocumentsContract.buildDocumentUriUsingTree(tree, id), new String[] {Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
             if (c != null && c.moveToNext() && c.getString(0) != null) return c.getString(0);

@@ -91,7 +91,7 @@ final class Covers {
         if (cached != null) return decode(cached, side);
         byte[] fresh = Http.image(uri.toString());
         Bitmap result = decode(fresh, side);
-        write(file, fresh);
+        write(file, fresh, DISK_BYTES);
         return result;
     }
 
@@ -136,7 +136,8 @@ final class Covers {
         }
     }
 
-    private static String name(String url) {
+    /** A file's name for an address; with {@link #read} and {@link #write}, also for what {@code Http} keeps. */
+    static String name(String url) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
             return Base64.encodeToString(digest, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
@@ -145,7 +146,7 @@ final class Covers {
         }
     }
 
-    private static synchronized byte[] read(File file) {
+    static synchronized byte[] read(File file) {
         if (!file.isFile()) return null;
         try {
             byte[] bytes = Files.readAllBytes(file.toPath());
@@ -156,7 +157,8 @@ final class Covers {
         }
     }
 
-    private static synchronized void write(File file, byte[] bytes) {
+    /** The oldest in its folder make way when all there is more than {@code most}. */
+    static synchronized void write(File file, byte[] bytes, long most) {
         File dir = file.getParentFile();
         File temp = null;
         try {
@@ -168,12 +170,12 @@ final class Covers {
             if (files == null) return;
             long total = 0;
             for (File f : files) total += f.length();
-            if (total > DISK_BYTES) {
+            if (total > most) {
                 Arrays.sort(files, Comparator.comparingLong(File::lastModified));
                 for (File f : files) {
                     long size = f.length();
                     if (f.delete()) total -= size;
-                    if (total <= DISK_BYTES) break;
+                    if (total <= most) break;
                 }
             }
         } catch (IOException e) {

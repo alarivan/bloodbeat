@@ -67,6 +67,62 @@ test "an ISRC is one song" {
     assert done(t.hear(said(HIT))?).songs[0].title == "One More Time"
 }
 
+test "contributors are the artists, when there is more than one" {
+    let two = r#"{"id":67238735,"title":"Get Lucky","artist":{"id":27,"name":"Daft Punk"},"contributors":[{"id":27,"name":"Daft Punk","role":"Main"},{"id":103,"name":"Pharrell Williams","role":"Main"}]}"#
+    let first = isrc("x")
+    let s = done(first.hear(said(two))?).songs[0].clone()
+    assert s.artist == "Daft Punk" && s.artist_id == "deezer:27"
+    assert [a.name.clone() for a in s.artists] == ["Daft Punk", "Pharrell Williams"] && s.artists[1].id == "deezer:103"
+    let one = r#"{"id":1,"title":"t","artist":{"id":27,"name":"Daft Punk"},"contributors":[{"id":27,"name":"Daft Punk"}]}"#
+    let second = isrc("x")
+    assert done(second.hear(said(one))?).songs[0].artists.is_empty()
+}
+
+// Trimmed from what Deezer answered on 2026-12-26.
+const EDITIONS: str = r#"{"id":438167857,"title":"Random Access Memories (10th Anniversary Edition)","record_type":"album","artist":{"id":27,"name":"Daft Punk"}},{"id":7564760,"title":"Lullaby Renditions of Daft Punk - Random Access Memories","artist":{"id":1,"name":"Baby Rockstar"}},{"id":6575789,"title":"Random Access Memories","record_type":"album","artist":{"id":27,"name":"Daft Punk"}},{"id":494309801,"title":"Random Access Memories (Drumless Edition)","artist":{"id":27,"name":"Daft Punk"}}"#
+const NOTES: str = r#"{"id":6575789,"title":"Random Access Memories","upc":"886443927087","label":"Columbia","genres":{"data":[{"id":113,"name":"Dance","type":"genre"},{"id":132,"name":"Pop","type":"genre"}]},"release_date":"2013-05-17","record_type":"album"}"#
+
+priv fn wanted(record: str, artist: str) -> Liner {
+    about(bloodbeat.sources.Song { id: "", title: "", artist: artist.clone(), record: record.clone() })
+}
+
+/// The album asked for after this search, or why none.
+priv fn chosen(move t: Liner, albums: str) -> str {
+    let talk = t
+    let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try talk.hear(page(albums))
+    match got { .Ok(turn) => asked(turn), .Err(_) => "" }
+}
+
+priv fn noted(notes: str) -> bloodbeat.sources.About fails { bloodbeat.sources.Trouble } {
+    let t = wanted("Random Access Memories", "Daft Punk")
+    let _ = t.hear(page(EDITIONS))?
+    let .Some(a) = done(t.hear(said(notes))?).about else { fail .Nothing }
+    a.clone()
+}
+
+test "an album is found by its artist and title, the same edition first" {
+    assert chosen(wanted("Random Access Memories", "Daft Punk"), EDITIONS) == "https://api.deezer.com/album/6575789"
+    assert chosen(wanted("random access mémories (Drumless Edition)", "DAFT PUNK"), EDITIONS) == "https://api.deezer.com/album/494309801"
+    // An edition Deezer lacks: the one without any.
+    assert chosen(wanted("Random Access Memories [Deluxe]", "Daft Punk"), EDITIONS) == "https://api.deezer.com/album/6575789"
+    assert chosen(wanted("Random Access Memories", "Somebody Else"), EDITIONS) == ""
+    let karaoke = r#"{"id":1,"title":"Salt (Karaoke Version)","artist":{"id":1,"name":"Tin"}},{"id":2,"title":"Salt (A Tribute)","artist":{"id":1,"name":"Tin"}}"#
+    assert chosen(wanted("Salt", "Tin"), karaoke) == ""
+    // Guests named in the text do not hide the album.
+    for guests in ["Daft Punk feat. Pharrell Williams", "Daft Punk Ft. X", "Daft Punk featuring X", "Daft Punk; Nile Rodgers"] {
+        let t = wanted("Random Access Memories", guests)
+        assert t.first().url.contains("q=Daft%20Punk%20Random")
+        assert chosen(move t, EDITIONS) == "https://api.deezer.com/album/6575789"
+    }
+}
+
+test "what Deezer says of an album" {
+    let a = noted(NOTES)?
+    assert a.date == "2013-05-17" && a.label == "Columbia" && a.genres == ["Dance", "Pop"] && a.kind == "album"
+    let bare = noted(r#"{"id":6575789,"record_type":"compile","release_date":"0000-00-00"}"#)?
+    assert bare.date == "" && bare.label == "" && bare.genres.is_empty() && bare.kind == "compilation"
+}
+
 priv fn why(body: str) -> Option<bloodbeat.sources.Trouble> {
     let t = isrc("x")
     let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try t.hear(said(body))

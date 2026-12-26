@@ -69,22 +69,20 @@ fn hears(a: App, q: bloodbeat.sources.Question) -> bool {
 }
 
 fn App.orders(a: App, id: str) -> str {
-    if phone_id(id) { return id.clone() }
+    if phone_id(id) || is_cast(id) { return id.clone() }
     let song = if a.places.lookup(id) is .Some(i) { a.tracks.view_of()[i].clone() } else { bloodbeat.sources.Song { id: id.clone(), title: "", artist: "" } }
     let all: Vec<bloodbeat.sources.Question> = []
-    if id.starts_with("torbox:") && !a.kept.torbox.is_empty() {
+    // Elsewhere only a recording known by its names is looked for: never another one in its place.
+    let named = !song.title.is_empty() && !song.artist.is_empty()
+    // What the owner has at TorBox goes before what is found, wherever that was.
+    if !a.kept.torbox.is_empty() && (named || id.starts_with("torbox:")) {
         all.push(bloodbeat.sources.Question { source: "torbox", what: "stream", song: .Some(song.clone()), key: a.kept.torbox.clone() })
-    } else if a.for_source("stream", id) is .Some(q) {
+    }
+    if a.for_source("stream", id) is .Some(q) {
         q.song = .Some(song.clone())
         all.push(move q)
     }
-    // Elsewhere only a recording known by its names is looked for: never another one in its place.
-    if !song.title.is_empty() && !song.artist.is_empty() {
-        if a.kept.youtube && !id.starts_with("youtube:") { all.push(bloodbeat.sources.Question { source: "youtube", what: "stream", song: .Some(song.clone()) }) }
-        if !a.kept.torbox.is_empty() && !id.starts_with("torbox:") {
-            all.push(bloodbeat.sources.Question { source: "torbox", what: "stream", song: .Some(song.clone()), key: a.kept.torbox.clone() })
-        }
-    }
+    if named && a.kept.youtube && !id.starts_with("youtube:") { all.push(bloodbeat.sources.Question { source: "youtube", what: "stream", song: .Some(song.clone()) }) }
     std.json.encode(bloodbeat.sources.Order { song: move song, ask: move all })
 }
 
@@ -329,6 +327,7 @@ fn prefer(before: str, after: str) -> str { if after.is_empty() { before.clone()
 fn App.receive_shelf(mut a: App, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
     let id = q.text
     let _ = a.loading.remove(id)
+    let about = answer.found.about.clone()
     let .Some(s) = a.shelves.remove(id) else { return }
     s.waits = false
     s.trouble = if hears(a, q) { answer.trouble.clone() } else { "off" }
@@ -344,6 +343,7 @@ fn App.receive_shelf(mut a: App, q: bloodbeat.sources.Question, answer: bloodbea
             s.songs.push(song.id.clone())
         }
         if s.kind == "album" {
+            s.about = about
             for x in f.albums {
                 if x.id != id { continue }
                 s.name = prefer(s.name, x.title)
@@ -374,7 +374,125 @@ fn App.receive_shelf(mut a: App, q: bloodbeat.sources.Question, answer: bloodbea
         if s.songs.is_empty() && s.albums.is_empty() && s.alike.is_empty() { s.trouble = "nothing" }
     }
     a.shelves.insert(id.clone(), move s)
+    if a.pages.any({ p => p.place == .Far(id.clone()) }) { a.ask_about(.Far(id.clone())) }
     a.repage(.Far(id.clone()), false)
+}
+
+/// Asks Deezer once about an album whose songs are there. The last twenty answers are kept, and no longer.
+fn App.ask_about(mut a: App, place: Place) {
+    let (id, record, artist, year): (str, str, str, u64) = match place {
+        .Album(id) => {
+            let found: (str, str, str, u64) = ("", "", "", 0)
+            for x in a.albums { if x.id == id { found = (id.clone(), x.title.clone(), x.artist.clone(), x.year) } }
+            found
+        }
+        .Far(id) => if a.shelves.get_view(id) is .Some(s) && s.kind == "album" && !s.songs.is_empty() { (id.clone(), s.name.clone(), s.by.clone(), s.year) } else { return }
+        _ => return
+    }
+    if record.is_empty() || artist.is_empty() || a.abouts.contains(id) { return }
+    if a.abouts.len() >= 20 {
+        let oldest = a.abouts.keys_view()[0].clone()
+        let _ = a.abouts.shift_remove(oldest)
+    }
+    a.abouts.insert(id.clone(), bloodbeat.sources.About {})
+    let song = bloodbeat.sources.Song { id: "", title: "", artist: move artist, record: move record, year }
+    let _ = a.question(bloodbeat.sources.Question { source: "deezer", what: "about", text: move id, song: .Some(move song) })
+}
+
+/// A failure says nothing; without a connection it is asked again at the next opening.
+fn App.receive_about(mut a: App, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
+    if answer.trouble == "offline" { let _ = a.abouts.shift_remove(q.text); return }
+    let .Some(said) = answer.found.about else { return }
+    if !a.abouts.contains(q.text) { return }
+    a.abouts.insert(q.text.clone(), said.clone())
+    a.repage(.Album(q.text.clone()), false)
+    a.repage(.Far(q.text.clone()), false)
+}
+
+/// What is known of the album on this page: its own source's word first, then Deezer's.
+fn App.about_of(a: App, place: Place) -> bloodbeat.sources.About {
+    let out = bloodbeat.sources.About {}
+    let id = match place {
+        .Album(id) => id.clone()
+        .Far(id) => {
+            if a.shelves.get_view(id) is .Some(s) && s.about is .Some(own) { out = own.clone() }
+            id.clone()
+        }
+        _ => return out
+    }
+    let .Some(more) = a.abouts.get_view(id) else { return out }
+    // A day is more than a year alone, of the same year only; an earlier year is the first release, the other a reissue.
+    if out.date.is_empty() || (!more.date.is_empty() && more.date < out.date) || (more.date.len() > out.date.len() && more.date.starts_with(out.date)) { out.date = more.date.clone() }
+    if out.label.is_empty() { out.label = more.label.clone() }
+    if out.genres.is_empty() { out.genres = more.genres.clone() }
+    if out.kind.is_empty() { out.kind = more.kind.clone() }
+    if out.text.is_empty() { out.text = more.text.clone(); out.by = more.by.clone() }
+    out
+}
+
+/// The line under an album's artist: `Album · 2008 · 10 songs · 43 min`, what is not known left out.
+fn App.album_line(a: App, p: Page, year: u64) -> str {
+    let about = a.about_of(p.place)
+    let line = match about.kind { "single" => "Single", "ep" => "EP", "compilation" => "Compilation", _ => "Album" }
+    // A source may give a reissue's year; what is found of the album knows the first.
+    let first = bloodbeat.sources.deezer.year(.Some(about.date))
+    let when = if first > 0 && (year == 0 || first < year) { first } else { year }
+    if when > 0 { line.push(" · $when") }
+    let n: u64 = 0
+    let ms: u64 = 0
+    let known = true
+    for i in p.songs {
+        if i == GONE { continue }
+        n += 1
+        ms += a.tracks.view_of()[i].ms
+        if a.tracks.view_of()[i].ms == 0 { known = false }
+    }
+    if n > 0 {
+        line.push(" · $n song${if n == 1 { "" } else { "s" }}")
+        if known { line.push(" · ${span(ms)}") }
+    }
+    line
+}
+
+/// The block under an album's songs, in paragraphs: the day, genres, label, the words about it and whose they are.
+fn App.about_lines(a: App, place: Place) -> Vec<str> {
+    let about = a.about_of(place)
+    let out: Vec<str> = []
+    if !about.date.is_empty() { out.push("Released ${day(about.date)}") }
+    if !about.genres.is_empty() { out.push(std.text.join(about.genres, ", ")) }
+    if !about.label.is_empty() { out.push(about.label.clone()) }
+    for part in about.text.split("\n") { if !part.trim().is_empty() { out.push(part.trim()) } }
+    if !about.text.is_empty() && !about.by.is_empty() { out.push("From ${about.by}") }
+    out
+}
+
+/// `2008-05-05` as `5 May 2008`; a year alone stays.
+fn day(date: str) -> str {
+    let parts = date.split("-")
+    if parts.len() < 2 { return date.clone() }
+    let month = match parts[1] {
+        "01" => "January", "02" => "February", "03" => "March", "04" => "April", "05" => "May", "06" => "June"
+        "07" => "July", "08" => "August", "09" => "September", "10" => "October", "11" => "November", "12" => "December"
+        _ => return date.clone()
+    }
+    if parts.len() < 3 { return "$month ${parts[0]}" }
+    let number = if parts[2].len() == 2 && parts[2].starts_with("0") { parts[2][1..2] } else { parts[2] }
+    "$number $month ${parts[0]}"
+}
+
+/// About how high that block is, so that the page scrolls to its end: rather too much than too little. Its text wraps
+/// by the phone's font, which only the drawing knows.
+fn App.about_height(a: App, place: Place) -> u64 {
+    let lines = a.about_lines(place)
+    if lines.is_empty() { return 0 }
+    let wide = std.num.max<f32>(a.width - 2.0 * SIDES, 1.0)
+    let tall: u64 = 48
+    for line in lines {
+        let across: f32 = 0.0
+        for c in line.chars() { across += if c < 0x2E80 { 8.0 } else { 14.0 } }
+        tall += 6 + 20 * ((across * 1.1 / wide).to_u64() + 1)
+    }
+    tall
 }
 
 fn App.remember(mut a: App, s: Shelf) {
@@ -406,23 +524,119 @@ fn App.follow(mut a: App, move s: Shelf) {
 
 fn online_id(id: str) -> bool { id.contains(":") && !phone_id(id) }
 
+/// The menu's Artist: of the held song, the playing one, or the page's first.
 fn App.to_artist(mut a: App) {
     let songs = a.meant()
+    let who = if songs.is_empty() { [] } else { a.artists_of(songs[0]) }
+    a.offer(move who)
+}
+
+/// An artist's name was tapped.
+fn App.to_who(mut a: App, who: Who) {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let song: Option<u64> = match who {
+        .Playing => a.playing
+        .Song(i) => if i < p.songs.len() && p.songs[i] != GONE { .Some(p.songs[i]) } else { .None }
+        _ => .None
+    }
+    // Where an episode's artist stands, its directory is named.
+    if song is .Some(s) && is_cast(a.tracks[s].id) {
+        let id = a.tracks[s].id.clone()
+        return a.to_cast(id)
+    }
+    let them = match who {
+        .Playing | .Song(_) => if song is .Some(s) { a.artists_of(s) } else { [] }
+        .Head => match p.place {
+            .Album(_) => if p.songs.is_empty() { [] } else { a.artists_of(p.songs[0]) }
+            .Far(id) => if a.shelves.get_view(id) is .Some(s) { a.named_by(s.by, s.by_id, []) } else { [] }
+            _ => []
+        }
+        .Tile(k) => if k >= p.tiles.len() { [] } else {
+            match p.tiles[k] {
+                .Album(x) => a.artists_of(a.albums[x].songs[0])
+                .FarAlbum(x) => a.named_by(p.albums[x].artist, p.albums[x].artist_id, [])
+                .Late(x) => a.named_by(a.kept.lately[x].by, "", [])
+                _ => []
+            }
+        }
+    }
+    a.offer(move them)
+}
+
+/// One artist is gone to at once; several are offered where the menu is; none is nothing.
+fn App.offer(mut a: App, move them: Vec<bloodbeat.sources.Artist>) {
     a.shut_now()
-    if songs.is_empty() { return }
-    let t = a.tracks.view_of()[songs[0]]
-    let name = t.artist.clone()
-    if phone_id(t.id) { return a.go(.Artist(name)) }
-    if !t.artist_id.is_empty() {
-        let s = Shelf { id: t.artist_id.clone(), kind: "artist", name }
+    if them.is_empty() { return }
+    if them.len() == 1 { return a.to_named(them[0].clone()) }
+    a.picking = .Some(a.choice(move them))
+    a.fold.go(1.0, a.clock)
+}
+
+fn App.artists_of(a: App, i: u64) -> Vec<bloodbeat.sources.Artist> {
+    let t = a.tracks.view_of()[i]
+    a.named_by(t.artist, t.artist_id, t.artists)
+}
+
+/// Whom an artist's text names, the likeliest first: the source's own list, else its one id, else the text taken apart.
+fn App.named_by(a: App, text: str, id: str, artists: [bloodbeat.sources.Artist]) -> Vec<bloodbeat.sources.Artist> {
+    let out: Vec<bloodbeat.sources.Artist> = []
+    for x in artists { if !out.any({ y => y.name == x.name }) { out.push(x.clone()) } }
+    if !out.is_empty() { return out }
+    if !id.is_empty() { return [bloodbeat.sources.Artist { id: id.clone(), name: text.clone() }] }
+    for one in surely(text) {
+        // At a comma or `&` it may be one band's name.
+        let names: Vec<str> = [one.clone()]
+        if !a.knows(one) { for n in one.replace("&", ",").split(",") { names.push(n.trim()) } }
+        for name in names {
+            if !name.is_empty() && !out.any({ y => y.name == name }) { out.push(bloodbeat.sources.Artist { id: "", name: name.clone() }) }
+        }
+    }
+    out
+}
+
+/// Whether the library has an artist of just this name.
+fn App.knows(a: App, name: str) -> bool { a.artists.any({ x => x.name == name }) || a.kept.artists.any({ x => x.name == name }) }
+
+/// The text taken apart where it surely names several: at `;` and at `feat.`, `ft.` or `featuring` between words.
+fn surely(text: str) -> Vec<str> {
+    // Nearly every text is one name, and needs no looking through.
+    if !text.contains(";") && !text.contains(".") && !text.contains("eaturing") {
+        return if text.is_empty() { [] } else { [text.clone()] }
+    }
+    let out: Vec<str> = []
+    for part in text.split(";") {
+        let name = ""
+        for word in part.split(" ") {
+            let low = ""
+            for c in word.chars() { low.push(std.text.from_scalar(std.text.fold_char(c))) }
+            if low == "feat." || low == "ft." || low == "featuring" {
+                if !name.trim().is_empty() { out.push(name.trim()) }
+                name = ""
+            } else {
+                if !name.is_empty() { name.push(" ") }
+                name.push(word)
+            }
+        }
+        if !name.trim().is_empty() { out.push(name.trim()) }
+    }
+    out
+}
+
+/// To an artist's page: the folder's where it has songs under that name, else the source's, else what a search finds.
+fn App.to_named(mut a: App, x: bloodbeat.sources.Artist) {
+    a.shut_now()
+    let name = x.name.clone()
+    let phone = a.phone_count
+    if a.artists.any({ y => y.name == name && y.songs.any({ s => s < phone }) }) { return a.go(.Artist(name)) }
+    if !x.id.is_empty() {
+        let s = Shelf { id: x.id.clone(), kind: "artist", name, cover: x.cover.clone() }
         return a.open_shelf(move s)
     }
-    if name.is_empty() { return }
     if a.kept.youtube {
         let n = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: name.clone() })
         if a.artist_question is .Some(old) { let _ = a.questions.remove(old) }
         a.artist_question = .Some(n)
-    } else if a.artists.any({ x => x.name == name }) { a.go(.Artist(name)) }
+    } else if a.artists.any({ y => y.name == name }) { a.go(.Artist(name)) }
     else { a.done("No page for $name", .None, .None) }
 }
 
@@ -432,6 +646,9 @@ fn App.receive(mut a: App, n: u64, text: str) {
     for i in 0..a.batches.len() {
         if a.batches[i].n == n { return a.receive_search(i, q, answer) }
     }
+    if q.what == "about" { return a.receive_about(q, answer) }
+    if q.what == "similar" { return a.receive_similar(q, answer) }
+    if q.what == "lyrics" { return a.receive_words(q, answer) }
     if a.artist_question == .Some(n) {
         a.artist_question = .None
         if hears(a, q) && answer.trouble.is_empty() && !answer.found.artists.is_empty() { a.open_shelf(artist_shelf(answer.found.artists[0])) }
@@ -461,6 +678,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
 }
 
 fn App.says(a: App, p: Page) -> str {
+    if p.place is .Cast(_) || (p.place is .Library && a.part == .Podcasts) { return a.cast_says() }
     let trouble = "nothing"
     if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) { trouble = s.trouble.clone() }
     if p.place is .Search {
@@ -489,7 +707,11 @@ fn App.set_option(mut a: App, value: Setting) {
     if a.open() { return a.shut() }
     match value {
         .Folder => a.wishes.push(.Ask)
+        .Podcasts => a.wishes.push(.AskPodcasts)
         .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep) }
+        .Similar => a.act(.Continue)
+        // Its colours are tapped, not the row.
+        .Colour => {}
         .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep) }
         .TorBox | .NewAddon => {
             a.field.size = 18.0
@@ -532,10 +754,10 @@ fn App.save_target(a: App) -> Option<ToSave> {
     let p = a.pages.view_of()[a.pages.len() - 1]
     if a.held is .Some(i) {
         let song = p.songs[i]
-        if song != GONE && !phone_id(a.tracks[song].id) { return .Some(ToSave.Song(song)) }
+        if song != GONE && !phone_id(a.tracks[song].id) && !is_cast(a.tracks[song].id) { return .Some(ToSave.Song(song)) }
         return .None
     }
-    if p.place is .Player && a.playing is .Some(i) && !phone_id(a.tracks[i].id) { return .Some(ToSave.Song(i)) }
+    if p.place is .Player | .Words && a.playing is .Some(i) && !phone_id(a.tracks[i].id) && !is_cast(a.tracks[i].id) { return .Some(ToSave.Song(i)) }
     if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) {
         if s.kind == "album" { return .Some(ToSave.Album(id.clone())) }
         if s.kind == "artist" { return .Some(ToSave.Artist(id.clone())) }
@@ -595,6 +817,6 @@ fn to_front<T>(mut all: Vec<T>, move x: T) {
 }
 
 fn App.undoable(a: App) -> bool {
-    if a.undo is .Some(u) { return u.lists.is_some() || u.added.is_some() || u.saved.is_some() || u.addon.is_some() }
+    if a.undo is .Some(u) { return u.lists.is_some() || u.added.is_some() || u.saved.is_some() || u.addon.is_some() || u.queue.is_some() || u.erased.is_some() }
     false
 }

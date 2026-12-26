@@ -1,0 +1,253 @@
+/// Podcasts: one folder of the owner's, shown as it is ordered on the phone, and never mixed with the music.
+namespace bloodbeat.core
+
+/// Nearer than this to its end an episode was heard, and less than `BEGUN_MS` into it, it was not begun.
+const END_MS: u64 = 15_000
+const BEGUN_MS: u64 = 5_000
+
+/// A directory. The chosen folder itself is not among them; its id is empty.
+@derive(std.Json)
+pub struct Dir {
+    pub id: str
+    pub name: str
+    /// The id of the one it is in.
+    pub within: str = ""
+    /// The episodes in it and below, counted here.
+    pub count: u64 = 0
+}
+
+/// An audio file.
+@derive(std.Json)
+pub struct Episode {
+    /// `cast:` and what Java finds the file by.
+    pub id: str
+    /// The file's name without its ending.
+    pub title: str
+    /// The id of the directory it is in.
+    pub dir: str = ""
+    /// 0 until it is known.
+    pub ms: u64 = 0
+    /// Where it was left.
+    pub at: u64 = 0
+    /// It was heard to its end.
+    pub heard: bool = false
+}
+
+/// What Java tells as `PODCASTS`; it finds and keeps all of it.
+@derive(std.Json)
+pub struct Podcasts {
+    /// The chosen folder's name; empty when none is.
+    pub folder: str = ""
+    pub reading: bool = false
+    pub dirs: Vec<Dir> = []
+    pub episodes: Vec<Episode> = []
+}
+
+pub fn is_cast(id: str) -> bool { id.starts_with("cast:") }
+
+/// What Java found came.
+pub fn App.podcasts(mut a: App, text: str) fails { std.json.Bad } {
+    let casts = std.json.decode<Podcasts>(text)?
+    let order = by_name([sound_word(d.name) for d in casts.dirs])
+    casts.dirs = [casts.dirs[i].clone() for i in order]
+    let order = by_name([sound_word(e.title) for e in casts.episodes])
+    casts.episodes = [casts.episodes[i].clone() for i in order]
+    let names: Map<str, str> = Map.new()
+    for d in casts.dirs { names.insert(d.id.clone(), d.name.clone()) }
+    // Each is a song too, so the queue, the card and the player take it as it is.
+    for e in casts.episodes {
+        let by = names.lookup(e.dir) ?? casts.folder.clone()
+        let i = a.meet(bloodbeat.sources.Song { id: e.id.clone(), title: e.title.clone(), artist: by.clone(), ms: e.ms })
+        a.tracks[i].artist = move by
+        if e.ms > 0 { a.tracks[i].ms = e.ms }
+    }
+    // What is gone need not be hidden any longer.
+    a.erased.retain({ x => casts.episodes.any({ e => e.id == x }) })
+    a.casts = move casts
+    a.count_casts()
+    a.lay()
+}
+
+/// The places of these names in their order.
+fn by_name(names: Vec<str>) -> Vec<u64> {
+    let order = [i for i in 0..names.len()]
+    order.sort_by({ x, y => match natural(names[x], names[y]) { .Equal => x.cmp(y), o => o } })
+    order
+}
+
+/// Byte by byte, but a number as a whole: 9 comes before 10.
+fn natural(a: str, b: str) -> Ordering {
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < a.len() && j < b.len() {
+        if !digit(a.byte(i)) || !digit(b.byte(j)) {
+            if a.byte(i) != b.byte(j) { return a.byte(i).cmp(b.byte(j)) }
+            i += 1
+            j += 1
+            continue
+        }
+        while i < a.len() && a.byte(i) == '0' { i += 1 }
+        while j < b.len() && b.byte(j) == '0' { j += 1 }
+        let x = i
+        while x < a.len() && digit(a.byte(x)) { x += 1 }
+        let y = j
+        while y < b.len() && digit(b.byte(y)) { y += 1 }
+        // Without leading zeros the longer number is the larger one.
+        if x - i != y - j { return (x - i).cmp(y - j) }
+        while i < x {
+            if a.byte(i) != b.byte(j) { return a.byte(i).cmp(b.byte(j)) }
+            i += 1
+            j += 1
+        }
+    }
+    (a.len() - i).cmp(b.len() - j)
+}
+
+fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// How many episodes each directory has, those being deleted left out.
+fn App.count_casts(mut a: App) {
+    let at: Map<str, u64> = Map.new()
+    for i in 0..a.casts.dirs.len() {
+        at.insert(a.casts.dirs[i].id.clone(), i)
+        a.casts.dirs[i].count = 0
+    }
+    for n in 0..a.casts.episodes.len() {
+        if a.erased.contains(a.casts.episodes[n].id) { continue }
+        let found = at.lookup(a.casts.episodes[n].dir)
+        while found is .Some(i) {
+            a.casts.dirs[i].count += 1
+            found = at.lookup(a.casts.dirs[i].within)
+        }
+    }
+}
+
+/// Their part stands with the library's once there are episodes, and stays while the last can still be taken back.
+fn App.has_podcasts(a: App) -> bool { !a.casts.episodes.is_empty() }
+
+/// Whether there is still such a directory to show; the chosen folder always is one.
+fn App.has_dir(a: App, dir: str) -> bool { dir.is_empty() || a.casts.dirs.any({ d => d.id == dir }) }
+
+fn App.episode_at(a: App, id: str) -> Option<u64> {
+    for i in 0..a.casts.episodes.len() { if a.casts.episodes[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// A directory's page: its own directories, then its files, whose rows the page adds after these.
+fn App.cast_rows(a: App, mut p: Page, dir: str) {
+    let empty = true
+    for i in 0..a.casts.dirs.len() {
+        if a.casts.dirs[i].within != dir || a.casts.dirs[i].count == 0 { continue }
+        p.rows.push(.Dir(i))
+        empty = false
+    }
+    p.songs = [a.places.lookup(e.id) ?? GONE for e in a.casts.episodes if e.dir == dir && !a.erased.contains(e.id)]
+    if empty && p.songs.is_empty() { p.rows.push(.Says) }
+}
+
+/// Why a directory's page is empty.
+fn App.cast_says(a: App) -> str { if a.casts.reading { "Reading ${a.casts.folder}" } else { "No episodes here" } }
+
+fn App.dir_tap(mut a: App, i: u64) {
+    if a.open() { return a.shut() }
+    if i < a.casts.dirs.len() { a.go(.Cast(a.casts.dirs[i].id.clone())) }
+}
+
+/// To the directory of this episode.
+fn App.to_cast(mut a: App, id: str) {
+    let .Some(n) = a.episode_at(id) else { return }
+    a.shut_now()
+    a.go(.Cast(a.casts.episodes[n].dir.clone()))
+}
+
+/// The bin was pressed: it is gone at once, and the phone deletes the file after a wait.
+fn App.erase(mut a: App, id: str) {
+    if !is_cast(id) || a.erased.contains(id) { return }
+    a.shut_now()
+    a.erased.push(id.clone())
+    a.count_casts()
+    if a.playing is .Some(i) && a.tracks[i].id == id { a.hush() } else { a.lay() }
+    a.undo = .Some(Undo { says: "Deleted", erased: .Some(id.clone()), until: a.clock + UNDO_NS })
+    a.wishes.push(.Erase(id.clone()))
+}
+
+/// Undo: the file stays. It is not played again.
+fn App.spare(mut a: App, id: str) {
+    if !a.erased.contains(id) { return }
+    a.erased.retain({ x => x != id })
+    a.count_casts()
+    a.lay()
+    a.wishes.push(.Spare(id.clone()))
+}
+
+/// The file could not be deleted: it is shown again.
+pub fn App.refused(mut a: App, id: str) {
+    a.erased.retain({ x => x != id })
+    a.count_casts()
+    a.lay()
+    // The way back from a later deletion is not given up for this.
+    if a.undo is .Some(u) && u.erased is .Some(other) && other != id { return }
+    a.done("Could not be deleted", .None, .None)
+}
+
+/// Nothing plays any more: the phone lets go of the file it deletes.
+fn App.hush(mut a: App) {
+    a.playing = .None
+    a.queue = []
+    a.order = .None
+    a.at = 0
+    a.ms = 0
+    a.length = 0
+    a.paused = true
+    a.waits = false
+    a.line = .None
+    a.unplayed()
+    a.lay()
+}
+
+/// An episode starts where it was left; the line is there before the player says so.
+fn App.cast_begin(mut a: App) {
+    let .Some(i) = a.playing else { return }
+    let .Some(n) = a.episode_at(a.tracks[i].id) else { return }
+    a.ms = a.casts.episodes[n].at
+    a.length = a.casts.episodes[n].ms
+    a.told = a.clock
+    a.waits = false
+}
+
+/// The player said where it is: what the pages show of the episode keeps in step.
+fn App.cast_at(mut a: App, now: Now) {
+    if !is_cast(now.id) { return }
+    // Said before the player let go of it.
+    if a.erased.contains(now.id) { return a.hush() }
+    // An episode stands alone: repeating does not light next.
+    if a.at + 1 >= a.queue.len() { a.last = true }
+    let .Some(n) = a.episode_at(now.id) else { return }
+    if now.length > 0 { a.casts.episodes[n].ms = now.length }
+    a.casts.episodes[n].left(now.ms, now.length)
+}
+
+/// Where it stands after it was played to `ms`, by the rule `Podcasts.java` keeps.
+fn Episode.left(mut e: Episode, ms: u64, length: u64) {
+    if ms < BEGUN_MS { e.at = 0 }
+    else if length > 0 && ms + END_MS >= length {
+        e.at = 0
+        e.heard = true
+    } else {
+        e.at = ms
+        e.heard = false
+    }
+}
+
+/// What is left of it, that it was heard, or how long it is.
+fn Episode.status(e: Episode) -> str {
+    if e.at > 0 { return if e.ms > e.at { "${span(e.ms - e.at)} left" } else { "Started" } }
+    if e.heard { return "Heard" }
+    if e.ms > 0 { span(e.ms) } else { "" }
+}
+
+/// Hours and whole minutes, one minute at the least.
+fn span(ms: u64) -> str {
+    let m = std.num.max<u64>((ms + 30_000) / 60_000, 1)
+    if m < 60 { "$m min" } else if m % 60 == 0 { "${m / 60} h" } else { "${m / 60} h ${m % 60} min" }
+}

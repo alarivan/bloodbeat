@@ -12,7 +12,7 @@ fn far(id: str, title: str, artist: str, ms: u64) -> bloodbeat.sources.Song {
 
 test "a screen drawn anew names the online song that plays" {
     let a = App.new()
-    a.queued(std.json.encode<Vec<bloodbeat.sources.Song>>([far("youtube:x", "Teardrop", "Massive Attack", 330000)]))?
+    a.queued(std.json.encode<Queued>(Queued { queue: ["youtube:x"], songs: [far("youtube:x", "Teardrop", "Massive Attack", 330000)] }))?
     a.now(Now { id: "youtube:x", at: 0, ms: 1000, length: 330000, on: true, last: true })
     let .Some(i) = a.playing else { assert false; return }
     assert a.tracks[i].title == "Teardrop"
@@ -27,6 +27,19 @@ test "the music folder is chosen in Settings" {
     assert a.wishes == [Wish.Ask]
     a.folder_is("Songs", true)
     assert a.folder == "Songs" && a.reading == .Busy
+}
+
+test "the colour is chosen in Settings, kept, and blood red for a library from before" {
+    let a = App.new()
+    let _ = a.recall("{\"next\":4,\"lists\":[],\"youtube\":false}")
+    assert a.kept.accent == .Blood && a.kept.next == 4 && !a.kept.youtube
+    a.go(.Settings)
+    assert a.pages[top(a)].rows.contains(Row.Set(.Colour))
+    a.wishes.clear()
+    does(mut a, .Tint(.Blue))
+    assert a.wishes == [Wish.Keep, .Tint(Accent.Blue.shades().main)]
+    let b = App.new()
+    assert b.recall(a.written()) && b.kept.accent == .Blue
 }
 
 test "a song's length is learnt from the player" {
@@ -81,6 +94,31 @@ fn type_in(mut a: App, words: str) {
 fn seek(mut a: App, words: str) {
     type_in(mut a, words)
     later(mut a, 250)
+}
+
+test "the keyboard put away takes Search with it, but not while a playlist or a name is asked for" {
+    let a = holding([own(1, "Jóga", "Björk", 300_000)])?
+    a.keyboard_gone()
+    assert a.pages.len() == 1
+    does(mut a, .Do(.Search))
+    a.keyboard_gone()
+    assert a.pages.len() == 1 && a.pages[0].place is .Library
+    does(mut a, .Do(.Search))
+    type_in(mut a, "jog")
+    options(mut a, 0)
+    a.keyboard_gone()
+    assert a.pages.len() == 1 && a.held is .None && !a.open() && a.search_text.is_empty()
+    does(mut a, .Do(.Search))
+    type_in(mut a, "jog")
+    on_held(mut a, 0, .AddTo)
+    a.keyboard_gone()
+    assert a.top_place() is .Search && a.picking is .Some(_)
+    does(mut a, .To(tile_to(a, .New)))
+    a.keyboard_gone()
+    assert a.top_place() is .Search && a.naming is .Some(_)
+    does(mut a, .Do(.Settings))
+    a.keyboard_gone()
+    assert a.top_place() is .Settings
 }
 
 /// The ids of the songs of page `n`, in the page's order.
@@ -173,7 +211,7 @@ test "the search page stands on its field, and on the keyboard when that is up" 
     does(mut a, .Do(.Search))
     seek(mut a, "song")
     let last = a.pages[top(a)].rows.len() - 1
-    let foot = 900.0 - 20.0 - FOOT
+    let foot = 900.0 - 20.0 - a.foot_height(.Search)
     assert a.peek() == MENU && a.out() == MENU && a.full() == 2.0 * MENU && a.grabs(foot - 10.0) && !a.grabs(foot - MENU - 10.0)
     assert a.row_at(foot - MENU - 1.0) == .Some(last) && a.row_at(foot - MENU + 1.0) is .None
     a.fit(412.0, 900.0, 40.0, 320.0)
@@ -220,7 +258,7 @@ test "the player says where the sound came from, not where the song was found" {
     a.folder_is("Songs", false)
     player_at(mut a, "phone:1", 0)
     assert a.from() == "Songs"
-    a.queued(std.json.encode<Vec<bloodbeat.sources.Song>>([far("youtube:x", "Teardrop", "Massive Attack", 330000)]))?
+    a.queued(std.json.encode<Queued>(Queued { queue: ["youtube:x"], songs: [far("youtube:x", "Teardrop", "Massive Attack", 330000)] }))?
     a.now(Now { id: "youtube:x", at: 0, ms: 0, length: 0, on: true, last: true, waits: true })
     assert a.from() == ""
     a.now(Now { id: "youtube:x", at: 0, ms: 0, length: 330000, on: true, last: true, source: "TorBox" })
@@ -260,7 +298,7 @@ test "an album at a source waits, says when it did not come, asks again, and the
     assert a.pages[top(a)].rows == [Row.Head, .Wait] && a.questions.get_view(n) is .Some(q) && q.text == "youtube:P"
     answer(mut a, n, bloodbeat.sources.Found { songs: [far("youtube:1", "Army of Me", "Björk", 1000), far("youtube:2", "Isobel", "Björk", 1000)] })
     assert a.pages[top(a)].rows == [Row.Head, .Song(0), .Song(1)]
-    assert a.menu() == [[Act.Save, .After, .AddTo, .Artist], [.Search, .Library, .Settings]]
+    assert a.menu() == [[Act.Save, .After, .AddTo, .Artist], [.Search, .Settings]]
     does(mut a, .Song(1))
     assert a.queue == ["youtube:1", "youtube:2"] && a.wishes.contains(Wish.Start(1))
     a.silent("youtube:2")
@@ -282,7 +320,7 @@ test "an artist at a source shows fifty songs, then albums, singles and who is a
     let p = a.pages[top(a)].rows
     assert a.pages[top(a)].songs.len() == 50 && p.len() == 57
     assert p[51] == Row.Word(.Albums) && p[53] == Row.Word(.Singles) && p[55] == Row.Word(.Similar)
-    assert a.menu() == [[Act.Songs, .Albums], [.Save, .Shuffle, .After], [.Search, .Library, .Settings]]
+    assert a.menu() == [[Act.Songs, .Albums], [.Save, .Shuffle, .After], [.Search, .Settings]]
 }
 
 test "the phone's music read anew keeps online songs right in pages, playlists, the queue and the foot" {
@@ -301,7 +339,7 @@ test "the phone's music read anew keeps online songs right in pages, playlists, 
     assert on_page(a, 1) == ["youtube:h"]
     open_list(mut a, 0)
     assert on_page(a, top(a)) == ["phone:1", "youtube:l"]
-    does(mut a, .Do(.Songs))
+    does(mut a, .Part(.Songs))
     assert on_page(a, 0) == ["youtube:s", "phone:9", "phone:1", "phone:2", "phone:3", "phone:4", "phone:5"]
 }
 
@@ -315,7 +353,7 @@ test "after a restart a playlist's online songs are there again, asked of their 
     assert on_page(b, top(b)) == ["phone:0", "youtube:v", "eclipse:arch:7"]
     assert b.wanted().contains("0https://covers/youtube:v")
     assert b.line_for("phone:0") == "phone:0"
-    assert sources_of(b, "youtube:v")? == ["youtube", "torbox"] && sources_of(b, "eclipse:arch:7")? == ["eclipse", "youtube", "torbox"]
+    assert sources_of(b, "youtube:v")? == ["torbox", "youtube"] && sources_of(b, "eclipse:arch:7")? == ["torbox", "eclipse", "youtube"]
 }
 
 test "a source switched off is not asked, not even for a song already in a playlist" {
@@ -352,16 +390,16 @@ test "Save puts a song, an album and an artist in the library, and each can be u
     does(mut a, .Best)
     does(mut a, .Do(.Save))
     assert a.kept.albums.len() == 1 && a.kept.artists.len() == 1
-    does(mut a, .Do(.Library))
-    does(mut a, .Do(.Albums))
+    does(mut a, .Part(.Lists))
+    does(mut a, .Part(.Albums))
     does(mut a, .Tile(tile_of(a, .FarAlbum(0))))
     let saved = a.written()
     does(mut a, .Do(.Saved))
     assert a.kept.albums.is_empty() && a.undo is .Some(u) && u.says == "Taken out"
     does(mut a, .Undo)
     assert a.written() == saved
-    does(mut a, .Do(.Library))
-    does(mut a, .Do(.Artists))
+    does(mut a, .Part(.Lists))
+    does(mut a, .Part(.Artists))
     assert a.pages[0].tiles.contains(Tile.FarArtist(0))
 }
 
@@ -438,4 +476,59 @@ test "the artist of an online song is found by id or by name, never leaving a de
     options(mut a, 0)
     does(mut a, .Do(.Artist))
     assert a.pages[top(a)].place == .Far("youtube:UCb")
+}
+
+/// Two songs of one album on the phone, open.
+fn on_record(year: u64, second_ms: u64) -> App fails { std.json.Bad } {
+    let songs: Vec<bloodbeat.sources.Song> = [own(1, "One", "Björk", 180_000), own(2, "Two", "Björk", second_ms)]
+    for i in 0..2 { songs[i].album = "al"; songs[i].record = "Homogenic"; songs[i].year = year; songs[i].number = i + 1 }
+    let a = holding(songs)?
+    does(mut a, .Part(.Albums))
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    a
+}
+
+fn abouts_asked(a: App) -> u64 {
+    let n: u64 = 0
+    for w in a.wishes { if w is .Find(k) && a.questions.get_view(k) is .Some(q) && q.what == "about" { n += 1 } }
+    n
+}
+
+test "an album's line says what is known of it, and leaves out what is not" {
+    let a = on_record(1997, 150_000)?
+    assert a.album_line(a.pages[1], 1997) == "Album · 1997 · 2 songs · 6 min"
+    let b = on_record(0, 0)?
+    assert b.album_line(b.pages[1], 0) == "Album · 2 songs"
+    // The year of a reissue gives way to the first.
+    let id = match a.pages[1].place { .Album(id) => id.clone(), _ => "" }
+    a.abouts.insert(id.clone(), bloodbeat.sources.About { date: "1995-03-01" })
+    assert a.album_line(a.pages[1], 1997) == "Album · 1995 · 2 songs · 6 min"
+    a.abouts.insert(id, bloodbeat.sources.About { date: "2017" })
+    assert a.album_line(a.pages[1], 1997) == "Album · 1997 · 2 songs · 6 min"
+    assert day("2008-05-05") == "5 May 2008" && day("2008") == "2008"
+}
+
+test "Deezer is asked once about an album, and what it says late comes under the songs without moving them" {
+    let a = on_record(1997, 150_000)?
+    assert abouts_asked(a) == 1
+    let n = asked(a, "deezer", "about")
+    assert a.questions.get_view(n) is .Some(q) && q.song is .Some(s) && s.record == "Homogenic" && s.artist == "Björk" && s.year == 1997
+    does(mut a, .Back)
+    answer(mut a, n, bloodbeat.sources.Found { about: .Some(bloodbeat.sources.About { date: "1997-09-22", label: "One Little Indian" }) })
+    a.wishes.clear()
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    assert abouts_asked(a) == 0 && a.about_lines(a.pages[1].place) == ["Released 22 September 1997", "One Little Indian"]
+    assert a.pages[1].rows[a.pages[1].rows.len() - 1] is .About(_) && a.pages[1].rows[1] == Row.Song(0)
+    assert on_song(a, 0) == a.head() + ROW / 2.0
+}
+
+test "without a connection the album is asked about again at its next opening" {
+    let a = on_record(1997, 150_000)?
+    let y = on_song(a, 0)
+    fails(mut a, asked(a, "deezer", "about"), "offline")
+    assert on_song(a, 0) == y && a.undo is .None
+    does(mut a, .Back)
+    a.wishes.clear()
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    assert abouts_asked(a) == 1
 }

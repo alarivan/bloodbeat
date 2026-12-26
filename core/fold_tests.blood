@@ -40,7 +40,7 @@ test "a tap is no hold, 420 ms is, and a finger that moves first holds nothing" 
 
 test "the dots open their song's menu, another's take it over, and once more they shut it" {
     let a = holding(made(1, 30))?
-    does(mut a, .Do(.Songs))
+    does(mut a, .Part(.Songs))
     options(mut a, 3)
     assert a.held == .Some(3) && a.out() == a.full() && a.menu()[0].contains(Act.AddTo)
     options(mut a, 5)
@@ -53,9 +53,9 @@ test "the dots open their song's menu, another's take it over, and once more the
     let last = a.pages[1].rows.len() - 1
     let _ = a.scroll(-600.0)
     let i: u64 = 0
-    for r in 0..last { if row_top(a, r) + ROW < a.height - a.bottom - FOOT && a.pages[1].rows[r] is .Song(x) { i = x } }
+    for r in 0..last { if row_top(a, r) + ROW < a.height - a.bottom - a.foot_height(.List(1)) && a.pages[1].rows[r] is .Song(x) { i = x } }
     options(mut a, i)
-    assert on_song(a, i) + ROW / 2.0 <= a.height - a.bottom - FOOT - a.full() + 1.0
+    assert on_song(a, i) + ROW / 2.0 <= a.height - a.bottom - a.foot_height(.List(1)) - a.full() + 1.0
 }
 
 /// The playlist of all `n` songs, open.
@@ -119,7 +119,7 @@ test "carrying near an edge moves the list on, scrolled or not, to its end" {
     let first = a.pages[1].rows.len()
     for r in 0..a.pages[1].rows.len() { if row_top(a, r) > 100.0 { first = r; break } }
     hold(mut a, first - 1)
-    drag(mut a, a.height - a.bottom - FOOT - 10.0)
+    drag(mut a, a.height - a.bottom - a.foot_height(.List(1)) - 10.0)
     for _step in 0..300 { later(mut a, 16) }
     assert a.pages[1].list.offset() > at && a.held == .Some(29)
     agrees(a)
@@ -134,7 +134,7 @@ test "carrying near an edge moves the list on, scrolled or not, to its end" {
 
 test "outside a playlist nothing is held, and the page stays under an open menu" {
     let a = holding(made(1, 30))?
-    does(mut a, .Do(.Songs))
+    does(mut a, .Part(.Songs))
     hold(mut a, 2)
     assert a.held is .None && !a.up() && a.wishes.is_empty()
     options(mut a, 2)
@@ -180,7 +180,7 @@ test "a page changing under the finger sets the carried song down and holds noth
 
 fn on_album(songs: u64) -> App fails { std.json.Bad } {
     let a = holding(made(1, songs))?
-    does(mut a, .Do(.Albums))
+    does(mut a, .Part(.Albums))
     does(mut a, .Tile(tile_of(a, .Album(0))))
     a
 }
@@ -203,9 +203,9 @@ test "the arrow opens the menu in 320 ms and shuts it in 220" {
 
 /// A finger on the foot goes up by `by` in `ms`, and after `rest` more lets go.
 fn flick(mut a: App, by: f32, ms: u64, rest: u64) {
-    assert a.down(760.0)
+    assert a.down(790.0)
     a.clock += ms * 1_000_000
-    assert a.moved(760.0 - by)
+    assert a.moved(790.0 - by)
     assert a.out() <= a.full() && a.out() >= 0.0
     a.clock += rest * 1_000_000
     assert a.up()
@@ -230,7 +230,7 @@ test "a pulled menu goes to the nearer end, a flicked one the way it was flicked
     flick(mut a, 500.0, 300, 0)
     assert a.out() == a.full()
     // A tap on the foot is a tap.
-    let _ = a.down(760.0)
+    let _ = a.down(790.0)
     assert !a.up()
 }
 
@@ -249,8 +249,8 @@ test "a flick that slows before it lifts is still a flick, and a tall menu shuts
     assert a.open() && a.out() == a.full()
     // An artist's menu has three rows; from the arrow the screen ends before half of it.
     does(mut a, .Shut)
-    does(mut a, .Do(.Library))
-    does(mut a, .Do(.Artists))
+    does(mut a, .Part(.Lists))
+    does(mut a, .Part(.Artists))
     does(mut a, .Tile(tile_of(a, .Artist(0))))
     does(mut a, .Fold)
     later(mut a, 320)
@@ -262,17 +262,17 @@ test "a flick that slows before it lifts is still a flick, and a tall menu shuts
     assert a.out() == 0.0
 }
 
-test "every page has Search, Library and Settings in a row of their own, which the arrow of the library opens" {
+test "every page has Search and Settings in a row of their own, which the arrow of the library opens" {
     let a = holding(made(1, 5))?
-    assert a.menu() == [[Act.Lists, .Albums, .Artists, .Songs], [.Search, .Library, .Settings]] && a.out() == a.peek()
+    assert a.menu() == [[Act.Search, .Settings]] && a.out() == a.peek()
     does(mut a, .Fold)
     later(mut a, 320)
-    assert a.out() == a.full() && a.full() == 2.0 * MENU
+    assert a.out() == a.full() && a.full() == MENU
     for act in [Act.Search, .Settings] {
         does(mut a, .Do(act))
-        assert a.menu() == [[Act.Search, .Library, .Settings]] && !a.open()
+        assert a.menu() == [[Act.Search, .Settings]] && !a.open()
     }
-    does(mut a, .Do(.Library))
+    does(mut a, .Part(.Lists))
     assert a.pages.len() == 1 && a.pages[0].place is .Library
 }
 
@@ -309,17 +309,17 @@ test "a held song's menu fits the page it is on" {
     open_list(mut a, 0)
     assert menu_on(mut a, 0) == [[Act.After, .AddTo, .Artist, .Remove]]
     assert menu_on(mut a, 1) == [[Act.After, .AddTo, .Remove]]
-    does(mut a, .Do(.Library))
-    does(mut a, .Do(.Songs))
+    does(mut a, .Part(.Lists))
+    does(mut a, .Part(.Songs))
     assert menu_on(mut a, 0) == [[Act.After, .AddTo, .Artist]]
     assert menu_on(mut a, 3) == [[Act.After, .AddTo]]
     // The album nobody is named for goes to nobody.
-    does(mut a, .Do(.Albums))
+    does(mut a, .Part(.Albums))
     does(mut a, .Tile(tile_of(a, .Album(0))))
-    assert a.menu() == [[Act.After, .AddTo], [.Search, .Library, .Settings]]
-    does(mut a, .Do(.Library))
+    assert a.menu() == [[Act.After, .AddTo], [.Search, .Settings]]
+    does(mut a, .Part(.Albums))
     does(mut a, .Tile(tile_of(a, .Album(1))))
-    assert a.menu() == [[Act.After, .AddTo, .Artist], [.Search, .Library, .Settings]]
+    assert a.menu() == [[Act.After, .AddTo, .Artist], [.Search, .Settings]]
     does(mut a, .Do(.Artist))
     assert a.pages[a.pages.len() - 1].place is .Artist(_)
     assert menu_on(mut a, 0) == [[Act.After, .AddTo]]

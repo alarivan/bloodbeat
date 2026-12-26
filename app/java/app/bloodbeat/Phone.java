@@ -3,7 +3,9 @@ package app.bloodbeat;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.graphics.drawable.Drawable;
 import android.view.HapticFeedbackConstants;
+import android.widget.EditText;
 
 import org.bloodlang.ui.BloodView;
 
@@ -14,14 +16,18 @@ import java.nio.charset.StandardCharsets;
 /** Between Blood and the rest: what it asks comes in here on its own thread, what it is told goes out from here. */
 final class Phone {
     /** What Blood is told, as in {@code exports.blood}. */
-    static final int COVER = 1, MUSIC = 2, NOW = 3, KEPT = 4, FOUND = 5, SILENT = 6, QUEUED = 7, FOLDER = 8;
+    static final int COVER = 1, MUSIC = 2, NOW = 3, KEPT = 4, FOUND = 5, SILENT = 6, QUEUED = 7, FOLDER = 8, PODCASTS = 9,
+            REFUSED = 10, KEYBOARD = 11;
     /** What it asks. */
-    private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7;
+    private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7, JUMP = 8, REPEAT = 9,
+            AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static volatile BloodView view;
     /** Kept after the screen is gone: what Blood still has to write must get written. */
     private static volatile Context app;
     private static MainActivity screen;
+    /** The colour last asked for, for screens made later; 0 before one is. */
+    private static int tint;
 
     private Phone() {}
 
@@ -29,6 +35,10 @@ final class Phone {
         app = activity.getApplicationContext();
         screen = activity;
         view = its;
+        Http.keepIn(app.getCacheDir());
+        // A new screen takes repeat to be off; a player that is there says its own.
+        if (Playback.player() == null) Playback.repeat(0);
+        if (tint != 0) tint();
     }
 
     static void gone(MainActivity activity) {
@@ -43,7 +53,28 @@ final class Phone {
     }
 
     private static String[] lines(byte[] ids) {
-        return new String(ids, StandardCharsets.UTF_8).split("\n", -1);
+        return ids.length == 0 ? new String[0] : new String(ids, StandardCharsets.UTF_8).split("\n", -1);
+    }
+
+    /** The typing mark and its handles, from outside: the field is the toolkit's. */
+    private static void tint() {
+        BloodView on = view;
+        if (on == null) return;
+        int colour = 0xff000000 | tint;
+        for (int i = 0; i < on.getChildCount(); i++) {
+            if (!(on.getChildAt(i) instanceof EditText field)) continue;
+            field.setTextCursorDrawable(tinted(field.getTextCursorDrawable(), colour));
+            field.setTextSelectHandle(tinted(field.getTextSelectHandle(), colour));
+            field.setTextSelectHandleLeft(tinted(field.getTextSelectHandleLeft(), colour));
+            field.setTextSelectHandleRight(tinted(field.getTextSelectHandleRight(), colour));
+            field.setHighlightColor(0x66000000 | tint);
+        }
+    }
+
+    private static Drawable tinted(Drawable of, int colour) {
+        Drawable own = of.mutate();
+        own.setTint(colour);
+        return own;
     }
 
     // Called by Blood.
@@ -64,6 +95,21 @@ final class Phone {
 
     static void drop(int at, int count) {
         main.post(() -> Playback.drop(at, count));
+    }
+
+    static void arrange(byte[] ids, int at) {
+        String[] songs = lines(ids);
+        main.post(() -> Playback.arrange(songs, at));
+    }
+
+    static void erase(byte[] id) {
+        String episode = new String(id, StandardCharsets.UTF_8);
+        main.post(() -> Podcasts.erase(app, episode));
+    }
+
+    static void spare(byte[] id) {
+        String episode = new String(id, StandardCharsets.UTF_8);
+        main.post(() -> Podcasts.spare(episode));
     }
 
     static void keep(byte[] json) {
@@ -93,6 +139,14 @@ final class Phone {
             else if (what == SEEK) Playback.seek(value);
             else if (what == ASK && screen != null) screen.ask();
             else if (what == THUD && view != null) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            else if (what == JUMP) Playback.jump(value);
+            else if (what == REPEAT) Playback.repeat((int) value);
+            else if (what == AWAKE && view != null) view.setKeepScreenOn(value != 0);
+            else if (what == TINT) {
+                tint = (int) value;
+                tint();
+            } else if (what == SPEAKER && screen != null) screen.speaker();
+            else if (what == ASK_PODCASTS && screen != null) screen.askPodcasts();
         });
     }
 }

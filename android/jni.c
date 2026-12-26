@@ -13,7 +13,7 @@ extern void bloodbeat_talk_close(uint64_t);
 
 static JavaVM *java;
 static jclass phone;
-static jmethodID cover, start, add, drop, keep, find, command;
+static jmethodID cover, start, add, drop, arrange, erase, spare, keep, find, command;
 
 static JNIEnv *here(void) {
     JNIEnv *env = NULL;
@@ -111,6 +111,9 @@ int32_t bloodbeat_load(uint64_t vm) {
     METHOD(start, "([BI)V");
     METHOD(add, "([BI)V");
     METHOD(drop, "(II)V");
+    METHOD(arrange, "([BI)V");
+    METHOD(erase, "([B)V");
+    METHOD(spare, "([B)V");
     METHOD(keep, "([B)V");
     METHOD(find, "(J[B)V");
     METHOD(command, "(IJ)V");
@@ -141,6 +144,10 @@ void bloodbeat_cover(const uint8_t *key, size_t count) { hand(cover, key, count)
 
 void bloodbeat_keep(const uint8_t *json, size_t count) { hand(keep, json, count); }
 
+void bloodbeat_erase(const uint8_t *id, size_t count) { hand(erase, id, count); }
+
+void bloodbeat_spare(const uint8_t *id, size_t count) { hand(spare, id, count); }
+
 void bloodbeat_find(uint64_t n, const uint8_t *question, size_t count) {
     JNIEnv *env = here();
     jbyteArray all = array(env, question, count);
@@ -153,6 +160,8 @@ void bloodbeat_find(uint64_t n, const uint8_t *question, size_t count) {
 void bloodbeat_start(const uint8_t *ids, size_t count, uint64_t at) { hand_at(start, ids, count, at); }
 
 void bloodbeat_add(const uint8_t *ids, size_t count, uint64_t at) { hand_at(add, ids, count, at); }
+
+void bloodbeat_arrange(const uint8_t *ids, size_t count, uint64_t at) { hand_at(arrange, ids, count, at); }
 
 void bloodbeat_drop(uint64_t at, uint64_t count) {
     JNIEnv *env = here();

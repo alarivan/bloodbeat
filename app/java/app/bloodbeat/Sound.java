@@ -13,6 +13,7 @@ import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.datasource.HttpUtil;
+import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.datasource.TransferListener;
 import androidx.media3.datasource.cache.Cache;
 import androidx.media3.datasource.cache.CacheDataSource;
@@ -83,6 +84,7 @@ final class Sound {
 
     /** The source that gave the song's sound; it is kept with the sound, as a song may play without asking again. */
     static String from(MediaItem item) {
+        if (item.mediaId.startsWith("cast:")) return Podcasts.folder();
         SimpleCache kept = cache;
         if (!online(item) || kept == null) return "";
         String name = sources.get(item.mediaId);
@@ -93,8 +95,13 @@ final class Sound {
         return name;
     }
 
+    /** NOW is told again when the source is first known, or another. */
+    private static void known(String id, String name) {
+        if (!name.equals(sources.put(id, name))) Playback.tellSoon();
+    }
+
     private static void came(Context app, String id, String name) {
-        sources.put(id, name);
+        known(id, name);
         try {
             // The cache forgets it with the sound it drops.
             if (name.equals(cache(app).getContentMetadata(id).get(SOURCE, ""))) return;
@@ -117,10 +124,33 @@ final class Sound {
         if (!cover.isEmpty()) metadata.setArtworkUri(Uri.parse(cover));
         MediaItem item = new MediaItem.Builder().setUri(uri).setMediaId(id).setCustomCacheKey(id).setTag(song)
                 .setMediaMetadata(metadata.build()).build();
-        DataSource.Factory cached = () -> new CacheDataSource.Factory().setCache(cache(app))
+        DataSource.Factory cached = () -> new ResolvingDataSource(new CacheDataSource.Factory().setCache(cache(app))
                 .setUpstreamDataSourceFactory(() -> new Opening(app, order, id, uri))
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource();
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource(), spec -> {
+                    label(app, order, id);
+                    return spec;
+                });
         return new ProgressiveMediaSource.Factory(cached).setLoadErrorHandlingPolicy(policy).createMediaSource(item);
+    }
+
+    /** Before the kept sound is read, on the loader's thread: its source is told, and one kept without is fetched anew. */
+    private static void label(Context app, Order order, String id) throws IOException {
+        SimpleCache kept = cache(app);
+        String name = kept.getContentMetadata(id).get(SOURCE, "");
+        if (!name.isEmpty()) {
+            known(id, name);
+            return;
+        }
+        // Kept by a version that did not say where from. It goes only once an address for another is there.
+        if (sources.containsKey(id) || kept.getCachedSpans(id).isEmpty() || disconnected(app)) return;
+        try {
+            address(order, id);
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (IOException e) {
+            return;
+        }
+        kept.removeResource(id);
     }
 
     private static synchronized SimpleCache cache(Context app) {
@@ -204,7 +234,10 @@ final class Sound {
             try {
                 return request();
             } catch (HttpDataSource.InvalidResponseCodeException e) {
-                if (e.responseCode != 403) throw new Failure(false, false);
+                // TorBox's address came from a list that may be out of date; the next source may have the song.
+                boolean torbox = using.source().equals("torbox");
+                if (torbox) Http.forget();
+                if (e.responseCode != 403 && !torbox) throw new Failure(false, false);
                 synchronized (addresses) {
                     Lease old = addresses.get(id);
                     if (old != null && old.stream == using) addresses.remove(id);
@@ -213,6 +246,7 @@ final class Sound {
                 try {
                     return request();
                 } catch (HttpDataSource.InvalidResponseCodeException again) {
+                    if (using.source().equals("torbox")) Http.forget();
                     throw new Failure(false, false);
                 }
             }
@@ -238,7 +272,7 @@ final class Sound {
             long had = ContentMetadata.getContentLength(cache(app).getContentMetadata(id));
             if (had != C.LENGTH_UNSET && total != C.LENGTH_UNSET && had != total) {
                 cache(app).removeResource(id);
-                sources.remove(id);
+                known(id, using.name());
                 throw new Changed();
             }
             came(app, id, using.name());

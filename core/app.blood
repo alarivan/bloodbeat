@@ -1,12 +1,26 @@
 /// What Bloodbeat knows, decides and shows. No platform code, so `blood test` runs on this machine.
 namespace bloodbeat.core
 
-/// Heights of the parts of the screen, in dp. The foot: the song's line, its names, the buttons.
+/// Heights of the parts of the screen, in dp. The foot of the player, the queue and the words: the song's line, the arrow's
+/// strip with the times, the buttons, the library's parts. Of other pages: the arrow's strip, the playing song's card and right
+/// under it the song's line, then the same.
 const ROW: f32 = 64.0
 const LINE: f32 = 24.0
 const NAMES: f32 = 20.0
-const BUTTONS: f32 = 88.0
-const FOOT: f32 = LINE + NAMES + BUTTONS
+const HANDLE: f32 = 48.0
+const CARD: f32 = 56.0
+const CARD_LINE: f32 = 12.0
+const BUTTONS: f32 = 56.0
+/// One of the library's parts, to press. Around them: the border over them and the room on both its sides, and the room under
+/// them, clear of Android's own bar.
+const PART: f32 = 62.0
+const OVER: f32 = 8.0
+const BORDER: f32 = 1.0
+const UNDER_BORDER: f32 = 6.0
+const LAST: f32 = 10.0
+const TABS: f32 = OVER + BORDER + UNDER_BORDER + PART + LAST
+/// A screen lower than this has no room for the library's parts on every page.
+const LOW: f32 = 512.0
 
 pub const COVER: f32 = 48.0
 
@@ -51,6 +65,8 @@ pub enum Msg {
     Fold
     /// A tap beside the open menu.
     Shut
+    /// A part of the library, from any page.
+    Part(Part)
     Do(Act)
     /// The name in the field is done.
     Named
@@ -58,6 +74,24 @@ pub enum Msg {
     Back
     /// The player, over the page it was opened from.
     Open
+    /// The queue, from any page, or away again.
+    Queue
+    /// The playing song into a playlist, from any page.
+    Keep
+    /// An artist's name was tapped: to its page, or to the choice of several.
+    Who(Who)
+    /// A directory of the podcasts, by its place in `App.casts.dirs`.
+    Dir(u64)
+    /// The bin of the episode at this place in the page.
+    Erase(u64)
+    /// The bin of the episode that plays.
+    EraseNow
+    /// Where the sound comes out: Android's own choice of speakers.
+    Speaker
+    /// All of the song's words, or away again.
+    Words
+    /// One of their lines.
+    Line(u64)
     Pause
     Next
     Previous
@@ -72,10 +106,24 @@ pub enum Msg {
     Best
     PlayAll
     Set(Setting)
+    Tint(Accent)
+}
+
+/// Where the tapped artist's name stands.
+@derive(Copy, Eq)
+pub enum Who {
+    /// Of what plays: the player's, or the card's.
+    Playing
+    /// Of the song at this place in the page.
+    Song(u64)
+    /// Of the album whose page it is.
+    Head
+    /// Under the album at this place in the page's tiles.
+    Tile(u64)
 }
 
 /// What the phone is to do, oldest first.
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub enum Wish {
     /// Play `App.queue` from this place in it.
     Start(u64)
@@ -83,6 +131,17 @@ pub enum Wish {
     Add(u64)
     /// Take `count` songs out of the queue, from `at` on.
     Drop { at: u64, count: u64 }
+    /// The queue is `App.queue` now; what plays goes on undisturbed and is at this place in it.
+    Arrange(u64)
+    /// To the start of the song at this place in the queue.
+    Jump(u64)
+    Repeat(Repeat)
+    /// The screen stays on, or not any more.
+    Awake(bool)
+    /// What the phone draws itself, as the typing mark, takes this colour.
+    Tint(u32)
+    /// Show Android's choice of speakers.
+    Speaker
     Toggle
     Next
     Previous
@@ -90,6 +149,11 @@ pub enum Wish {
     Seek(u64)
     /// Ask for the leave to read the phone's music.
     Ask
+    /// Android's own list of folders, for the podcasts.
+    AskPodcasts
+    /// Delete this episode's file once the way back is gone, or take that back.
+    Erase(str)
+    Spare(str)
     /// Write down `App.written()`.
     Keep
     /// Let the finger feel that something was taken hold of.
@@ -133,6 +197,8 @@ struct Shelf {
     year: u64 = 0
     /// The songs' ids.
     songs: Vec<str> = []
+    /// An album's, as its own source said it.
+    about: Option<bloodbeat.sources.About> = .None
     /// An artist's, singles among them.
     albums: Vec<bloodbeat.sources.Album> = []
     alike: Vec<bloodbeat.sources.Artist> = []
@@ -157,6 +223,9 @@ struct Undo {
     until: u64
     saved: Option<SavedMusic> = .None
     addon: Option<(u64, Source)> = .None
+    queue: Option<Before> = .None
+    /// The episode on its way to be deleted.
+    erased: Option<str> = .None
 }
 
 /// The finger on the screen.
@@ -205,6 +274,19 @@ pub struct App {
     /// The songs to play, by their ids, as the phone was given them.
     pub queue: Vec<str> = []
     at: u64 = 0
+    repeat: Repeat = .Off
+    /// The queue as it was before it was mixed; none while it is in its order.
+    order: Option<Vec<str>> = .None
+    goes: Goes = Goes {}
+    /// The podcasts, as Java told them last.
+    casts: Podcasts = Podcasts {}
+    /// The episodes hidden while Java waits to delete them.
+    erased: Vec<str> = []
+    /// What Deezer said of the albums opened last, by album id; empty while it is asked. Not written down.
+    abouts: Map<str, bloodbeat.sources.About> = Map.new()
+    words: Words = Words {}
+    /// When the player told `ms`.
+    told: u64 = 0
     pub added: Vec<str> = []
     ms: u64 = 0
     length: u64 = 0
@@ -296,6 +378,9 @@ pub fn query_id() -> ui.Id { ui.key("page").child("search").child("query") }
 /// Whether the search's field is there to be typed in, whatever else is tapped.
 pub fn App.searches(a: App) -> bool { a.top_place() is .Search && a.peek() > 0.0 }
 
+/// The owner put the keyboard away: Search goes with it, unless a name or a playlist is being asked for over it.
+pub fn App.keyboard_gone(mut a: App) { if a.searches() { a.leave() } }
+
 /// The words in it changed.
 pub fn App.typed(mut a: App) { if a.top_place() is .Search && a.query.value.trim() != a.search_text { a.typing_query() } }
 
@@ -313,15 +398,38 @@ pub fn App.line_for(a: App, id: str) -> str { a.orders(id) }
 
 /// The online songs a player was given by an older screen.
 pub fn App.queued(mut a: App, data: str) fails { std.json.Bad } {
-    for t in std.json.decode<Vec<bloodbeat.sources.Song>>(data)? { let _ = a.meet(t) }
+    let has = std.json.decode<Queued>(data)?
+    for t in has.songs { let _ = a.meet(t) }
+    a.queue = has.queue.clone()
+    a.repeat = has.repeat
+    a.lay()
+}
+
+/// The queue of a player that was there before this screen: all ids, and the songs among them that are not on the phone.
+@derive(std.Json)
+pub struct Queued {
+    pub queue: Vec<str> = []
+    pub songs: Vec<bloodbeat.sources.Song> = []
+    pub repeat: Repeat = .Off
+}
+
+/// How far the song is now, in ms: the player tells it only now and then.
+fn App.ms_now(a: App) -> u64 {
+    if a.paused || a.waits { return a.ms }
+    let ms = a.ms + a.clock.saturating_sub(a.told) / 1_000_000
+    if a.length > 0 { std.num.min<u64>(ms, a.length) } else { ms }
 }
 
 /// The player moved on, or was paused from outside.
 pub fn App.now(mut a: App, now: Now) {
     let was = a.playing
     a.playing = a.places.lookup(now.id)
+    if was.is_some() != a.playing.is_some() { a.lay() }
     if was != a.playing { a.line = .None }
+    let moved = was != a.playing || a.at != now.at
+    let was_at = a.at
     a.at = now.at
+    a.told = a.clock
     // A player may count past the length its file claims.
     a.ms = if now.length > 0 { std.num.min<u64>(now.ms, now.length) } else { now.ms }
     a.length = now.length
@@ -329,8 +437,11 @@ pub fn App.now(mut a: App, now: Now) {
     a.last = now.last
     a.waits = now.waits
     a.source = now.source.clone()
+    a.cast_at(now)
     a.lasts(now)
     a.unplayed()
+    if moved { a.queue_moved(was_at) }
+    a.goes_on()
 }
 
 /// A song's length, from the player when its source did not say.
@@ -354,11 +465,10 @@ fn App.from(a: App) -> str {
 /// With nothing playing there is no player, on top or further down.
 fn App.unplayed(mut a: App) {
     if a.playing is .Some(_) { return }
-    if a.top_is_player() { a.shut_now() }
-    a.pages.retain({ p => !(p.place is .Player) })
+    if of_song(a.top_place()) { a.shut_now() }
+    if a.top_place() is .Words { a.words_shown(false) }
+    a.pages.retain({ p => !of_song(p.place) })
 }
-
-fn App.top_is_player(a: App) -> bool { a.pages[a.pages.len() - 1].place is .Player }
 
 /// How far the song is, 0 to 1; where the finger is while it holds the line.
 fn App.part_done(a: App) -> f32 {
@@ -377,7 +487,7 @@ pub fn App.down(mut a: App, y: f32) -> bool {
     a.finger = .Off
     if !a.open() {
         // Only what can be carried, or taken out of Settings, is held.
-        if a.top_place() is .List(_) && a.song_at(y) is .Some(song) { a.finger = .On { song, since: a.clock } }
+        if a.top_place() is .List(_) | .Queue && a.song_at(y) is .Some(song) { a.finger = .On { song, since: a.clock } }
         else if a.top_place() is .Settings && a.row_at(y) is .Some(r) {
             let p = a.pages.view_of()[a.pages.len() - 1]
             if p.rows[r] is .Set(.Addon(i)) { a.finger = .On { song: i, since: a.clock } }
@@ -438,6 +548,7 @@ pub fn App.scroll(mut a: App, dy: f32) -> bool {
 }
 
 fn App.scroll_page(mut a: App, dy: f32) -> bool {
+    if a.top_place() is .Words { return a.words_scroll(dy) }
     let moved = a.pages[a.pages.len() - 1].list.scroll_by(dy)
     a.end_of_search(dy) || moved
 }
@@ -458,7 +569,7 @@ pub fn App.turn(mut a: App, on: bool) -> bool {
 /// Whether it has to be told of every frame.
 pub fn App.busy(a: App) -> bool {
     let waits = match a.finger { .On { .. } => true, .Holds { moved } => moved, _ => false }
-    waits || !a.fold.still() || a.undo is .Some(_) || a.type_at.is_some() || a.seeks || a.waits
+    waits || !a.fold.still() || a.undo is .Some(_) || a.type_at.is_some() || a.seeks || a.waits || a.words_busy()
 }
 
 /// A frame is due. `still`: the phone is set to move nothing. True when it has to be drawn anew.
@@ -466,6 +577,7 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     let anew = a.reduced != still
     a.reduced = still
     if a.type_at is .Some(at) && a.clock >= at { a.start_search(); anew = true }
+    if a.words_tick() { anew = true }
     if a.finger is .On { song, since } && a.clock.saturating_sub(since) >= HOLD_NS {
         a.finger = .Holds { moved: false }
         a.held = .Some(song)
@@ -475,7 +587,7 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
         anew = true
     }
     if a.finger is .Holds { moved } && moved {
-        let foot = a.height - a.bottom - FOOT
+        let foot = a.height - a.bottom - a.foot_height(a.top_place())
         let by: f32 = if a.y < a.top + EDGE { -8.0 } else if a.y > foot - EDGE { 8.0 } else { 0.0 }
         if by != 0.0 && a.scroll_page(by) { let _ = a.carry(); anew = true }
     }
@@ -491,6 +603,7 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
 fn App.carry(mut a: App) -> bool {
     let .Some(from) = a.held else { return false }
     let n = a.pages.len() - 1
+    if a.pages[n].place is .Queue { return a.queue_carry(from) }
     let .List(id) = a.pages[n].place else { return false }
     let .Some(at) = a.list_at(id) else { return false }
     if a.finger is .Holds { moved } && !moved {
@@ -522,6 +635,7 @@ fn shift<T>(mut all: Vec<T>, from: u64, to: u64) {
 fn App.set_down(mut a: App) {
     let held = a.held
     a.held = .None
+    if a.top_place() is .Queue { return a.queue_set_down() }
     if std.mem.replace<Option<(u64, Vec<Playlist>)>>(mut a.carried, .None) is .Some(was) && held != .Some(was.0) {
         a.done("Moved", .Some(was.1.clone()), .None)
         a.wishes.push(.Keep)
@@ -547,7 +661,7 @@ fn App.meant(a: App) -> Vec<u64> {
     let p = a.pages.view_of()[a.pages.len() - 1]
     if p.place is .Settings { return [] }
     if a.held is .Some(i) { return if p.songs[i] == GONE { [] } else { [p.songs[i]] } }
-    if p.place is .Player { return if a.playing is .Some(i) { [i] } else { [] } }
+    if p.place is .Player | .Words { return if a.playing is .Some(i) { [i] } else { [] } }
     [i for i in p.songs if i != GONE]
 }
 
@@ -555,26 +669,28 @@ fn App.meant(a: App) -> Vec<u64> {
 fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     if songs.is_empty() { return }
     // What was to play next is gone with the old queue, and so is the way back from it.
-    if a.undo is .Some(u) && u.added is .Some(_) { a.undo = .None }
+    if a.undo is .Some(u) && (u.added is .Some(_) || u.queue is .Some(_)) { a.undo = .None }
     a.queue = [a.tracks[i].id.clone() for i in songs]
+    a.order = .None
     a.last = from + 1 == songs.len()
+    let first = a.playing is .None
     a.playing = .Some(songs[from])
+    // Its card takes room from the page.
+    if first { a.lay() }
     a.at = from
     a.ms = 0
     a.length = 0
     a.paused = false
     a.waits = !phone_id(a.tracks[songs[from]].id)
     a.source = ""
+    a.cast_begin()
     a.wishes.push(.Start(from))
 }
 
 fn App.act(mut a: App, act: Act) {
     match act {
-        .Lists => a.turn_to(.Lists)
-        .Albums => if a.artist_page(a.top_place()) { a.to_albums() } else { a.turn_to(.Albums) }
-        .Artists => a.turn_to(.Artists)
-        .Songs => if a.artist_page(a.top_place()) { let _ = a.pages[a.pages.len() - 1].list.scroll_to(0) } else { a.turn_to(.Songs) }
-        .Library => { let part = a.part; a.turn_to(part) }
+        .Albums => a.to_albums()
+        .Songs => { let _ = a.pages[a.pages.len() - 1].list.scroll_to(0) }
         .Search => {
             if a.top_place() is .Search { a.shut_now() } else {
                 a.clear_search()
@@ -591,21 +707,25 @@ fn App.act(mut a: App, act: Act) {
             }
         }
         .Save | .Saved => a.save()
+        .Mix => a.mix()
+        .Repeat | .RepeatOne => a.repeats()
+        .Continue => {
+            a.kept.similar = !a.kept.similar
+            a.wishes.push(.Keep)
+            a.goes_on()
+        }
+        .Clear => a.clear_queue()
+        .Earlier => a.words_shift(false)
+        .Later => a.words_shift(true)
         .Shuffle => {
             let songs = a.meant()
             // A number from the clock is as good as any here.
-            let seed = a.clock | 1
-            for i in 1..songs.len() {
-                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
-                let other = (seed >> 33) % (i + 1)
-                let song = songs[i]
-                songs[i] = songs[other]
-                songs[other] = song
-            }
+            scramble(mut songs, 0, a.clock | 1)
             a.start(songs, 0)
             a.shut()
         }
         .After => {
+            if a.top_place() is .Queue && a.held is .Some(i) { return a.queue_next(i) }
             let songs = a.meant()
             a.shut()
             if songs.is_empty() { return }
@@ -630,6 +750,7 @@ fn App.act(mut a: App, act: Act) {
         .Remove => {
             let .Some(i) = a.held else { return }
             if a.top_place() is .Settings { return a.remove_addon(i) }
+            if a.top_place() is .Queue { return a.queue_remove(i) }
             let .List(id) = a.pages[a.pages.len() - 1].place else { return }
             let .Some(at) = a.list_at(id) else { return }
             a.done("Removed", .Some(a.kept.lists.clone()), .None)
@@ -651,6 +772,12 @@ fn App.act(mut a: App, act: Act) {
             a.fold.go(1.0, a.clock)
         }
         .Delete => {
+            // Of an episode: the held one, else what plays.
+            let song: Option<u64> = if a.held is .Some(i) { .Some(a.pages[a.pages.len() - 1].songs[i]) } else if of_song(a.top_place()) { a.playing } else { .None }
+            if song is .Some(s) && s != GONE && is_cast(a.tracks[s].id) {
+                let id = a.tracks[s].id.clone()
+                return a.erase(id)
+            }
             let .List(id) = a.pages[a.pages.len() - 1].place else { return }
             let .Some(at) = a.list_at(id) else { return }
             a.done("Deleted ${a.kept.lists[at].name}", .Some(a.kept.lists.clone()), .None)
@@ -743,6 +870,8 @@ fn App.take_back(mut a: App) {
         a.shut_now()
         a.repage(.Settings, false)
     }
+    if u.queue is .Some(b) { a.queue_back(b) }
+    if u.erased is .Some(id) { a.spare(id) }
     if u.added is .Some(x) {
         // Those it came to already stay.
         let from = std.num.max<u64>(x.0, a.at + 1)
@@ -767,7 +896,9 @@ impl ui.App<Msg> for App {
                 if a.open() { a.shut() } else {
                     let all = a.pages[a.pages.len() - 1].songs.view_of()
                     if i >= all.len() || all[i] == GONE { return }
-                    if searched { a.start([all[i]], 0) } else {
+                    if a.top_place() is .Queue { return a.queue_tap(i) }
+                    // A found song plays alone, and so does an episode.
+                    if searched || is_cast(a.tracks[all[i]].id) { a.start([all[i]], 0) } else {
                         // The songs that are gone are passed over.
                         let from: u64 = 0
                         for j in 0..i { if all[j] != GONE { from += 1 } }
@@ -809,16 +940,40 @@ impl ui.App<Msg> for App {
                         a.shut_now()
                         a.lay()
                     }
+                    .FarArtist(at) => a.to_named(p.artists[at].clone())
                     _ => a.picking = .Some(move p)
                 }
             }
             .Fold => if a.open() { a.shut() } else if a.full() > a.peek() { a.fold.go(1.0, a.clock) }
             .Shut => if a.open() { a.shut() }
+            .Part(part) => a.turn_to(part)
             .Do(act) => a.act(act)
             .Named => a.named()
             .Undo => a.take_back()
             .Back => if a.open() { a.shut() } else { a.leave() }
             .Open => if a.playing is .Some(_) { a.shut_now(); a.go(.Player) }
+            .Queue => if a.top_place() is .Queue { a.leave() } else if a.playing is .Some(_) { a.go(.Queue) }
+            .Dir(i) => a.dir_tap(i)
+            .Erase(i) => if a.open() { a.shut() } else {
+                let p = a.pages.view_of()[a.pages.len() - 1]
+                if i < p.songs.len() && p.songs[i] != GONE {
+                    let id = a.tracks[p.songs[i]].id.clone()
+                    a.erase(id)
+                }
+            }
+            .EraseNow => if a.open() { a.shut() } else if a.playing is .Some(i) {
+                let id = a.tracks[i].id.clone()
+                a.erase(id)
+            }
+            .Keep => if a.playing is .Some(i) && !is_cast(a.tracks[i].id) {
+                a.shut_now()
+                a.picking = .Some(a.picks([i]))
+                a.fold.go(1.0, a.clock)
+            }
+            .Speaker => a.wishes.push(.Speaker)
+            .Who(who) => if a.open() { a.shut() } else { a.to_who(who) }
+            .Words => if a.top_place() is .Words { a.leave() } else if of_song(a.top_place()) { a.go(.Words) }
+            .Line(i) => a.words_tap(i)
             .Pause => if a.playing is .Some(_) { a.paused = !a.paused; a.wishes.push(.Toggle) }
             .Next => a.wishes.push(.Next)
             .Previous => a.wishes.push(.Previous)
@@ -849,6 +1004,11 @@ impl ui.App<Msg> for App {
                 }
             }
             .Set(value) => a.set_option(value)
+            .Tint(c) => if a.open() { a.shut() } else if c != a.kept.accent {
+                a.kept.accent = c
+                a.wishes.push(.Keep)
+                a.wishes.push(.Tint(c.shades().main))
+            }
         }
         // The keyboard comes with the field, and goes as the menu goes.
         let types = a.naming is .Some(_) && a.open()
@@ -882,7 +1042,8 @@ fn App.pictures(a: App) -> Vec<str> {
     let p = a.pages.view_of()[a.pages.len() - 1]
     if a.playing is .Some(i) {
         shows(mut out, .Row, a.tracks[i].cover)
-        if p.place is .Player { shows(mut out, .Large, a.tracks[i].cover) }
+        // The queue and the words lie on the player: going back must not fetch it again.
+        if of_song(p.place) { shows(mut out, .Large, a.tracks[i].cover) }
     }
     if a.picking is .Some(q) { a.pictures_of(q, mut out) }
     a.pictures_of(p, mut out)

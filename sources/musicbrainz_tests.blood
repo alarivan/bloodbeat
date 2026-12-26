@@ -1,5 +1,90 @@
 namespace bloodbeat.sources.musicbrainz
 
+// Trimmed from what Deezer and MusicBrainz answered on 2026-12-26.
+const SLIP_ALBUMS: str = r#"{"data":[{"id":5604301,"title":"The Slip","record_type":"album","artist":{"id":9, "name":"Nine Inch Nails"}}]}"#
+const SLIP_NOTES: str = r#"{"id":5604301,"title":"The Slip","label":"The Null Corporation","genres":{"data":[{"name":"Rock"}]},"release_date":"2025-12-17","record_type":"album"}"#
+const SLIP_GROUPS: str = r#"{"count":1,"release-groups":[{"id":"5990b23f-6412-3eaf-989c-a4831f4f95f7","score":100,"title":"The Slip","first-release-date":"2008-05-05","primary-type":"Album","artist-credit":[{"name":"Nine Inch Nails","artist":{"id":"b7ffd2af-418f-4be2-bdd1-22f8b48613da","name":"Nine Inch Nails"}}]}]}"#
+const NO_ALBUMS: str = r#"{"data":[]}"#
+const NO_GROUPS: str = r#"{"release-groups":[]}"#
+
+priv fn slip(year: u64) -> Liner {
+    about(bloodbeat.sources.Song { id: "", title: "", artist: "Nine Inch Nails", record: "The Slip", year })
+}
+
+/// What is said once Deezer has had its turns, one or two, and MusicBrainz its one; or why nothing is.
+priv fn told(move t: Liner, albums: str, groups: str, status: u64) -> Result<bloodbeat.sources.About, bloodbeat.sources.Trouble> {
+    let talk = t
+    let notes = albums != NO_ALBUMS
+    let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try talk.hear(bloodbeat.sources.Reply { status: 200, body: albums.clone() })
+    if got is .Err(why) { return .Err(why) }
+    if notes {
+        let second: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try talk.hear(bloodbeat.sources.Reply { status: 200, body: SLIP_NOTES.clone() })
+        if second is .Err(why) { return .Err(why) }
+    }
+    let last: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try talk.hear(bloodbeat.sources.Reply { status, body: groups.clone() })
+    match last {
+        .Ok(.Done(found)) => .Ok(found.about.clone() ?? bloodbeat.sources.About {}),
+        .Ok(.Send(_)) => .Err(.Unreadable),
+        .Err(why) => .Err(why),
+    }
+}
+
+priv fn date(move t: Liner, albums: str, groups: str, status: u64) -> str {
+    match told(move t, albums, groups, status) { .Ok(a) => a.date.clone(), .Err(_) => "failed" }
+}
+
+test "a reissue's day gives way to the first release's, with Deezer's label and genres" {
+    let t = slip(2025)
+    let _ = t.hear(bloodbeat.sources.Reply { status: 200, body: SLIP_ALBUMS.clone() })?
+    let .Send(asked) = t.hear(bloodbeat.sources.Reply { status: 200, body: SLIP_NOTES.clone() })? else { return assert false }
+    assert asked.url == "https://musicbrainz.org/ws/2/release-group?limit=25&query=releasegroup%3A%22The%20Slip%22%20AND%20artist%3A%22Nine%20Inch%20Nails%22%20AND%20status%3Aofficial&fmt=json"
+    let .Ok(a) = told(slip(2025), SLIP_ALBUMS, SLIP_GROUPS, 200) else { return assert false }
+    assert a.date == "2008-05-05" && a.label == "The Null Corporation" && a.genres == ["Rock"] && a.kind == "album"
+    // Deezer has no such album: the day alone is good.
+    let .Ok(only) = told(slip(0), NO_ALBUMS, SLIP_GROUPS, 200) else { return assert false }
+    assert only.date == "2008-05-05" && only.label == ""
+}
+
+test "without a first release Deezer's day is given only when the year does not speak against it" {
+    assert date(slip(2008), SLIP_ALBUMS, NO_GROUPS, 200) == ""
+    assert date(slip(0), SLIP_ALBUMS, NO_GROUPS, 200) == ""
+    assert date(slip(2025), SLIP_ALBUMS, NO_GROUPS, 200) == "2025-12-17"
+    assert date(slip(2025), SLIP_ALBUMS, "busy", 503) == "2025-12-17"
+    assert date(slip(2008), SLIP_ALBUMS, "", 0) == ""
+    assert told(slip(2008), NO_ALBUMS, NO_GROUPS, 200).err() == .Some(bloodbeat.sources.Trouble.Nothing)
+}
+
+test "the earlier day, and of one year Deezer's full one" {
+    assert dated("2025-12-17", "2008-05-05", 2025) == "2008-05-05"
+    assert dated("2008-07-22", "2008-05-05", 0) == "2008-07-22" && dated("2008-07-22", "2008", 0) == "2008-07-22"
+    assert dated("2007-01-02", "2008-05-05", 0) == "2007-01-02" && dated("", "2008", 0) == "2008"
+}
+
+priv fn group(title: str, kind: str, day: str, by: str, others: str) -> str {
+    "{\"id\":\"x\",\"title\":\"$title\",\"primary-type\":\"$kind\",\"secondary-types\":[$others],\"first-release-date\":\"$day\",\"artist-credit\":[{\"name\":\"$by\",\"artist\":{\"id\":\"a\",\"name\":\"$by\"}}]}"
+}
+
+/// The day found for an album Deezer does not have; empty when no release group is surely it.
+priv fn first_of(record: str, artist: str, year: u64, groups: Vec<str>) -> str {
+    let t = about(bloodbeat.sources.Song { id: "", title: "", artist: artist.clone(), record: record.clone(), year })
+    let body = "{\"release-groups\":[${std.text.join(groups, ",")}]}"
+    match told(move t, NO_ALBUMS, body, 200) { .Ok(a) => a.date.clone(), .Err(_) => "" }
+}
+
+test "only a sure release group counts" {
+    let mj = "Michael Jackson"
+    // The single of the same name, and a remix, are not the album.
+    let thriller: Vec<str> = [group("Thriller", "Single", "1983", mj, ""), group("Thriller", "Album", "1982-11-30", mj, ""), group("Thriller (Steve Aoki remix)", "Single", "2017-09-29", mj, "\"Remix\"")]
+    assert first_of("Thriller", mj, 0, thriller) == "1982-11-30"
+    assert first_of("Thriller (Special Edition)", "Michael Jackson feat. Paul McCartney", 2001, thriller) == "1982-11-30"
+    assert first_of("Thriller", "Somebody Else", 0, thriller) == ""
+    // Four albums of one name: only the year tells them apart.
+    let pg = "Peter Gabriel"
+    let four: Vec<str> = [group(pg, "Album", "1982", pg, "\"Compilation\""), group(pg, "Album", "1977-02-25", pg, ""), group(pg, "Album", "1980-05-30", pg, "")]
+    assert first_of(pg, pg, 1980, four) == "1980-05-30" && first_of(pg, pg, 0, four) == ""
+    assert first_of("Salt", "Tin", 0, [group("Salt", "Broadcast", "1990", "Tin", ""), group("Salt (Karaoke)", "Album", "1991", "Tin", "")]) == ""
+}
+
 const DAFT: str = r#"{"name":"Daft Punk","joinphrase":"","artist":{"id":"056e","name":"Daft Punk","disambiguation":"French electronic duo"}}"#
 const OWN: str = r#"{"title":"Discovery","status":"Official","date":"2001","release-group":{"id":"4811","title":"Discovery","primary-type":"Album","secondary-types":[]}}"#
 const BOOTLEG: str = r#"{"title":"Beta","status":"Bootleg","date":"2000","release-group":{"id":"bbbb","title":"Beta","primary-type":"Album","secondary-types":null}}"#

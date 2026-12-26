@@ -1,4 +1,5 @@
-/// MusicBrainz, the backup: Deezer's questions where it can answer them. It has no top songs and no similar artists.
+/// MusicBrainz, the backup: Deezer's questions where it can answer them. It has no top songs and no similar artists. It
+/// is also the one that knows when an album first came out.
 namespace bloodbeat.sources.musicbrainz
 
 const API: str = "https://musicbrainz.org/ws/2/"
@@ -313,6 +314,106 @@ impl bloodbeat.sources.Talk for One {
             }
         }
         .Done(found)
+    }
+}
+
+/// What is known of an album: Deezer's label, genres and kind, then the day it first came out, asked here, since Deezer's
+/// is often a reissue's. One request here for an album, well within what is allowed.
+pub struct Liner {
+    deezer: bloodbeat.sources.deezer.Liner
+    title: str
+    artist: str
+    /// The year the asker knows; 0 when none.
+    year: u64
+    about: bloodbeat.sources.About = bloodbeat.sources.About {}
+    /// Why Deezer said nothing.
+    without: Option<bloodbeat.sources.Trouble> = .None
+    asking: bool = false
+}
+
+/// About the album `song` is on: its `record`, `artist` and `year`.
+pub fn about(song: bloodbeat.sources.Song) -> Liner {
+    Liner { deezer: bloodbeat.sources.deezer.about(song), title: song.record.clone(), artist: song.artist.clone(), year: song.year }
+}
+
+/// `text` as one phrase of a search.
+priv fn phrase(text: str) -> str {
+    let inner = text.replace("\\", "\\\\").replace("\"", "\\\"")
+    "\"$inner\""
+}
+
+priv fn Liner.request(t: Liner) -> bloodbeat.sources.Request {
+    let title = phrase(bloodbeat.sources.deezer.unedited(t.title))
+    let who = phrase(bloodbeat.sources.deezer.lead(t.artist))
+    get("release-group?limit=25&query=${bloodbeat.sources.escape("releasegroup:$title AND artist:$who AND status:official")}")
+}
+
+/// The day the album first came out, when one release group is surely it: by the artist, of the title, an album, EP or
+/// single. The best standing title first, then what is no compilation or live one unless that is wanted, then the kind
+/// Deezer said, else an album. Several of one name are told apart by the asker's year; empty when nothing tells.
+priv fn Liner.first_out(t: Liner, groups: [Group]) -> str {
+    let best: u64 = 0
+    let days: Vec<str> = []
+    for g in groups {
+        let primary = g.primary_type ?? ""
+        let kind: u64 = match primary { "Album" => 3, "EP" => 2, "Single" => 1, _ => 0 }
+        let standing = bloodbeat.sources.deezer.standing(t.title, g.title)
+        if kind == 0 || standing == 0 { continue }
+        let (by, _) = credited(g.artist_credit)
+        if !bloodbeat.sources.deezer.is_by(by, t.artist) { continue }
+        if std.text.ascii_lower_str(primary) == t.about.kind { kind = 4 }
+        let others = g.secondary_types.clone() ?? []
+        let own: u64 = if others.is_empty() || (t.about.kind == "compilation" && others == ["Compilation"]) { 1 } else { 0 }
+        let rank = standing * 100 + own * 10 + kind
+        if rank < best { continue }
+        if rank > best {
+            best = rank
+            days.clear()
+        }
+        let day = g.first_release_date.clone() ?? ""
+        if bloodbeat.sources.deezer.year(.Some(day.clone())) > 0 { days.push(day) }
+    }
+    if days.is_empty() { return "" }
+    days.sort()
+    for d in days {
+        if bloodbeat.sources.deezer.year(.Some(d.clone())) == t.year { return d.clone() }
+    }
+    let first = bloodbeat.sources.deezer.year(.Some(days[0].clone()))
+    if first == bloodbeat.sources.deezer.year(.Some(days[days.len() - 1].clone())) { days[0].clone() } else { "" }
+}
+
+/// The day to say: the first release's, unless Deezer has a full one of that year or an earlier. Without a first release,
+/// Deezer's only when the asker's year does not speak against it.
+priv fn dated(theirs: str, first: str, year: u64) -> str {
+    let its = bloodbeat.sources.deezer.year(.Some(theirs.clone()))
+    let out = bloodbeat.sources.deezer.year(.Some(first.clone()))
+    if out > 0 { return if its > 0 && its <= out { theirs.clone() } else { first.clone() } }
+    if its > 0 && its <= year { theirs.clone() } else { "" }
+}
+
+impl bloodbeat.sources.Talk for Liner {
+    fn first(t: Self) -> bloodbeat.sources.Request { t.deezer.first() }
+
+    fn hear(mut t: Self, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        if !t.asking {
+            let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try t.deezer.hear(reply)
+            match got {
+                .Ok(.Send(request)) => return .Send(request.clone()),
+                .Ok(.Done(found)) => if found.about is .Some(a) { t.about = a.clone() },
+                .Err(.Offline) => fail .Offline,
+                .Err(why) => t.without = .Some(why),
+            }
+            t.asking = true
+            return .Send(t.request())
+        }
+        // No answer here is not the end: what Deezer said still stands.
+        let got: Result<Groups, bloodbeat.sources.Trouble> = try answer(reply)
+        let first = match got { .Ok(page) => t.first_out(page.release_groups), .Err(_) => "" }
+        if first.is_empty() {
+            if t.without is .Some(why) { fail why }
+        }
+        t.about.date = dated(t.about.date, first, t.year)
+        .Done(bloodbeat.sources.Found { about: .Some(t.about.clone()) })
     }
 }
 

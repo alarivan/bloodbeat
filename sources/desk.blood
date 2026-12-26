@@ -19,6 +19,7 @@ pub enum Talking {
     Tracks(bloodbeat.sources.deezer.Tracks)
     BrainzProfile(bloodbeat.sources.musicbrainz.Profile)
     BrainzAlbum(bloodbeat.sources.musicbrainz.One)
+    Liner(bloodbeat.sources.musicbrainz.Liner)
     Known(bloodbeat.sources.musicbrainz.Known)
     Lyrics(bloodbeat.sources.lrclib.Ask)
     Check(bloodbeat.sources.torbox.Check)
@@ -52,6 +53,10 @@ fn youtube(q: bloodbeat.sources.Question) -> Talking fails { bloodbeat.sources.T
         "match" => {
             let .Some(song) = q.song else { fail .Nothing }
             .Youtube(bloodbeat.sources.youtube.r#match(song))
+        }
+        "similar" => {
+            let .Some(song) = q.song else { fail .Nothing }
+            .Youtube(bloodbeat.sources.youtube.similar(song))
         }
         "stream" => {
             let .Some(song) = q.song else { fail .Nothing }
@@ -107,6 +112,11 @@ fn deezer(q: bloodbeat.sources.Question) -> Talking fails { bloodbeat.sources.Tr
         "search" => .Search(bloodbeat.sources.deezer.search(q.text)),
         "artist" => if brainz { .BrainzProfile(bloodbeat.sources.musicbrainz.artist(q.text)) } else { .Profile(bloodbeat.sources.deezer.artist(q.text)) },
         "album" => if brainz { .BrainzAlbum(bloodbeat.sources.musicbrainz.album(q.text)) } else { .Tracks(bloodbeat.sources.deezer.album(q.text)) },
+        "about" => {
+            let .Some(song) = q.song else { fail .Nothing }
+            if song.record.is_empty() || song.artist.is_empty() { fail .Nothing }
+            .Liner(bloodbeat.sources.musicbrainz.about(song))
+        }
         "isrc" => .Known(bloodbeat.sources.musicbrainz.known(q.text)),
         "named" => .Known(bloodbeat.sources.musicbrainz.known_artist(q.text)),
         _ => fail .Nothing,
@@ -137,6 +147,7 @@ impl bloodbeat.sources.Talk for Talking {
             .Tracks(a) => a.first(),
             .BrainzProfile(a) => a.first(),
             .BrainzAlbum(a) => a.first(),
+            .Liner(a) => a.first(),
             .Known(a) => a.first(),
             .Lyrics(a) => a.first(),
             .Check(a) => a.first(),
@@ -188,6 +199,7 @@ impl bloodbeat.sources.Talk for Talking {
             .Tracks(a) => told(mut t, move a, reply) { move a => .Tracks(move a) }?,
             .BrainzProfile(a) => told(mut t, move a, reply) { move a => .BrainzProfile(move a) }?,
             .BrainzAlbum(a) => told(mut t, move a, reply) { move a => .BrainzAlbum(move a) }?,
+            .Liner(a) => told(mut t, move a, reply) { move a => .Liner(move a) }?,
             .Known(a) => told(mut t, move a, reply) { move a => .Known(move a) }?,
             .Lyrics(a) => told(mut t, move a, reply) { move a => .Lyrics(move a) }?,
             .Check(a) => told(mut t, move a, reply) { move a => .Check(move a) }?,

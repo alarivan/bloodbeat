@@ -5,27 +5,56 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 
 /** The phone's HTTP wire, with no cookie store and no request details in diagnostics. */
 final class Http {
     static final int CONNECT = 15_000, READ = 20_000;
+    /** TorBox is asked first for every song, so it is waited for only this long. */
+    static final int QUICK = 6_000;
     private static final int LIMIT = 8 * 1024 * 1024;
     private static final byte[] EMPTY = new byte[0];
-    private static final Reply OFFLINE = new Reply(0, EMPTY);
+    static final Reply OFFLINE = new Reply(0, EMPTY);
+    private static final String TORBOX = "https://api.torbox.app/", LIST = TORBOX + "v1/api/torrents/mylist",
+            LINK = TORBOX + "v1/api/torrents/requestdl", LYRICS = "https://lrclib.net/api/";
+    private static final long LIST_NS = TimeUnit.MINUTES.toNanos(5), LYRICS_MS = TimeUnit.DAYS.toMillis(30), LYRICS_BYTES = 4 << 20;
 
     record Reply(int status, byte[] body) {}
 
+    private record Listed(Reply reply, long until) {}
+    /** An account's files by the key they were asked with; in memory only. */
+    private static final Map<String, Listed> lists = new ConcurrentHashMap<>();
+    private static volatile File lyrics;
+
     private Http() {}
+
+    /** Lyrics are kept in here, so that they are there without a net. */
+    static void keepIn(File cache) {
+        lyrics = new File(cache, "lyrics");
+    }
+
+    /** An address from a list failed: the account's files may have changed. */
+    static void forget() {
+        lists.clear();
+    }
+
+    static boolean quick(JSONObject request) {
+        return request.optString("url").startsWith(TORBOX);
+    }
 
     static Map<String, String> headers(JSONObject message) throws JSONException {
         Map<String, String> all = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -39,15 +68,48 @@ final class Http {
 
     static Reply send(JSONObject request) {
         try {
-            URL url = address(request.getString("url"));
-            return send(url, request.optString("method", "GET"), headers(request), request.optString("body").getBytes(StandardCharsets.UTF_8));
+            String text = request.getString("url");
+            Map<String, String> headers = headers(request);
+            String key = text.startsWith(LIST) ? headers.getOrDefault("Authorization", "") : null;
+            if (key != null) {
+                Listed had = lists.get(key);
+                if (had != null && had.until - System.nanoTime() > 0) return had.reply;
+            }
+            File dir = lyrics;
+            File kept = dir != null && text.startsWith(LYRICS) ? new File(dir, Covers.name(text)) : null;
+            if (kept != null) {
+                Reply had = recall(kept);
+                if (had != null) return had;
+            }
+            boolean quick = quick(request);
+            Reply reply = send(address(text), request.optString("method", "GET"), headers,
+                    request.optString("body").getBytes(StandardCharsets.UTF_8), quick ? QUICK : CONNECT, quick ? QUICK : READ);
+            // An answer whose body was lost on the way has none, and is not kept.
+            if (key != null && reply.status == 200 && reply.body.length > 0) lists.put(key, new Listed(reply, System.nanoTime() + LIST_NS));
+            if (kept != null && (reply.status == 200 || reply.status == 404) && reply.body.length > 0) keep(kept, reply);
+            if (text.startsWith(LINK) && reply.status >= 400) forget();
+            return reply;
         } catch (IOException | JSONException | IllegalArgumentException e) {
             return OFFLINE;
         }
     }
 
+    /** A kept answer: when it was written, its status, then its body. */
+    private static Reply recall(File file) {
+        byte[] had = Covers.read(file);
+        if (had == null || had.length < 12) return null;
+        ByteBuffer in = ByteBuffer.wrap(had);
+        if (System.currentTimeMillis() - in.getLong() > LYRICS_MS) return null;
+        return new Reply(in.getInt(), Arrays.copyOfRange(had, 12, had.length));
+    }
+
+    private static void keep(File file, Reply reply) {
+        Covers.write(file, ByteBuffer.allocate(12 + reply.body.length).putLong(System.currentTimeMillis()).putInt(reply.status)
+                .put(reply.body).array(), LYRICS_BYTES);
+    }
+
     static byte[] image(String url) throws IOException {
-        Reply r = send(address(url), "GET", new TreeMap<>(String.CASE_INSENSITIVE_ORDER), EMPTY);
+        Reply r = send(address(url), "GET", new TreeMap<>(String.CASE_INSENSITIVE_ORDER), EMPTY, CONNECT, READ);
         return r.status >= 200 && r.status < 300 ? r.body : EMPTY;
     }
 
@@ -59,14 +121,14 @@ final class Http {
         return url;
     }
 
-    private static Reply send(URL url, String method, Map<String, String> headers, byte[] body) {
+    private static Reply send(URL url, String method, Map<String, String> headers, byte[] body, int connect, int read) {
         int status = 0;
         for (int hop = 0; hop <= 10; hop++) {
             HttpURLConnection conn = null;
             try {
                 conn = (HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(CONNECT);
-                conn.setReadTimeout(READ);
+                conn.setConnectTimeout(connect);
+                conn.setReadTimeout(read);
                 conn.setUseCaches(false);
                 conn.setInstanceFollowRedirects(false);
                 conn.setRequestMethod(method);

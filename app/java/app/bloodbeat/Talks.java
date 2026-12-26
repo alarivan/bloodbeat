@@ -7,11 +7,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /** Speaks to Blood on one thread, lending the time between turns to a few HTTP workers. */
 final class Talks {
     /** Blood reads deeply nested answers on this stack, so it is larger than a thread's usual one. */
-    private static final ExecutorService blood = Executors.newSingleThreadExecutor(r -> new Thread(null, r, "source talks", 8 << 20));
+    private static final ScheduledExecutorService blood = Executors.newSingleThreadScheduledExecutor(r -> new Thread(null, r, "source talks", 8 << 20));
     private static final ExecutorService net = Executors.newFixedThreadPool(4, r -> new Thread(r, "source HTTP"));
 
     private Talks() {}
@@ -44,13 +47,20 @@ final class Talks {
                         return;
                     }
                     JSONObject request = turn.getJSONObject("send");
+                    boolean[] heard = {false};
+                    // On `blood` only; whichever comes first.
+                    Consumer<Http.Reply> answered = reply -> {
+                        if (heard[0]) return;
+                        heard[0] = true;
+                        if (!out.isCancelled() && hear(handle, reply.status(), reply.body())) turn(handle, out);
+                        else unreadable(handle, out);
+                    };
                     net.execute(() -> {
                         Http.Reply reply = Http.send(request);
-                        blood.execute(() -> {
-                            if (!out.isCancelled() && hear(handle, reply.status(), reply.body())) turn(handle, out);
-                            else unreadable(handle, out);
-                        });
+                        blood.execute(() -> answered.accept(reply));
                     });
+                    // The next source goes on; a list that comes later is still kept for the next song.
+                    if (Http.quick(request)) blood.schedule(() -> answered.accept(Http.OFFLINE), Http.QUICK, TimeUnit.MILLISECONDS);
                     return;
                 } catch (JSONException e) {
                     // No valid turn.

@@ -1,0 +1,328 @@
+/// The queue: its page, its order, repeating, and what comes after its last song.
+namespace bloodbeat.core
+
+/// Similar songs looked for after the queue's last one, and how many of the last are not to come again so soon.
+const SIMILAR: u64 = 5
+const HEARD: u64 = 10
+
+/// What the player does after a song, and after the last one.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Repeat { Off, All, One }
+
+/// The queue and the place of what played, before something was done to it.
+struct Before {
+    queue: Vec<str>
+    at: u64
+}
+
+/// What the queue keeps between two things that happen.
+struct Goes {
+    /// The last song that similar ones were asked for: not asked for again while that is out, or after it `failed`.
+    after: str = ""
+    failed: bool = false
+    /// The queue as it was when a song of it was taken hold of to be carried.
+    carried: Option<Before> = .None
+}
+
+/// The queue's page: what plays, then what comes. `Page.songs[i]` is the song at `App.at + i` of the queue.
+fn App.queue_rows(a: App, mut p: Page) {
+    for i in std.num.min<u64>(a.at, a.queue.len())..a.queue.len() { p.songs.push(a.places.lookup(a.queue[i]) ?? GONE) }
+}
+
+/// A song of the queue's page was tapped: what plays is only set going again, another is jumped to.
+fn App.queue_tap(mut a: App, i: u64) {
+    if i == 0 {
+        if a.paused { a.paused = false; a.wishes.push(.Toggle) }
+        return
+    }
+    let to = a.at + i
+    let .Some(song) = a.places.lookup(a.queue[to]) else { return }
+    a.at = to
+    a.playing = .Some(song)
+    a.line = .None
+    a.ms = 0
+    a.length = 0
+    a.told = a.clock
+    a.paused = false
+    a.waits = !phone_id(a.queue[to])
+    a.source = ""
+    a.ends()
+    a.wishes.push(.Jump(to))
+    a.repage(.Queue, false)
+    // What plays is on top.
+    let _ = a.pages[a.pages.len() - 1].list.scroll_to(0)
+}
+
+/// A song of the queue's page is to come right after what plays.
+fn App.queue_next(mut a: App, i: u64) {
+    a.shut()
+    a.held = .None
+    // What plays, and what comes next already, stay.
+    if i < 2 || a.at + i >= a.queue.len() { return }
+    let before = a.before()
+    shift(mut a.queue, a.at + i, a.at + 1)
+    a.arrange()
+    a.kept_queue("Moved", move before)
+}
+
+/// A song of the queue's page is taken out of it.
+fn App.queue_remove(mut a: App, i: u64) {
+    a.shut()
+    a.held = .None
+    if i == 0 || a.at + i >= a.queue.len() { return }
+    let before = a.before()
+    let rest = a.queue.slice(a.at + i + 1, a.queue.len())
+    a.queue.truncate(a.at + i)
+    for id in rest { a.queue.push(id.clone()) }
+    // Not `Drop`: the player may have passed the song, and then its queue would keep what this one lost.
+    a.arrange()
+    a.kept_queue("Removed", move before)
+}
+
+/// The held song at `from` of the page goes where the finger is, `App.y`. True when anything moved.
+fn App.queue_carry(mut a: App, from: u64) -> bool {
+    // What plays stays on top.
+    if from == 0 { return false }
+    let n = a.pages.len() - 1
+    if a.finger is .Holds { moved } && !moved {
+        // On its own row the finger only trembles.
+        if a.song_at(a.y) == .Some(from) { return false }
+        a.finger = .Holds { moved: true }
+        a.goes.carried = .Some(a.before())
+    }
+    // Past an end of the page it goes by that end; few songs stand on the foot, with room above them.
+    let top = a.above(.Queue)
+    let y = std.num.clamp<f32>(a.y, top + a.page_gap(a.pages[n]), top + a.room(.Queue) - 1.0)
+    let last = a.pages[n].songs.len() - 1
+    let to = std.num.max<u64>(if a.song_at(y) is .Some(i) { i } else { last }, 1)
+    shift(mut a.pages[n].songs, from, to)
+    shift(mut a.queue, a.at + from, a.at + to)
+    a.held = .Some(to)
+    true
+}
+
+/// It is let go there; `App.held` is none again.
+fn App.queue_set_down(mut a: App) {
+    let .Some(before) = std.mem.replace<Option<Before>>(mut a.goes.carried, .None) else { return }
+    if before.queue == a.queue { return }
+    a.arrange()
+    a.kept_queue("Moved", move before)
+}
+
+/// The player is at another song than it was, at `was_at`: the queue's rows move up with it.
+fn App.queue_moved(mut a: App, was_at: u64) {
+    if a.top_place() is .Queue {
+        // A carried song is set down: the rows go from under the finger.
+        a.loosen()
+        if a.held is .Some(i) {
+            // A menu stays with its song, until that one plays.
+            if was_at + i > a.at { a.held = .Some(was_at + i - a.at) } else { a.shut_now() }
+        }
+    }
+    a.repage(.Queue, false)
+}
+
+/// Mixes what comes, or puts it back in its order.
+fn App.mix(mut a: App) {
+    // Episodes are heard in their own order.
+    if a.at >= a.queue.len() || is_cast(a.queue[a.at]) { return }
+    // What was done before would be taken back into the wrong places.
+    if a.undo is .Some(u) && (u.queue is .Some(_) || u.added is .Some(_)) { a.undo = .None }
+    if std.mem.replace<Option<Vec<str>>>(mut a.order, .None) is .Some(order) { a.unmix(order) }
+    else {
+        a.order = .Some(a.queue.clone())
+        // A number from the clock is as good as any here.
+        scramble(mut a.queue, a.at + 1, a.clock | 1)
+    }
+    a.arrange()
+}
+
+/// The queue back in `order`: what was taken out since stays out, and what was put in keeps following the song it follows.
+fn App.unmix(mut a: App, order: Vec<str>) {
+    let left: Map<str, u64> = Map.new()
+    for id in order {
+        let n = left.remove(id) ?? 0
+        left.insert(id.clone(), n + 1)
+    }
+    // Of a song put in once more the one that played is the order's, else the later one: what plays next stands before it.
+    let new: Vec<bool> = [true for _i in 0..a.queue.len()]
+    for k in 0..a.queue.len() {
+        let i = if k <= a.at { k } else { a.queue.len() - (k - a.at) }
+        let n = left.remove(a.queue[i]) ?? 0
+        if n > 0 {
+            new[i] = false
+            left.insert(a.queue[i].clone(), n - 1)
+        }
+    }
+    // What is left in `left` was taken out; the first of a song's places go.
+    let back: Vec<str> = []
+    for id in order {
+        let n = left.remove(id) ?? 0
+        if n > 0 { left.insert(id.clone(), n - 1) } else { back.push(id.clone()) }
+    }
+    for i in 0..a.queue.len() {
+        if !new[i] { continue }
+        let at: u64 = 0
+        if i > 0 {
+            for j in 0..back.len() { if back[j] == a.queue[i - 1] { at = j + 1; break } }
+        }
+        back.push(a.queue[i].clone())
+        shift(mut back, back.len() - 1, at)
+    }
+    // What plays goes on, at the same one of its places.
+    let nth: u64 = 0
+    for i in 0..a.at { if a.queue[i] == a.queue[a.at] { nth += 1 } }
+    for j in 0..back.len() {
+        if back[j] != a.queue[a.at] { continue }
+        if nth == 0 { a.at = j; break }
+        nth -= 1
+    }
+    a.queue = move back
+}
+
+/// Repeat off, all, one, and off again.
+fn App.repeats(mut a: App) {
+    a.repeat = match a.repeat { .Off => .All, .All => .One, .One => .Off }
+    a.ends()
+    a.wishes.push(.Repeat(a.repeat))
+}
+
+/// Takes out all but what plays.
+fn App.clear_queue(mut a: App) {
+    a.shut()
+    if a.at >= a.queue.len() || a.queue.len() == 1 { return }
+    let before = a.before()
+    let plays = a.queue[a.at].clone()
+    a.queue = [move plays]
+    a.at = 0
+    a.arrange()
+    a.kept_queue("Cleared", move before)
+}
+
+fn App.before(a: App) -> Before { Before { queue: a.queue.clone(), at: a.at } }
+
+/// Says what was done to the queue, with a way back.
+fn App.kept_queue(mut a: App, says: str, move before: Before) {
+    a.undo = .Some(Undo { says: says.clone(), queue: .Some(move before), until: a.clock + UNDO_NS })
+}
+
+/// Puts the queue back as it was. What plays goes on; what has played since stays behind it, and what came since stays.
+fn App.queue_back(mut a: App, before: Before) {
+    a.shut_now()
+    if a.at >= a.queue.len() { return }
+    // What played then is elsewhere only if all before it was cleared.
+    let was: u64 = if before.at < a.queue.len() && a.queue[before.at] == before.queue[before.at] { before.at } else { 0 }
+    let back = before.queue.slice(0, before.at + 1)
+    let rest = before.queue.slice(before.at + 1, before.queue.len())
+    for k in was + 1..a.at + 1 {
+        back.push(a.queue[k].clone())
+        for j in 0..rest.len() {
+            if rest[j] == a.queue[k] {
+                shift(mut rest, j, rest.len() - 1)
+                rest.truncate(rest.len() - 1)
+                break
+            }
+        }
+    }
+    // It may have gone back since, to a song before.
+    let at = if a.at > was { back.len() - 1 } else { before.at.saturating_sub(was - a.at) }
+    for id in rest { back.push(id.clone()) }
+    for k in a.at + 1..a.queue.len() { if !before.queue.contains(a.queue[k]) { back.push(a.queue[k].clone()) } }
+    a.queue = move back
+    a.at = at
+    a.arrange()
+}
+
+/// The queue's order is new: the player is told, and what plays goes on in it.
+fn App.arrange(mut a: App) {
+    // It may have moved on while a song was carried, so what plays is looked for.
+    if a.playing is .Some(i) { a.at = nearest(a.queue, a.tracks[i].id, a.at) }
+    a.ends()
+    a.wishes.push(.Arrange(a.at))
+    a.repage(.Queue, false)
+}
+
+/// Whether nothing comes after what plays, as the player will say.
+fn App.ends(mut a: App) { a.last = a.at + 1 >= a.queue.len() && a.repeat != .All }
+
+/// The place of `id` in `all` nearest to `at`; `at` when it is not there.
+fn nearest(all: [str], id: str, at: u64) -> u64 {
+    for d in 0..all.len() {
+        if d <= at && at - d < all.len() && all[at - d] == id { return at - d }
+        if at + d < all.len() && all[at + d] == id { return at + d }
+    }
+    at
+}
+
+/// Puts what stands from `from` on in another order.
+fn scramble<T>(mut all: Vec<T>, from: u64, seed: u64) {
+    let n = seed
+    for i in from + 1..all.len() {
+        n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        all.swap(i, from + (n >> 33) % (i - from + 1))
+    }
+}
+
+/// Whether what plays, or the queue's last, is an episode: nothing similar follows those.
+fn App.episode_on(a: App) -> bool {
+    !a.queue.is_empty() && (is_cast(a.queue[a.queue.len() - 1]) || (a.at < a.queue.len() && is_cast(a.queue[a.at])))
+}
+
+/// Whether similar songs can still come after the last one.
+fn App.more_comes(a: App) -> bool {
+    a.kept.similar && a.kept.youtube && a.repeat == .Off && !a.episode_on() && !(a.goes.failed && !a.queue.is_empty() && a.queue[a.queue.len() - 1] == a.goes.after)
+}
+
+/// The player told where it is: with `Kept.similar` on, similar songs are asked for before the last one ends.
+fn App.goes_on(mut a: App) {
+    if !a.more_comes() || a.playing is .None { return }
+    // The last song, or the last but one.
+    if a.queue.is_empty() || a.at + 2 < a.queue.len() { return }
+    let id = a.queue[a.queue.len() - 1]
+    if a.goes.after == id { return }
+    let .Some(i) = a.places.lookup(id) else { return }
+    a.goes.after = id.clone()
+    a.goes.failed = false
+    let _ = a.question(bloodbeat.sources.Question { source: "youtube", what: "similar", song: .Some(a.tracks.view_of()[i].clone()) })
+}
+
+/// A song as it is heard: the same one under another id has this too.
+fn heard_as(s: bloodbeat.sources.Song) -> str { name_key(sound_word(s.title), sound_word(s.artist)) }
+
+/// What a source found similar came, for the question of this number.
+fn App.receive_similar(mut a: App, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
+    let .Some(song) = q.song else { return }
+    if a.goes.after != song.id { return }
+    if !a.kept.similar || !a.kept.youtube || a.queue.is_empty() || a.queue[a.queue.len() - 1] != song.id {
+        // Not wanted after all; asked anew when something is.
+        a.goes.after = ""
+        return
+    }
+    let ids: Set<str> = Set.new()
+    let names: Set<str> = Set.new()
+    for i in a.queue.len().saturating_sub(HEARD)..a.queue.len() {
+        let _ = ids.insert(a.queue[i].clone())
+        if a.places.lookup(a.queue[i]) is .Some(t) { let _ = names.insert(heard_as(a.tracks.view_of()[t])) }
+    }
+    a.added = []
+    if answer.trouble.is_empty() {
+        for s in answer.found.songs {
+            if a.added.len() == SIMILAR { break }
+            if s.id.is_empty() || !ids.insert(s.id.clone()) || !names.insert(heard_as(s)) { continue }
+            let _ = a.meet(s)
+            a.added.push(s.id.clone())
+        }
+    }
+    if a.added.is_empty() { a.goes.failed = true; return }
+    a.goes.after = ""
+    let at = a.queue.len()
+    for id in a.added { a.queue.push(id.clone()) }
+    // They are of the order too, at its end.
+    if std.mem.replace<Option<Vec<str>>>(mut a.order, .None) is .Some(order) {
+        for id in a.added { order.push(id.clone()) }
+        a.order = .Some(move order)
+    }
+    a.last = false
+    a.wishes.push(.Add(at))
+    a.repage(.Queue, false)
+}

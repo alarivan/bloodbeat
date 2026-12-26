@@ -10,6 +10,8 @@ pub struct Entry {
     pub title: str
     pub artist: str
     pub artist_id: str = ""
+    /// As `Song.artists`.
+    pub artists: Vec<bloodbeat.sources.Artist> = []
     pub album: str = ""
     pub record: str = ""
     pub cover: str = ""
@@ -38,6 +40,10 @@ pub struct Kept {
     pub youtube: bool = true
     pub torbox: str = ""
     pub addons: Vec<Source> = []
+    /// Similar songs come after the queue's last one.
+    pub similar: bool = false
+    pub shifts: Vec<Shift> = []
+    pub accent: Accent = .Blood
 }
 
 /// An addon, and whether it is asked.
@@ -106,6 +112,8 @@ pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
 pub fn App.recall(mut a: App, data: str) -> bool {
     let kept = try { std.json.decode<Kept>(data)? } catch { std.json.Bad { .. } => return false }
     a.shut_now()
+    // The phone begins with blood red.
+    if kept.accent != a.kept.accent { a.wishes.push(.Tint(kept.accent.shades().main)) }
     a.kept = move kept
     // What was done before cannot be taken back over what came.
     a.undo = .None
@@ -139,6 +147,7 @@ fn enrich(mut old: bloodbeat.sources.Song, got: bloodbeat.sources.Song) {
     if old.title.is_empty() { old.title = got.title.clone() }
     if old.artist.is_empty() { old.artist = got.artist.clone() }
     if old.artist_id.is_empty() { old.artist_id = got.artist_id.clone() }
+    if old.artists.is_empty() { old.artists = got.artists.clone() }
     if old.album.is_empty() { old.album = got.album.clone() }
     if old.record.is_empty() { old.record = got.record.clone() }
     if old.cover.is_empty() { old.cover = got.cover.clone() }
@@ -157,7 +166,7 @@ fn App.library_changed(mut a: App) {
         for e in l.songs { if !phone_id(e.id) && !a.places.contains(e.id) { entries.push(e.clone()) } }
     }
     for e in entries {
-        let _ = a.meet(bloodbeat.sources.Song { id: e.id.clone(), title: e.title.clone(), artist: e.artist.clone(), isrc: e.isrc.clone(), artist_id: e.artist_id.clone(), album: e.album.clone(), record: e.record.clone(), cover: e.cover.clone(), ms: e.ms })
+        let _ = a.meet(bloodbeat.sources.Song { id: e.id.clone(), title: e.title.clone(), artist: e.artist.clone(), isrc: e.isrc.clone(), artist_id: e.artist_id.clone(), artists: e.artists.clone(), album: e.album.clone(), record: e.record.clone(), cover: e.cover.clone(), ms: e.ms })
     }
     a.gather()
     if !a.search_text.is_empty() { a.merge_hits() }
@@ -190,15 +199,19 @@ fn App.gather(mut a: App) {
     let who: Map<str, u64> = Map.new()
     for i in 0..albums.len() {
         for song in albums[i].songs {
-            let name = tracks[song].artist.clone()
-            if name.is_empty() { continue }
-            if who.lookup(name) is .Some(at) {
-                artists[at].songs.push(song)
-                // Albums come in order, so only the last can be this one.
-                if artists[at].albums[artists[at].albums.len() - 1] != i { artists[at].albums.push(i) }
-            } else {
-                who.insert(name.clone(), artists.len())
-                artists.push(Artist { name: move name, songs: [song], albums: [i] })
+            let t = tracks[song]
+            let names: Vec<str> = if !t.artists.is_empty() { [x.name.clone() for x in t.artists] }
+                else if !t.artist_id.is_empty() { [t.artist.clone()] } else { surely(t.artist) }
+            for name in names {
+                if name.is_empty() { continue }
+                if who.lookup(name) is .Some(at) {
+                    // Songs and albums come in order, so only the last can be this one.
+                    if artists[at].songs[artists[at].songs.len() - 1] != song { artists[at].songs.push(song) }
+                    if artists[at].albums[artists[at].albums.len() - 1] != i { artists[at].albums.push(i) }
+                } else {
+                    who.insert(name.clone(), artists.len())
+                    artists.push(Artist { name: name.clone(), songs: [song], albums: [i] })
+                }
             }
         }
     }
@@ -223,7 +236,7 @@ fn name_key(title: str, artist: str) -> str {
 
 fn App.entry(a: App, i: u64) -> Entry {
     let t = a.tracks.view_of()[i]
-    Entry { id: t.id.clone(), isrc: t.isrc.clone(), title: t.title.clone(), artist: t.artist.clone(), artist_id: t.artist_id.clone(), album: t.album.clone(), record: t.record.clone(), cover: t.cover.clone(), ms: t.ms }
+    Entry { id: t.id.clone(), isrc: t.isrc.clone(), title: t.title.clone(), artist: t.artist.clone(), artist_id: t.artist_id.clone(), artists: t.artists.clone(), album: t.album.clone(), record: t.record.clone(), cover: t.cover.clone(), ms: t.ms }
 }
 
 fn App.list_at(a: App, id: u64) -> Option<u64> {

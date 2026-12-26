@@ -11,6 +11,11 @@ extern service Bridge {
     /// Puts songs into the player's queue, from `at` on.
     fn add(ids: [u8], at: u64) = "bloodbeat_add";
     fn drop(at: u64, count: u64) = "bloodbeat_drop";
+    /// Makes these songs the player's queue, what plays going on undisturbed at `at` in it.
+    fn arrange(ids: [u8], at: u64) = "bloodbeat_arrange";
+    /// Deletes an episode's file, after the wait in which `spare` takes it back.
+    fn erase(id: [u8]) = "bloodbeat_erase";
+    fn spare(id: [u8]) = "bloodbeat_spare";
     /// Writes the playlists down.
     fn keep(json: [u8]) = "bloodbeat_keep";
     /// Asks a source; its answer comes back as a `FOUND` event.
@@ -43,10 +48,16 @@ const KEPT: i32 = 4
 /// An answer: its question's number, then the JSON; or the id of a song without sound.
 const FOUND: i32 = 5
 const SILENT: i32 = 6
-/// The online songs in the player's queue, as JSON.
+/// The player's queue, for a screen that did not make it: `bloodbeat.core.Queued` as JSON.
 const QUEUED: i32 = 7
 /// The folder the music comes from: `1` while it is being read, else `0`, then its name; no name when none is chosen.
 const FOLDER: i32 = 8
+/// The podcasts' folder: `bloodbeat.core.Podcasts` as JSON.
+const PODCASTS: i32 = 9
+/// The id of an episode that could not be deleted.
+const REFUSED: i32 = 10
+/// The owner put the keyboard away: the window kept the keys and was not turned.
+const KEYBOARD: i32 = 11
 
 /// `Phone.java`'s commands.
 const TOGGLE: i32 = 1
@@ -56,6 +67,17 @@ const SEEK: i32 = 4
 const ASK: i32 = 5
 const THUD: i32 = 6
 const ASIDE: i32 = 7
+/// To the start of the song at this place.
+const JUMP: i32 = 8
+/// 0 off, 1 all, 2 one.
+const REPEAT: i32 = 9
+/// 1 to keep the screen on.
+const AWAKE: i32 = 10
+/// The colour of what the phone draws itself, as 0xRRGGBB.
+const TINT: i32 = 11
+const SPEAKER: i32 = 12
+/// Choose the podcasts' folder.
+const ASK_PODCASTS: i32 = 13
 
 /// Where `BloodView`'s scrolling stands, in three bits of `mods`: the finger's from bit 16, the glide's from bit 19.
 const ENDED: u32 = 5
@@ -121,11 +143,32 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 p.app.folder_is(std.text.from_utf8_slice(text[1..text.len()]) ?? "", text[0] == '1')
                 p.surface.inner.window.invalidate()
             }
-            if a == QUEUED { try { p.app.queued(std.text.from_utf8_slice(text)?)? } catch { std.Malformed { .. } => {}, std.json.Bad { .. } => {} } }
+            if a == PODCASTS {
+                let received = try { p.app.podcasts(std.text.from_utf8_slice(text)?)?; true } catch {
+                    std.Malformed { .. } => false, std.json.Bad { .. } => false
+                }
+                if received { p.surface.inner.window.invalidate() }
+            }
+            if a == REFUSED {
+                p.app.refused(std.text.from_utf8_slice(text) ?? "")
+                p.surface.inner.window.invalidate()
+            }
+            if a == QUEUED {
+                let received = try { p.app.queued(std.text.from_utf8_slice(text)?)?; true } catch {
+                    std.Malformed { .. } => false, std.json.Bad { .. } => false
+                }
+                if received { p.surface.inner.window.invalidate() }
+            }
             if a == FOUND && text.len() >= 8 {
                 let n = std.bytes.load_u64_le(text, 0)
                 let answer = std.text.from_utf8_slice(text[8..text.len()]) ?? ""
                 p.app.answered(n, answer)
+                p.surface.inner.window.invalidate()
+            }
+            if a == KEYBOARD && p.surface.inner.window.focused() == bloodbeat.core.query_id() {
+                p.app.keyboard_gone()
+                // Gone with its field, which must not ask for the keyboard again.
+                if !p.app.searches() { p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() }) }
                 p.surface.inner.window.invalidate()
             }
             if a == SILENT {
@@ -187,6 +230,15 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 .Start(at) => Bridge.start(lines(p.app, p.app.queue), at)
                 .Add(at) => Bridge.add(lines(p.app, p.app.added), at)
                 .Drop { at, count } => Bridge.drop(at, count)
+                .Arrange(at) => Bridge.arrange(lines(p.app, p.app.queue), at)
+                .Jump(at) => Bridge.command(JUMP, at)
+                .Repeat(r) => Bridge.command(REPEAT, match r { .Off => 0, .All => 1, .One => 2 })
+                .Awake(on) => Bridge.command(AWAKE, if on { 1 } else { 0 })
+                .Tint(rgb) => Bridge.command(TINT, rgb.to_u64())
+                .Speaker => Bridge.command(SPEAKER, 0)
+                .AskPodcasts => Bridge.command(ASK_PODCASTS, 0)
+                .Erase(id) => Bridge.erase(std.bytes.of_str(id))
+                .Spare(id) => Bridge.spare(std.bytes.of_str(id))
                 .Toggle => Bridge.command(TOGGLE, 0)
                 .Next => Bridge.command(NEXT, 0)
                 .Previous => Bridge.command(PREVIOUS, 0)
@@ -292,7 +344,7 @@ fn playing(mut p: Phone, data: [u8]) {
     let source = std.text.from_utf8_slice(data[28..named]) ?? ""
     let id = try { std.text.from_utf8_slice(data[named..data.len()])? } catch { std.Malformed { .. } => return }
     // A screen drawn anew does not know what an older player holds, but has to count the places up to its song.
-    while p.app.queue.len() <= at { p.app.queue.push("") }
+    while !id.is_empty() && p.app.queue.len() <= at { p.app.queue.push("") }
     p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] != 0, last: data[25] != 0, waits: data[26] != 0, source })
     p.surface.inner.window.invalidate()
 }

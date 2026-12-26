@@ -27,11 +27,25 @@ priv struct Track {
     track_position: Option<u64>
     release_date: Option<str>
     artist: Face
+    /// Everyone on it; only a track asked for by itself and an artist's top songs have it.
+    contributors: Option<Vec<Face>>
     album: Option<Sleeve>
 }
 
 @derive(std.Json)
 priv struct Page<T> { data: Vec<T>, next: Option<str> }
+
+@derive(std.Json)
+priv struct Genre { name: str }
+
+/// An album asked for by itself.
+@derive(std.Json)
+priv struct Notes {
+    release_date: Option<str>
+    label: Option<str>
+    genres: Option<Page<Genre>>
+    record_type: Option<str>
+}
 
 priv fn get(path: str) -> bloodbeat.sources.Request { bloodbeat.sources.Request { url: "$API$path" } }
 
@@ -88,6 +102,9 @@ priv fn song(t: Track) -> bloodbeat.sources.Song {
         number: t.track_position ?? 0
         year: year(t.release_date)
         ms: (t.duration ?? 0) * 1000
+    }
+    if t.contributors is .Some(all) && all.len() > 1 {
+        for f in all { s.artists.push(artist_of(f)) }
     }
     if t.album is .Some(a) {
         s.album = name(a.id)
@@ -223,6 +240,96 @@ impl bloodbeat.sources.Talk for Tracks {
         let found = bloodbeat.sources.Found { songs: std.mem.replace(mut t.songs, []) }
         if std.mem.replace(mut t.head, .None) is .Some(a) { found.albums.push(a) }
         .Done(found)
+    }
+}
+
+/// What Deezer knows of an album: it is looked for by its name, then asked for. Its day is as given, often a reissue's.
+pub struct Liner {
+    title: str
+    artist: str
+    found: bool = false
+}
+
+/// About the album `song` is on: its `record` and `artist`.
+pub fn about(song: bloodbeat.sources.Song) -> Liner { Liner { title: song.record.clone(), artist: song.artist.clone() } }
+
+/// The first artist of a text that goes on to name guests or others.
+pub fn lead(artist: str) -> str {
+    let low = std.text.ascii_lower_str(artist)
+    let end = artist.len()
+    for mark in [" feat. ", " feat ", " ft. ", " featuring ", " (feat", " (ft.", ";"] {
+        let at = low.find(mark) catch { std.NotFound { .. } => continue }
+        if at > 0 && at < end { end = at }
+    }
+    artist[0..end].trim().clone()
+}
+
+/// Whether `by` is the artist of a text that says `wanted`: all of it, or the first it names.
+pub fn is_by(by: str, wanted: str) -> bool {
+    let who = folded(by)
+    who == folded(wanted) || who == folded(lead(wanted))
+}
+
+/// A title without the edition in brackets at its end.
+pub fn unedited(title: str) -> str {
+    let out = title.trim()
+    loop {
+        let open = if out.ends_with(")") { " (" } else if out.ends_with("]") { " [" } else { break }
+        let at = std.text.rfind(out, open) catch { std.NotFound { .. } => break }
+        out = out[0..at].trim()
+    }
+    out.clone()
+}
+
+priv fn folded(text: str) -> str { bloodbeat.sources.lrclib.plain(text) }
+
+/// How well an album called `its` stands for the one called `wanted`, whatever the edition: the same edition 3, one with
+/// none 2, another 1; 0 for another album, a karaoke or a tribute.
+pub fn standing(wanted: str, its: str) -> u64 {
+    let plain = unedited(its)
+    if folded(plain) != folded(unedited(wanted)) { return 0 }
+    let full = folded(wanted)
+    let all = folded(its)
+    if (all.contains("karaoke") && !full.contains("karaoke")) || (all.contains("tribute") && !full.contains("tribute")) { return 0 }
+    if all == full { 3 } else if plain == its.trim() { 2 } else { 1 }
+}
+
+/// The album that is surely the one wanted: by the artist, and of the title; the best standing, the first of equals.
+priv fn Liner.pick(t: Liner, all: [Sleeve]) -> Option<u64> {
+    let best: Option<u64> = .None
+    let rank: u64 = 0
+    for i in 0..all.len() {
+        if all[i].artist is .None { continue }
+        if all[i].artist is .Some(by) && !is_by(by.name, t.artist) { continue }
+        let score = standing(t.title, all[i].title)
+        if score > rank {
+            best = .Some(all[i].id)
+            rank = score
+        }
+    }
+    best
+}
+
+impl bloodbeat.sources.Talk for Liner {
+    fn first(t: Self) -> bloodbeat.sources.Request {
+        get("search/album?limit=25&q=${bloodbeat.sources.escape("${lead(t.artist)} ${unedited(t.title)}")}")
+    }
+
+    fn hear(mut t: Self, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        if !t.found {
+            let page: Page<Sleeve> = answer(reply)?
+            let .Some(n) = t.pick(page.data) else { fail .Nothing }
+            t.found = true
+            return .Send(get("album/$n"))
+        }
+        let notes: Notes = answer(reply)?
+        let date = if year(notes.release_date) > 0 { notes.release_date.clone() ?? "" } else { "" }
+        let kind = match notes.record_type ?? "" { "album" => "album", "single" => "single", "ep" => "ep", "compile" => "compilation", _ => "" }
+        let genres: Vec<str> = []
+        if notes.genres is .Some(all) {
+            for g in all.data { genres.push(g.name.clone()) }
+        }
+        .Done(bloodbeat.sources.Found { about: .Some(bloodbeat.sources.About { date: move date, label: notes.label.clone() ?? "", genres: move genres, kind: kind.clone() }) })
     }
 }
 
