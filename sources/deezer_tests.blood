@@ -177,3 +177,13 @@ test "the works are of the artist of that name who has what the owner has" {
     let found = done(t.hear(page(r#"{"id":2,"title":"Greatest Hits","release_date":"1981-10-26","record_type":"album"}"#))?)
     assert found.artists[0].id == "deezer:7" && found.albums.len() == 1 && found.albums[0].artist == "Queen" && found.songs[0].title == "Under Pressure"
 }
+
+test "who is like an artist is one question by his id, and nobody is no failure of its own" {
+    let t = alike("deezer:27")
+    assert t.first().url == "https://api.deezer.com/artist/27/related?limit=20"
+    let found = done(t.hear(page(BLANK))?)
+    assert found.artists.len() == 1 && found.artists[0].id == "deezer:6404" && found.artists[0].name == "Justice"
+    let none = alike("deezer:27")
+    let r: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try none.hear(page(""))
+    assert r is .Err(e) && e == .Nothing
+}

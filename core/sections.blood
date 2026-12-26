@@ -287,6 +287,9 @@ struct Works {
     theirs: Vec<u64> = []
     records: Vec<bloodbeat.sources.Album> = []
     alike: Vec<bloodbeat.sources.Artist> = []
+    /// Whether those are still to come, or could not be had.
+    seeks: bool = false
+    missed: bool = false
     waits: bool = false
     /// The rest could not be had.
     failed: bool = false
@@ -305,7 +308,7 @@ fn App.artist_rows(a: App, mut p: Page, move w: Works) {
     let full = albums.any({ t => t is .FarAlbum(_) }) || !w.failed
     if full && (!albums.is_empty() || w.waits) { p.pieces.push(.Albums) }
     if !singles.is_empty() || w.waits { p.pieces.push(.Singles) }
-    if !w.alike.is_empty() { p.pieces.push(.Similar) }
+    if !w.alike.is_empty() || w.seeks || w.missed { p.pieces.push(.Similar) }
     if !p.pieces.is_empty() && !p.pieces.contains(p.piece) { p.piece = if p.pieces.contains(Piece.Popular) { .Popular } else { p.pieces[0] } }
     p.says = if w.waits { "Fetching the rest…" } else if w.failed { "Only what is on this phone" } else {
         let parts: Vec<str> = []
@@ -333,7 +336,7 @@ fn App.artist_rows(a: App, mut p: Page, move w: Works) {
             }
             .Albums => if albums.is_empty() { p.rows.push(.Squares(2)) } else { tiled(mut p, move albums, 2) }
             .Singles => if singles.is_empty() { p.rows.push(.Squares(3)) } else { tiled(mut p, move singles, 3) }
-            .Similar => tiled(mut p, [Tile.FarArtist(i) for i in 0..p.artists.len()], 3)
+            .Similar => if w.seeks { p.rows.push(.Squares(3)) } else if w.missed { a.nothing(mut p) } else { tiled(mut p, [Tile.FarArtist(i) for i in 0..p.artists.len()], 3) }
         }
     }
     if w.failed { a.nothing(mut p) }

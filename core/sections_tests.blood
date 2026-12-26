@@ -183,7 +183,7 @@ test "an artist's own songs are eight until all are asked for, and a tap plays o
 test "an artist waits with the places of what comes, and without a connection has only one's own" {
     let a = holding(made(1, 3))?
     a.go(.Artist("Artist 0"))
-    assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums, .Singles] && a.pages[1].says == "Fetching the rest…"
+    assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums, .Singles, .Similar] && a.pages[1].says == "Fetching the rest…"
     assert holds_row(a, { r => r == Row.Wait })
     does(mut a, .Piece(.Singles))
     assert a.pages[1].rows[1] == Row.Squares(3)
@@ -378,4 +378,56 @@ test "the small cover leads back to the large one, and the queue is seen to fold
     assert a.top_place() is .Player && a.shared().queue > 0.0 && a.queue_page() is .Some(_)
     later(mut a, 400)
     assert a.queue_page() is .None && a.pages.len() == 2
+}
+
+/// An artist of the owner's whose works came from the catalogue, his id there with them.
+fn known_artist() -> App fails { std.json.Bad } {
+    let a = holding(made(1, 3))?
+    a.go(.Artist("Artist 0"))
+    answer(mut a, asked(a, "deezer", "works"), bloodbeat.sources.Found {
+        songs: [bloodbeat.sources.Song { id: "deezer:1", title: "A hit", artist: "Artist 0" }]
+        artists: [bloodbeat.sources.Artist { id: "deezer:27", name: "Artist 0" }]
+    })
+    a
+}
+
+test "who is like one's own artist is asked by the id his works were found under, and shown beside the other parts" {
+    let a = known_artist()?
+    let n = asked(a, "deezer", "alike")
+    assert a.questions.get_view(n) is .Some(q) && q.text == "deezer:27"
+    // The rest is there already; only these are still coming.
+    assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums, .Similar] && a.pages[1].songs.len() == 1
+    does(mut a, .Piece(.Similar))
+    assert a.pages[1].rows[1] == Row.Squares(3)
+    answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "deezer:6404", name: "Justice" }] })
+    assert a.pages[1].piece == .Similar && a.pages[1].tiles[0] == .FarArtist(0) && a.pages[1].artists[0].name == "Justice"
+    does(mut a, .Tile(0))
+    assert a.top_place() is .Far("deezer:6404")
+    // Opened again he is not asked about again.
+    does(mut a, .Back)
+    does(mut a, .Back)
+    a.go(.Artist("Artist 0"))
+    assert asked(a, "deezer", "alike") == std.u64.MAX && a.pages[1].pieces.contains(Piece.Similar)
+}
+
+test "when nobody is like him the part is not there; when that could not be asked it says so, and Try again asks" {
+    let a = known_artist()?
+    does(mut a, .Piece(.Similar))
+    fails(mut a, asked(a, "deezer", "alike"), "nothing")
+    assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums] && a.pages[1].piece == .Popular && !a.pages[1].rows.contains(Row.Press)
+    let b = known_artist()?
+    fails(mut b, asked(b, "deezer", "alike"), "offline")
+    // What did come is untouched.
+    assert b.pages[1].piece == .Popular && b.pages[1].songs.len() == 1 && !b.pages[1].rows.contains(Row.Press)
+    does(mut b, .Piece(.Similar))
+    assert b.pages[1].rows.contains(Row.Press) && b.says(b.pages[1]) == "Similar artists could not be fetched."
+    does(mut b, .Ask)
+    assert asked(b, "deezer", "alike") != std.u64.MAX && b.pages[1].rows[1] == Row.Squares(3) && asked(b, "deezer", "works") == std.u64.MAX
+}
+
+test "without the one sure match nobody is asked who is like him" {
+    let a = holding(made(1, 3))?
+    a.go(.Artist("Artist 0"))
+    fails(mut a, asked(a, "deezer", "works"), "nothing")
+    assert asked(a, "deezer", "alike") == std.u64.MAX && a.pages[1].pieces == [Piece.Yours, .Albums]
 }

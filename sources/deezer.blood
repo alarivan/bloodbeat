@@ -484,7 +484,7 @@ impl bloodbeat.sources.Talk for Liner {
     }
 }
 
-/// One request: the song of an ISRC, or the artists of a name.
+/// One request: the song of an ISRC, or the artists of a name, or those like one.
 pub struct One {
     path: str
     by_name: bool = false
@@ -494,6 +494,9 @@ pub fn isrc(code: str) -> One { One { path: "track/isrc:${bloodbeat.sources.esca
 
 /// The artists of this name, the closest first.
 pub fn named(who: str) -> One { One { path: "search/artist?limit=5&q=${bloodbeat.sources.escape(who)}", by_name: true } }
+
+/// The artists like the one of this id.
+pub fn alike(id: str) -> One { One { path: "artist/${number(id)}/related?limit=20", by_name: true } }
 
 impl bloodbeat.sources.Talk for One {
     fn first(t: Self) -> bloodbeat.sources.Request { get(t.path) }

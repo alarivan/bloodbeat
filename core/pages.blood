@@ -152,7 +152,7 @@ fn App.shelf_rows(a: App, mut p: Page, s: Shelf) {
             for x in w.albums { records.push(x.clone()) }
             if w.n != 0 { waits = true }
         }
-        return a.artist_rows(mut p, Works { name: s.name.clone(), own: move own, theirs: move theirs, records: move records, alike: s.alike.clone(), waits, failed: missed })
+        return a.artist_rows(mut p, Works { name: s.name.clone(), own: move own, theirs: move theirs, records: move records, alike: s.alike.clone(), seeks: s.waits, waits, failed: missed })
     }
     p.rows.push(.Head)
     p.songs = if s.waits || missed { move own } else if s.kind == "album" { a.placed(move theirs, move own) } else { move theirs }
@@ -271,6 +271,9 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
             if a.wholes.get_view(key) is .Some(got) {
                 w.records = got.albums.clone()
                 w.waits = got.n != 0
+                w.alike = got.alike.clone()
+                w.seeks = got.n != 0 || got.asks != 0
+                w.missed = got.missed
                 w.failed = false
             }
             a.artist_rows(mut p, move w)

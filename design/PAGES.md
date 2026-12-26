@@ -103,6 +103,8 @@ A tap on a song plays it alone; play by the artist plays the songs found.
 The photo from edge to edge with the name on its end and how many records there are, and under it **one part at a time**, chosen in the
 row over the page's actions: Yours, Popular, Albums (newest first, with their years), Singles (smaller), Similar (as circles). A part he
 has nothing for is not there. It begins with Popular.
+- Similar are asked of Deezer for one's own artists too, once it is sure which one of the name he is. When they could not be fetched the
+  part stays and says so, with a button to try again.
 - **Everything of the artist, not only one's own:** Popular are his top songs, one's own copy in the place of the same one, marked.
   Yours are all songs one has, eight of them until the rest is asked for, and under them the albums one has. A record one has songs
   of opens from one's own tile.

@@ -160,7 +160,7 @@ pub struct Question {
     pub source: str
     /// `search`, `more`, `album`, `artist`, `list`, `stream`, `match`, `isrc`, `named`, `lyrics`, `catalog`, `manifest`,
     /// `similar`, `about` (an album: its title in `song.record`, its artist in `song.artist`), `whole` (that album's tracks),
-    /// `works` (the records and top songs of the artist named in `text`), `resolve` or `check`; not every source has each.
+    /// `works` (the records and top songs of the artist named in `text`), `alike` (the artists like the one of that id), `resolve` or `check`; not every source has each.
     pub what: str
     /// The words, the id or the rest's name it is about.
     pub text: str = ""

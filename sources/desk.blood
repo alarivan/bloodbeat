@@ -22,6 +22,7 @@ pub enum Talking {
     Liner(bloodbeat.sources.musicbrainz.Liner)
     Whole(bloodbeat.sources.deezer.Whole)
     Works(bloodbeat.sources.deezer.Works)
+    Alike(bloodbeat.sources.deezer.One)
     Known(bloodbeat.sources.musicbrainz.Known)
     Lyrics(bloodbeat.sources.lrclib.Ask)
     Check(bloodbeat.sources.torbox.Check)
@@ -128,6 +129,7 @@ fn deezer(q: bloodbeat.sources.Question) -> Talking fails { bloodbeat.sources.Tr
             if q.text.is_empty() { fail .Nothing }
             .Works(bloodbeat.sources.deezer.works(q.text, q.have.clone()))
         }
+        "alike" => .Alike(bloodbeat.sources.deezer.alike(q.text)),
         "isrc" => .Known(bloodbeat.sources.musicbrainz.known(q.text)),
         "named" => .Known(bloodbeat.sources.musicbrainz.known_artist(q.text)),
         _ => fail .Nothing,
@@ -161,6 +163,7 @@ impl bloodbeat.sources.Talk for Talking {
             .Liner(a) => a.first(),
             .Whole(a) => a.first(),
             .Works(a) => a.first(),
+            .Alike(a) => a.first(),
             .Known(a) => a.first(),
             .Lyrics(a) => a.first(),
             .Check(a) => a.first(),
@@ -215,6 +218,7 @@ impl bloodbeat.sources.Talk for Talking {
             .Liner(a) => told(mut t, move a, reply) { move a => .Liner(move a) }?,
             .Whole(a) => told(mut t, move a, reply) { move a => .Whole(move a) }?,
             .Works(a) => told(mut t, move a, reply) { move a => .Works(move a) }?,
+            .Alike(a) => told(mut t, move a, reply) { move a => .Alike(move a) }?,
             .Known(a) => told(mut t, move a, reply) { move a => .Known(move a) }?,
             .Lyrics(a) => told(mut t, move a, reply) { move a => .Lyrics(move a) }?,
             .Check(a) => told(mut t, move a, reply) { move a => .Check(move a) }?,

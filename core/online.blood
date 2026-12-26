@@ -398,6 +398,11 @@ struct Whole {
     /// The songs' ids, in the catalogue's order.
     songs: Vec<str> = []
     albums: Vec<bloodbeat.sources.Album> = []
+    /// An artist's own id there, those like him, the question out for them, and whether it failed.
+    face: str = ""
+    alike: Vec<bloodbeat.sources.Artist> = []
+    asks: u64 = 0
+    missed: bool = false
 }
 
 /// What the page's catalogue answer is kept by; nothing where there is nothing to ask. A phone's album goes by its names:
@@ -422,7 +427,8 @@ fn App.whole_key(a: App, place: Place) -> str {
 /// Asks for the rest of what the owner has songs of. Only names are sent, or the album's own id to its source.
 fn App.ask_whole(mut a: App, place: Place) {
     let key = a.whole_key(place)
-    if key.is_empty() || a.wholes.contains(key) { return }
+    if key.is_empty() { return }
+    if a.wholes.get_view(key) is .Some(w) { if w.missed { a.ask_alike(key) }; return }
     let q = bloodbeat.sources.Question { source: "deezer", what: "works" }
     match place {
         .Album(id) => for x in a.albums {
@@ -453,6 +459,29 @@ fn App.ask_whole(mut a: App, place: Place) {
     a.wholes.insert(move key, Whole { n })
 }
 
+/// Asks who is like an artist of the owner's, once it is sure which one of the name he is.
+fn App.ask_alike(mut a: App, key: str) {
+    let .Some(w) = a.wholes.remove(key) else { return }
+    w.missed = false
+    w.asks = a.question(bloodbeat.sources.Question { source: "deezer", what: "alike", text: w.face.clone() })
+    a.wholes.insert(key.clone(), move w)
+}
+
+fn App.receive_alike(mut a: App, key: str, answer: bloodbeat.sources.Answer) {
+    let .Some(w) = a.wholes.remove(key) else { return }
+    w.asks = 0
+    w.missed = !answer.trouble.is_empty() && answer.trouble != "nothing"
+    w.alike = answer.found.artists.clone()
+    a.wholes.insert(key.clone(), move w)
+    a.reshow(key)
+}
+
+/// The pages this answer belongs to are laid anew.
+fn App.reshow(mut a: App, key: str) {
+    let shown = [p.place.clone() for p in a.pages if a.whole_key(p.place) == key]
+    for place in shown { a.repage(place, false) }
+}
+
 /// A failure says nothing and is asked again at the next opening; what the catalogue has not got is not.
 fn App.receive_whole(mut a: App, key: str, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
     if !hears(a, q) || (!answer.trouble.is_empty() && answer.trouble != "nothing") {
@@ -465,10 +494,12 @@ fn App.receive_whole(mut a: App, key: str, q: bloodbeat.sources.Question, answer
             let _ = a.meet(song)
             w.songs.push(song.id.clone())
         }
+        if !answer.found.artists.is_empty() { w.face = answer.found.artists[0].id.clone() }
         a.wholes.insert(key.clone(), move w)
+        // An artist opened at a source has those that source names.
+        if q.what == "works" && key.starts_with("artist ") && a.wholes.get_view(key) is .Some(w) && !w.face.is_empty() { a.ask_alike(key) }
     }
-    let shown = [p.place.clone() for p in a.pages if a.whole_key(p.place) == key]
-    for place in shown { a.repage(place, false) }
+    a.reshow(key)
 }
 
 /// Where the catalogue's songs for this page are among the tracks.
@@ -805,9 +836,9 @@ fn App.receive(mut a: App, n: u64, text: str) {
     }
     let kept = ""
     for key in a.wholes.keys_view() {
-        if a.wholes.get_view(key) is .Some(w) && w.n == n { kept = key.clone() }
+        if a.wholes.get_view(key) is .Some(w) && (w.n == n || w.asks == n) { kept = key.clone() }
     }
-    if !kept.is_empty() { return a.receive_whole(kept, q, answer) }
+    if !kept.is_empty() { return if q.what == "alike" { a.receive_alike(kept, answer) } else { a.receive_whole(kept, q, answer) } }
     if q.what == "about" { return a.receive_about(q, answer) }
     if q.what == "similar" { return a.receive_similar(q, answer) }
     if q.what == "lyrics" { return a.receive_words(q, answer) }
@@ -852,6 +883,7 @@ fn App.trouble_on(a: App, p: Page) -> str {
 fn App.says(a: App, p: Page) -> str {
     if p.place is .Cast(_) || (p.place is .Library && a.part == .Podcasts) { return a.cast_says() }
     if p.place is .List(_) { return "Add songs from the dots beside them." }
+    if p.place is .Artist(_) && p.piece == .Similar { return "Similar artists could not be fetched." }
     if p.place is .Artist(_) || (a.artist_page(p.place) && !p.songs.is_empty()) { return "The rest of this artist could not be fetched." }
     if p.place is .Search && !p.songs.is_empty() { return "No source answered. This is what you have yourself." }
     if p.place is .Library {
