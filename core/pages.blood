@@ -7,43 +7,48 @@ pub enum Place {
     Library, Album(str), Artist(str), List(u64), Player, Queue, Words, Search, Settings
     /// An album, artist or playlist at a source, by its id: a `Shelf`.
     Far(str)
-    /// A directory of the podcasts, by its id; the chosen folder's page is the Library's.
+    /// A directory of the podcasts, by its id, gone to from an episode; the chosen folder's page is the Library's.
     Cast(str)
 }
 
 @derive(Copy, Eq)
-pub enum Part { Lists, Albums, Artists, Songs, Podcasts }
+pub enum Part { All, Lists, Albums, Artists, Songs, Podcasts }
 
 @derive(Copy, Eq)
 enum Row {
     /// The page's name.
     Title
-    /// A picture and whose page it is; this many dp high.
-    Head(u64)
+    /// A picture and whose page it is.
+    Head
+    /// The name of a part that folds, by its place in `Page.sects`; and its tiles, where they slide sideways.
+    Sect(u64)
+    Rail(u64)
     /// A place in `Page.songs`.
     Song(u64)
     /// `across` tiles from this place in `Page.tiles`.
     Tiles { at: u64, across: u64 }
-    /// A word over what follows.
-    Word(Word)
+    /// The word over an artist's albums that are the owner's.
+    Yours
+    /// So many more songs, for the asking.
+    More(u64)
+    /// How to change a playlist's order.
+    Order
     /// The artist that fits a search best, `Page.artists` first, large, with play.
     Best
-    /// More is being fetched.
+    /// More is being fetched: a song, or a row of so many tiles.
     Wait
+    Squares(u64)
     /// Why there is nothing here, and under it a button for what can be done about it.
     Says
     Press
     Set(Setting)
-    /// A place in `App.casts.dirs`.
-    Dir(u64)
-    /// What else is known of an album, under its songs; about this many dp high.
+    /// Nothing is in this directory.
+    Empty
+    /// What else is known of an album; about this many dp high.
     About(u64)
     /// In a sheet: what stands at this place in `Page.tiles`.
     Pick(u64)
 }
-
-@derive(Copy, Eq)
-pub enum Word { Albums, Singles, Similar, Playlists, From, Phone, Lately }
 
 /// The rows of Settings.
 @derive(Copy, Eq)
@@ -64,9 +69,19 @@ struct Page {
     artists: Vec<bloodbeat.sources.Artist> = []
     lists: Vec<bloodbeat.sources.List> = []
     list: ui.VList
+    /// The height of each row as it is now.
+    talls: Vec<f32> = []
+    sects: Vec<Sect> = []
+    /// Of an artist: the part shown, those there are, whether all of one's own are, and the line under the name.
+    piece: Piece = .Popular
+    pieces: Vec<Piece> = []
+    whole: bool = false
+    says: str = ""
 }
 
 const SIDES: f32 = 20.0
+/// The arrow beside a head's names.
+const FOLD_KEY: f32 = 32.0
 const GAP: f32 = 14.0
 /// Under a tile: its name, and whose it is.
 const NAME: f32 = 27.0
@@ -85,17 +100,10 @@ fn tiled(mut p: Page, move them: Vec<Tile>, across: u64) {
     }
 }
 
-/// Tiles under a word, where there are any.
-fn section(mut p: Page, word: Word, move them: Vec<Tile>, across: u64) {
-    if them.is_empty() { return }
-    p.rows.push(.Word(word))
-    tiled(mut p, move them, across)
-}
-
 fn App.search_rows(a: App, mut p: Page) {
     if a.search_text.is_empty() {
         p.rows.push(.Title)
-        section(mut p, .Lately, [Tile.Late(i) for i in 0..std.num.min<u64>(8, a.kept.lately.len())], 4)
+        a.gridded(mut p, Sect { id: "search:late", name: "Opened from here lately" }, [Tile.Late(i) for i in 0..std.num.min<u64>(8, a.kept.lately.len())], 4)
         return
     }
     // Every hit was met, so it has its place.
@@ -103,11 +111,25 @@ fn App.search_rows(a: App, mut p: Page) {
     p.albums = a.hits.albums.clone()
     p.artists = a.hits.artists.clone()
     p.lists = a.hits.lists.clone()
-    section(mut p, .Playlists, [Tile.FarList(i) for i in 0..p.lists.len()], 3)
-    for i in 0..p.songs.len() { p.rows.push(.Song(p.songs.len() - i - 1)) }
-    tiled(mut p, [Tile.FarAlbum(i) for i in 0..std.num.min<u64>(6, p.albums.len())], 3)
+    let some = !p.songs.is_empty() || !p.albums.is_empty() || !p.artists.is_empty() || !p.lists.is_empty()
+    if !some { if a.seeks || a.type_at.is_some() { p.rows.push(.Wait) } else { a.nothing(mut p) }; return }
+    // No source answered: what stands here is one's own.
+    if !a.seeks && !a.batches.is_empty() && !a.batches.any({ b => b.trouble.is_empty() || b.trouble == "nothing" }) { a.nothing(mut p) }
+    a.rail(mut p, Sect { id: "search:lists", name: "Playlists", many: "${p.lists.len()}", open: false, wide: ROUND, peek: .Says("") }, [Tile.FarList(i) for i in 0..p.lists.len()])
+    if !p.songs.is_empty() {
+        let n = std.num.min<u64>(a.shown, p.songs.len())
+        let i = p.sects.len()
+        let first = if p.songs[0] == GONE { "" } else { a.tracks[p.songs[0]].title.clone() }
+        if a.begins(mut p, Sect { id: "search:songs", name: "Songs", many: "${p.songs.len()}", peek: .Says(first) }) {
+            if n < p.songs.len() { p.rows.push(.More(std.num.min<u64>(MORE, p.songs.len() - n))) }
+            for x in 0..n { p.rows.push(.Song(x)) }
+        }
+        a.closes(mut p, i)
+    }
+    let albums = [Tile.FarAlbum(i) for i in 0..std.num.min<u64>(10, p.albums.len())]
+    let peek = Peek.Covers([p.albums[i].cover.clone() for i in 0..std.num.min<u64>(3, p.albums.len()) if !p.albums[i].cover.is_empty()])
+    a.rail(mut p, Sect { id: "search:albums", name: "Albums", many: "${p.albums.len()}", wide: ROUND, peek }, move albums)
     if !p.artists.is_empty() { p.rows.push(.Best) }
-    if p.rows.is_empty() { if a.seeks || a.type_at.is_some() { p.rows.push(.Wait) } else { a.nothing(mut p) } }
 }
 
 /// Says why there is nothing, with a button where something can be done about it.
@@ -117,35 +139,31 @@ fn App.nothing(a: App, mut p: Page) {
 }
 
 fn App.shelf_rows(a: App, mut p: Page, s: Shelf) {
-    p.rows.push(.Head(a.head_tall(p.place)))
     // The owner's are there before the source answers, and without it.
     let own = if s.kind == "album" { a.songs_on(s.name, s.by) } else if s.kind == "artist" { a.songs_by(s.name) } else { [] }
-    if s.waits || !s.trouble.is_empty() {
-        p.songs = move own
-        for i in 0..p.songs.len() { p.rows.push(.Song(i)) }
-        if s.waits { p.rows.push(.Wait) } else { a.nothing(mut p) }
-        return
-    }
-    let theirs = [a.places.lookup(id) ?? GONE for id in s.songs]
-    let key = a.whole_key(p.place)
+    let missed = !s.waits && !s.trouble.is_empty()
+    let theirs = if s.waits || missed { [] } else { [a.places.lookup(id) ?? GONE for id in s.songs] }
     if s.kind == "artist" {
+        let key = a.whole_key(p.place)
         for i in a.whole_songs(key) { theirs.push(i) }
-        p.songs = a.topped(move own, move theirs)
-    } else {
-        p.songs = if s.kind == "album" { a.placed(move theirs, move own) } else { move theirs }
+        let records = s.albums.clone()
+        let waits = s.waits
+        if a.wholes.get_view(key) is .Some(w) {
+            for x in w.albums { records.push(x.clone()) }
+            if w.n != 0 { waits = true }
+        }
+        return a.artist_rows(mut p, Works { name: s.name.clone(), own: move own, theirs: move theirs, records: move records, alike: s.alike.clone(), waits, failed: missed })
     }
-    for i in 0..p.songs.len() { p.rows.push(.Song(i)) }
-    if s.kind != "artist" { return }
-    let records = s.albums.clone()
-    if a.wholes.get_view(key) is .Some(w) { for x in w.albums { records.push(x.clone()) } }
-    a.records(mut p, s.name, move records)
-    p.artists = s.alike.clone()
-    section(mut p, .Similar, [Tile.FarArtist(i) for i in 0..p.artists.len()], 3)
+    p.rows.push(.Head)
+    p.songs = if s.waits || missed { move own } else if s.kind == "album" { a.placed(move theirs, move own) } else { move theirs }
+    a.songs_part(mut p, if s.kind == "album" { "album:songs" } else { "list:songs" }, s.waits)
+    if missed { a.nothing(mut p) }
+    if s.kind == "album" { a.album_parts(mut p) }
 }
 
 /// An artist's records, albums apart from singles: the catalogues', each title once, the owner's own in the place of the
-/// same one, and his others among the albums.
-fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.Album>) {
+/// same one, and his others among the albums; and by themselves those that are his.
+fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.Album>) -> (Vec<Tile>, Vec<Tile>, Vec<u64>) {
     let seen: Set<str> = Set.new()
     for x in all {
         if seen.insert("${if x.kind == .Single { "s" } else { "a" }}${bloodbeat.sources.lrclib.plain(x.title)}") { p.albums.push(x.clone()) }
@@ -171,23 +189,38 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
         if p.albums[k].kind == .Single { singles.push(tile) } else { albums.push(tile) }
     }
     for i in own { if !used.contains(i) { albums.push(.Album(i)) } }
-    section(mut p, .Albums, move albums, 2)
-    section(mut p, .Singles, move singles, 3)
+    (move albums, move singles, move own)
 }
 
 /// The page as it is now, or none when what it showed is gone.
-fn App.page(a: App, place: Place) -> Option<Page> {
-    let p = Page { place: place.clone(), list: empty_list() }
+fn App.page(a: App, place: Place) -> Option<Page> { a.page_as(place, .Popular, false) }
+
+/// `piece`: what of an artist is shown; `whole`: all of one's own songs there.
+fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> {
+    let p = Page { place: place.clone(), list: empty_list(), piece, whole }
     match place {
         .Player | .Words => {}
-        .Queue => a.queue_rows(mut p)
+        .Queue => {
+            a.queue_rows(mut p)
+            for i in 0..p.songs.len() { p.rows.push(.Song(i)) }
+        }
         .Search => a.search_rows(mut p)
         .Settings => {
-            p.rows = [Row.Title, .Word(.From), .Set(.Folder), .Set(.Podcasts), .Set(.YouTube), .Set(.TorBox)]
-            for i in 0..a.kept.addons.len() { p.rows.push(.Set(.Addon(i))) }
-            p.rows.push(.Set(.NewAddon))
-            p.rows.push(.Word(.Phone))
-            p.rows.push(.Set(.Similar))
+            p.rows.push(.Title)
+            let sources: Vec<str> = []
+            if !a.folder.is_empty() { sources.push("Folder") }
+            if a.kept.youtube { sources.push("YouTube") }
+            if !a.kept.torbox.is_empty() { sources.push("TorBox") }
+            for s in a.kept.addons { if s.on { sources.push(s.addon.name.clone()) } }
+            if a.begins(mut p, Sect { id: "settings:from", name: "Music from", peek: .Says(std.text.join(sources, ", ")) }) {
+                for s in [Setting.Folder, .Podcasts, .YouTube, .TorBox] { p.rows.push(.Set(s)) }
+                for i in 0..a.kept.addons.len() { p.rows.push(.Set(.Addon(i))) }
+                p.rows.push(.Set(.NewAddon))
+            }
+            a.closes(mut p, 0)
+            let i = p.sects.len()
+            if a.begins(mut p, Sect { id: "settings:phone", name: "This phone", peek: .Says(if a.kept.similar { "Similar songs, on" } else { "Similar songs, off" }), open: false }) { p.rows.push(.Set(.Similar)) }
+            a.closes(mut p, i)
         }
         .Far(id) => {
             let .Some(s) = a.shelves.get_view(id) else { return .None }
@@ -196,99 +229,88 @@ fn App.page(a: App, place: Place) -> Option<Page> {
         .Library => {
             p.rows.push(.Title)
             match a.part {
+                .All => a.library_rows(mut p)
                 .Lists => {
                     // With playlists there, a new one is made from the menu.
-                    let them = [Tile.List(i) for i in 0..a.kept.lists.len()]
+                    let them = a.own_lists()
                     if them.is_empty() { them.push(.New) }
                     tiled(mut p, move them, 3)
                 }
-                .Albums => {
-                    p.albums = a.kept.albums.clone()
-                    let them = [Tile.FarAlbum(i) for i in 0..p.albums.len()]
-                    for i in 0..a.albums.len() {
-                        let id = a.albums[i].id
-                        if id.is_empty() || p.albums.any({ x => x.id == id }) { continue }
-                        them.push(.Album(i))
-                    }
-                    tiled(mut p, move them, 3)
+                .Albums => { let them = a.own_albums(mut p); tiled(mut p, move them, 3) }
+                .Artists => { let them = a.own_artists(mut p); tiled(mut p, move them, 3) }
+                .Songs => a.songs_rows(mut p)
+                .Podcasts => {
+                    a.cast_rows(mut p, "", 0)
+                    if p.rows.len() == 1 { a.nothing(mut p) }
                 }
-                .Artists => {
-                    p.artists = a.kept.artists.clone()
-                    let them = [Tile.FarArtist(i) for i in 0..p.artists.len()]
-                    for i in 0..a.artists.len() {
-                        let x = a.artists.view_of()[i]
-                        // Saved too, and with nothing on the phone: its page at the source has it all.
-                        if p.artists.any({ y => y.name == x.name }) && !x.songs.any({ s => s < a.phone_count }) { continue }
-                        them.push(.Artist(i))
-                    }
-                    tiled(mut p, move them, 3)
-                }
-                .Songs => p.songs = a.in_library.clone()
-                .Podcasts => a.cast_rows(mut p, "")
             }
-            let none = p.tiles.is_empty() && p.songs.is_empty()
-            // With nothing of one's own at all, the first page says so too, though it has the tile for a new playlist.
-            let bare = a.in_library.is_empty() && a.kept.lists.is_empty() && a.kept.albums.is_empty() && a.kept.artists.is_empty()
-            if a.part != .Podcasts && (none || bare) { a.nothing(mut p) }
+            if a.part is .Lists | .Albums | .Artists | .Songs && p.tiles.is_empty() && p.songs.is_empty() { a.nothing(mut p) }
         }
         .Cast(dir) => {
             if !a.has_dir(dir) { return .None }
             p.rows.push(.Title)
-            a.cast_rows(mut p, dir)
+            a.cast_rows(mut p, dir, 0)
+            if p.rows.len() == 1 { a.nothing(mut p) }
         }
         .Album(id) => {
             for i in 0..a.albums.len() { if a.albums[i].id == id { p.songs = a.albums[i].songs.clone() } }
             if p.songs.is_empty() { return .None }
-            p.songs = a.placed(a.whole_songs(a.whole_key(place)), std.mem.take(mut p.songs))
-            p.rows.push(.Head(a.head_tall(place)))
+            let key = a.whole_key(place)
+            p.songs = a.placed(a.whole_songs(key), std.mem.take(mut p.songs))
+            p.rows.push(.Head)
+            a.songs_part(mut p, "album:songs", a.wholes.get_view(key) is .Some(w) && w.n != 0)
+            a.album_parts(mut p)
         }
         .Artist(name) => {
-            for i in 0..a.artists.len() { if a.artists[i].name == name { p.songs = a.artists[i].songs.clone() } }
-            if p.songs.is_empty() { return .None }
-            p.songs = a.topped(std.mem.take(mut p.songs), a.whole_songs(a.whole_key(place)))
-            p.rows.push(.Head(a.head_tall(place)))
+            let own: Vec<u64> = []
+            for i in 0..a.artists.len() { if a.artists[i].name == name { own = a.artists[i].songs.clone() } }
+            if own.is_empty() { return .None }
+            let key = a.whole_key(place)
+            let theirs = a.whole_songs(key)
+            let w = Works { name: name.clone(), own: move own, theirs: move theirs, failed: true }
+            if a.wholes.get_view(key) is .Some(got) {
+                w.records = got.albums.clone()
+                w.waits = got.n != 0
+                w.failed = false
+            }
+            a.artist_rows(mut p, move w)
         }
         .List(id) => {
             let .Some(at) = a.list_at(id) else { return .None }
             p.songs = [a.find(e) for e in a.kept.lists[at].songs]
-            p.rows.push(.Head(a.head_tall(place)))
+            p.rows.push(.Head)
+            if a.orders && !p.songs.is_empty() { p.rows.push(.Order) }
+            a.songs_part(mut p, "list:songs", false)
             if p.songs.is_empty() { p.rows.push(.Says) }
         }
-    }
-    if !(place is .Search | .Far(_)) {
-        for i in 0..p.songs.len() { p.rows.push(.Song(i)) }
-    }
-    if place is .Album(_) | .Artist(_) && a.wholes.get_view(a.whole_key(place)) is .Some(w) && w.n != 0 { p.rows.push(.Wait) }
-    // Below the last song, so that nothing moves when it comes.
-    if !p.songs.is_empty() {
-        let tall = a.about_height(place)
-        if tall > 0 { p.rows.push(.About(tall)) }
-    }
-    if place is .Artist(name) {
-        let records = if a.wholes.get_view(a.whole_key(place)) is .Some(w) { w.albums.clone() } else { [] }
-        a.records(mut p, name, move records)
     }
     a.measure(mut p, a.room(place))
     .Some(p)
 }
 
 fn App.measure(a: App, mut p: Page, room: f32) {
-    let heights: Vec<i64> = [ui.engine.height_units(a.tall(r)) for r in p.rows]
+    p.talls = a.talls(p)
+    let heights: Vec<i64> = [ui.engine.height_units(h) for h in p.talls]
     let n = heights.len()
     p.list = ui.VList.from(n, 0, heights, [false for _i in 0..n], room, ROW)
 }
 
-/// The height of a row.
-fn App.tall(a: App, r: Row) -> f32 {
+/// The height of a row of this page when all of it is out.
+fn App.tall(a: App, p: Page, r: Row) -> f32 {
     match r {
         // The status bar is over it, too.
         .Title => a.top + 70.0
-        .Head(tall) | .About(tall) => tall.to_f32()
+        .Head => a.head_tall(p.place)
+        .About(tall) => tall.to_f32()
         .Song(_) => ROW
-        .Tiles { across, .. } => a.side(across) + NAME + WHOSE + UNDER
-        .Word(_) => 58.0
+        .Tiles { across, .. } | .Squares(across) => a.side(across) + NAME + WHOSE + UNDER
+        .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else { SECT }
+        .Rail(i) => p.sects[i].wide + RAIL
+        .Yours => 58.0
+        .More(_) => 48.0
+        .Order => 56.0
         .Best => 84.0
-        .Wait | .Says | .Dir(_) => ROW
+        .Wait | .Says | .Empty => ROW
         .Press => 66.0
         .Set(_) => 58.0
         .Pick(_) => SHEET_ROW
@@ -311,15 +333,23 @@ fn App.head_art(a: App, artist: bool) -> f32 {
 fn App.head_lines(a: App, place: Place) -> u64 {
     let wide: f32 = 0.0
     for c in a.head_name(place).chars() { wide += if c >= 0x2E80 { 28.0 } else if c >= 0x0370 { 17.5 } else { 15.6 } }
-    if !a.artist_page(place) && wide > a.width - 2.0 * SIDES { 2 } else { 1 }
+    if !a.artist_page(place) && wide > a.width - 2.0 * SIDES - FOLD_KEY { 2 } else { 1 }
 }
 
-fn App.head_tall(a: App, place: Place) -> u64 {
-    // The name stands on the photo's end.
-    if a.artist_page(place) { return (a.head_art(true) + 30.0).to_u64() }
-    let by: f32 = if a.head_by(place).is_empty() { 0.0 } else { 24.0 }
-    (a.top + a.head_art(false) + 6.0 + 34.0 * a.head_lines(place).to_f32() + by + 20.0 + 12.0).to_u64()
+/// The height of a head; folded, a small picture stands beside the names.
+fn App.head_tall(a: App, place: Place) -> f32 {
+    let open = a.head_open(place)
+    let folded = a.top + 76.0 + if a.head_by(place).is_empty() { 0.0 } else { 20.0 }
+    // The name stands on an artist's photo's end.
+    let whole = if a.artist_page(place) { a.head_art(true) + 30.0 } else {
+        let by: f32 = if a.head_by(place).is_empty() { 0.0 } else { 24.0 }
+        a.top + a.head_art(false) + 6.0 + 34.0 * a.head_lines(place).to_f32() + by + 20.0 + 12.0
+    }
+    std.f32.floor(folded + (whole - folded) * open)
 }
+
+/// How far the picture in a page's head is open, 0 to 1.
+fn App.head_open(a: App, place: Place) -> f32 { a.openness(a.head_id(place), true) }
 
 /// Where a page's rows begin. Most go under the status bar.
 fn App.above(a: App, place: Place) -> f32 {
@@ -331,7 +361,7 @@ fn App.foot_height(a: App, place: Place) -> f32 {
     if of_song(place) { return a.bar() + a.controls() + if place is .Words && a.height >= LOW { FOLD_ROW } else { 0.0 } }
     let field: f32 = if place is .Search { FIELD } else { 0.0 }
     if a.aside(place) { return FOOT_TOP + a.bar() + field }
-    let acts: f32 = if acted(place) { ACTS } else { 0.0 }
+    let acts: f32 = if acted(place) { ACTS + if a.artist_page(place) { PIECES } else { 0.0 } } else { 0.0 }
     let card: f32 = if a.playing is .Some(_) { CARD } else { 0.0 }
     // With the places away what plays keeps clear of the edge, where a slide would be Android's.
     let edge = std.num.max<f32>(KEEP - a.bottom, 0.0) * (1.0 - a.nav.at)
@@ -349,8 +379,10 @@ fn App.room(a: App, place: Place) -> f32 {
     std.num.max<f32>(a.height - a.above(place) - a.foot_height(place) - a.bottom, 0.0)
 }
 
+/// The room over a page that does not fill the screen: it stands on the foot, but for one whose picture is open.
 fn App.page_gap(a: App, p: Page) -> f32 {
-    if p.place is .Library | .Search | .Settings | .Cast(_) { std.num.max<f32>(a.room(p.place) - a.filled(p), 0.0) } else { 0.0 }
+    if of_song(p.place) || p.rows.is_empty() { return 0.0 }
+    std.num.max<f32>(a.room(p.place) - a.filled(p), 0.0) * if p.rows[0] == Row.Head { 1.0 - a.head_open(p.place) } else { 1.0 }
 }
 
 fn App.artist_page(a: App, place: Place) -> bool {
@@ -361,10 +393,10 @@ fn App.album_page(a: App, place: Place) -> bool {
     place is .Album(_) || (place is .Far(id) && a.shelves.get_view(id) is .Some(s) && s.kind == "album")
 }
 
-/// The height of all its rows.
-fn App.filled(a: App, p: Page) -> f32 {
+/// The height of all its rows, as they are now.
+fn App.filled(_a: App, p: Page) -> f32 {
     let sum = 0.0f32
-    for r in p.rows { sum += a.tall(r) }
+    for h in p.talls { sum += h }
     sum
 }
 
@@ -372,7 +404,7 @@ fn App.filled(a: App, p: Page) -> f32 {
 fn App.lay(mut a: App) {
     let old = std.mem.take(mut a.pages)
     for p in mut old {
-        let .Some(fresh) = a.page(p.place) else { continue }
+        let .Some(fresh) = a.page_as(p.place, p.piece, p.whole) else { continue }
         a.restore_position(mut p, mut fresh, false)
         a.pages.push(move fresh)
     }
@@ -384,6 +416,7 @@ fn App.lay(mut a: App) {
 fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
     let was = old.list.shown()
     let offset = old.list.offset()
+    for s in mut fresh.sects { for x in old.sects { if x.id == s.id && x.count > 0 && s.count > 0 { s.along = std.num.min<f32>(x.along, a.rail_end(s)) } } }
     // Where a catalogue adds songs, the first one on the screen stays where it is, whatever came above it.
     if fresh.place is .Album(_) | .Artist(_) | .Far(_) && offset > 0 && old.songs != fresh.songs && a.hold_song(old, mut fresh, was.anchor, offset) { return }
     let _ = old.list.scroll_by(1.0e7)
@@ -395,29 +428,29 @@ fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
     } else {
         // By the row, not the distance: a turned phone has rows of other heights.
         let y: i64 = 0
-        for i in 0..std.num.min<u64>(was.anchor, fresh.rows.len()) { y += ui.engine.height_units(a.tall(fresh.rows[i])) }
+        for i in 0..std.num.min<u64>(was.anchor, fresh.rows.len()) { y += ui.engine.height_units(fresh.talls[i]) }
         if was.anchor < fresh.rows.len() {
-            y += std.num.min<i64>(ui.engine.height_units(-was.top), ui.engine.height_units(a.tall(fresh.rows[was.anchor])))
+            y += std.num.min<i64>(ui.engine.height_units(-was.top), ui.engine.height_units(fresh.talls[was.anchor]))
         }
         let _ = fresh.list.scroll_to(y)
     }
 }
 
 /// Scrolls `fresh` so that the first song shown from row `from` on keeps its place; false when none of them is still there.
-fn App.hold_song(a: App, old: Page, mut fresh: Page, from: u64, offset: i64) -> bool {
+fn App.hold_song(_a: App, old: Page, mut fresh: Page, from: u64, offset: i64) -> bool {
     let y: i64 = 0
     for r in 0..old.rows.len() {
         if r >= from && old.rows[r] is .Song(i) && i < old.songs.len() {
             let now: i64 = 0
-            for row in fresh.rows {
-                if row is .Song(j) && fresh.songs[j] == old.songs[i] {
+            for k in 0..fresh.rows.len() {
+                if fresh.rows[k] is .Song(j) && fresh.songs[j] == old.songs[i] {
                     let _ = fresh.list.scroll_to(offset + now - y)
                     return true
                 }
-                now += ui.engine.height_units(a.tall(row))
+                now += ui.engine.height_units(fresh.talls[k])
             }
         }
-        y += ui.engine.height_units(a.tall(old.rows[r]))
+        y += ui.engine.height_units(old.talls[r])
     }
     false
 }
@@ -427,7 +460,7 @@ fn App.repage(mut a: App, place: Place, reset: bool) {
     let top = a.pages.len() - 1
     for n in 0..a.pages.len() {
         if a.pages[n].place != place { continue }
-        let .Some(p) = a.page(place) else { return }
+        let .Some(p) = a.page_as(place, a.pages[n].piece, a.pages[n].whole) else { return }
         // Where songs come and go under an open menu, it stays with its song.
         let follows = place is .Search | .Album(_) | .Artist(_) | .Far(_)
         let held = if n == top && follows && a.held is .Some(i) && i < a.pages[n].songs.len() { a.pages[n].songs[i] } else { GONE }
@@ -460,7 +493,8 @@ fn App.go(mut a: App, place: Place) {
     a.ask_whole(place)
     // The player is there once, the queue or the words on it.
     if place is .Player { a.pages.retain({ p => !of_song(p.place) }) }
-    if place is .Queue | .Words { a.pages.retain({ p => !(p.place is .Queue | .Words) }) }
+    if place is .Queue | .Words && a.top_place() is .Queue | .Words { a.pops() }
+    a.orders = false
     let .Some(p) = a.page(place) else { return }
     if place is .Search { let _ = p.list.scroll_by(1.0e7) }
     a.pages.push(move p)
@@ -470,12 +504,23 @@ fn App.go(mut a: App, place: Place) {
 /// The player, and what stands on it: the foot has the song's times there.
 fn of_song(place: Place) -> bool { place is .Player | .Queue | .Words }
 
+/// The page on top goes. The queue is still to be seen while it folds up.
+fn App.pops(mut a: App) {
+    let p = a.pages.pop() catch { std.NotFound { .. } => return }
+    if p.place is .Queue { a.past = .Some(move p) }
+}
+
 fn App.leave(mut a: App) {
-    if a.pages.len() == 1 { return }
+    if a.pages.len() == 1 {
+        // What Library leads to leads back to it.
+        if a.part is .Lists | .Albums | .Artists | .Podcasts { a.turn_to(.All) }
+        return
+    }
     a.shut_now()
     if a.artist_question is .Some(n) { let _ = a.questions.remove(n); a.artist_question = .None }
+    a.orders = false
     let place = a.top_place().to_owned()
-    a.pages.truncate(a.pages.len() - 1)
+    a.pops()
     // The words may be left, or come back to from an artist's page.
     let words = a.top_place() is .Words
     a.words_shown(words)
@@ -527,7 +572,7 @@ fn App.turn_to(mut a: App, part: Part) {
     let requests = std.mem.take(mut a.loading)
     for n in requests.values_view() { let _ = a.questions.remove(n) }
     a.part = part
-    if part is .Lists | .Albums | .Artists { a.shelf = part }
+    a.orders = false
     a.pages = []
     a.go(.Library)
 }
@@ -543,7 +588,7 @@ fn App.row_at(a: App, y: f32) -> Option<u64> {
     // In the list's own units, so that a row begins here where it is drawn.
     let at = ui.engine.height_units(y - from - gap) + p.list.offset()
     for i in 0..p.rows.len() {
-        at -= ui.engine.height_units(a.tall(p.rows[i]))
+        at -= ui.engine.height_units(p.talls[i])
         if at < 0 { return .Some(i) }
     }
     .None

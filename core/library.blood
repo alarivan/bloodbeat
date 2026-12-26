@@ -47,6 +47,8 @@ pub struct Kept {
     pub accent: Accent = .Blood
     /// Video episodes are heard only.
     pub sound_only: bool = false
+    /// The parts of pages that were folded or opened by hand.
+    pub folds: Vec<Folded> = []
 }
 
 /// An addon, and whether it is asked.

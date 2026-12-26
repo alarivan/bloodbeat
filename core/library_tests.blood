@@ -70,7 +70,7 @@ test "playlists find their songs when the phone numbers them anew, and pass over
     renumbered[1].title = "Another"
     assert a.music(json(renumbered))?
     open_list(mut a, 0)
-    assert a.pages[1].songs == [0, GONE, 2] && a.pages[1].rows.len() == 4
+    assert a.pages[1].songs == [0, GONE, 2] && a.pages[1].rows.len() == 5
     does(mut a, .Song(1))
     assert a.wishes.is_empty() && a.pages.len() == 2
     does(mut a, .Song(2))

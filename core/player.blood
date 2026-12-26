@@ -30,37 +30,156 @@ fn App.over_open(a: App, place: Place) -> f32 {
     names + FOLD_ROW + if a.tooled() { TOOLS } else { 0.0 }
 }
 
-fn player_page(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
+/// How far the lyrics and what comes next are open, each 0 to 1; what is left of 1 is the cover's.
+@derive(Copy, Eq)
+struct Opened {
+    words: f32 = 0.0
+    queue: f32 = 0.0
+}
+
+@derive(Copy)
+struct Unfold {
+    now: Opened = Opened {}
+    from: Opened = Opened {}
+    to: Opened = Opened {}
+    since: u64 = 0
+    /// The player was there in the last frame.
+    there: bool = false
+}
+
+const UNFOLD_NS: u64 = 300_000_000
+
+fn Unfold.still(u: Unfold) -> bool { u.now == u.to }
+
+/// What is to be open: that of the player's pages which is seen, or would be on the way back.
+fn App.unfold_to(a: App) -> Opened {
+    for i in 0..a.pages.len() {
+        match a.pages[a.pages.len() - 1 - i].place { .Words => return Opened { words: 1.0 }, .Queue => return Opened { queue: 1.0 }, .Player => return Opened {}, _ => {} }
+    }
+    Opened {}
+}
+
+/// A frame of it. True when it moved.
+fn App.unfolds(mut a: App, still: bool) -> bool {
+    let to = a.unfold_to()
+    let on = of_song(a.top_place())
+    if to != a.unfold.to {
+        a.unfold.from = a.unfold.now
+        a.unfold.to = to
+        a.unfold.since = a.clock
+    }
+    // It comes as it is to be; only what is seen of it moves.
+    let at_once = still || !on || !a.unfold.there
+    a.unfold.there = on
+    if a.unfold.still() { a.past = .None; return false }
+    let q = if at_once { 1.0 } else { std.num.min<f32>(a.clock.saturating_sub(a.unfold.since).to_f32() / UNFOLD_NS.to_f32(), 1.0) }
+    let k = 1.0 - (1.0 - q) * (1.0 - q) * (1.0 - q)
+    let from = a.unfold.from
+    a.unfold.now = if q >= 1.0 { to } else { Opened { words: from.words + (to.words - from.words) * k, queue: from.queue + (to.queue - from.queue) * k } }
+    if a.unfold.still() { a.past = .None }
+    true
+}
+
+/// The heights of what the player shows over its foot. Whatever is open, together they are the same.
+@derive(Copy)
+struct Shares {
+    cover: f32 = 0.0
+    names: f32 = 0.0
+    sound: f32 = 0.0
+    sung: f32 = 0.0
+    words: f32 = 0.0
+    next: f32 = 0.0
+    queue: f32 = 0.0
+}
+
+/// How it is with this open and nothing moving. What is open has its tools over it.
+fn App.shares(a: App, place: Place) -> Shares {
+    let all = std.num.max<f32>(a.height - a.bottom - a.top - a.bar() - a.controls(), 0.0)
+    let low = a.height < LOW
+    match place {
+        .Queue => {
+            let s = Shares { names: if low { 0.0 } else { NAMES }, sung: if low || !a.rows_two() { 0.0 } else { FOLD_ROW }, next: FOLD_ROW }
+            s.queue = std.num.max<f32>(all - s.names - s.sung - s.next, 0.0)
+            s
+        }
+        .Words => {
+            let s = Shares { names: if low { 0.0 } else { NAMES }, sung: FOLD_ROW, next: if low { 0.0 } else { FOLD_ROW } }
+            s.words = std.num.max<f32>(all - s.names - s.sung - s.next, 0.0)
+            s
+        }
+        _ => {
+            let (named, sung, next) = a.fits()
+            let s = Shares { names: if named { NAMES } else { 0.0 }, sound: if a.watches() { FOLD_ROW } else { 0.0 }, sung: if sung { FOLD_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
+            s.cover = std.num.max<f32>(all - s.names - s.sound - s.sung - s.next, 0.0)
+            s
+        }
+    }
+}
+
+/// How it is now.
+fn App.shared(a: App) -> Shares {
+    let Opened { words, queue } = a.unfold.now
+    let shut = std.num.max<f32>(1.0 - words - queue, 0.0)
+    let p = a.shares(.Player)
+    let w = a.shares(.Words)
+    let q = a.shares(.Queue)
+    Shares {
+        cover: p.cover * shut, sound: p.sound * shut, words: w.words * words, queue: q.queue * queue
+        names: p.names * shut + w.names * words + q.names * queue
+        sung: p.sung * shut + w.sung * words + q.sung * queue
+        next: p.next * shut + w.next * words + q.next * queue
+    }
+}
+
+/// The queue's page, while it folds up too.
+fn App.queue_page(a: App) -> Option<view Page> from { a } {
+    if a.pages[a.pages.len() - 1].place is .Queue { return .Some(a.pages[a.pages.len() - 1]) }
+    if a.past is .Some(p) { .Some(p) } else { .None }
+}
+
+/// The player. A row of it opens where it stands: the cover makes way for what is in it, and stays small beside the names.
+fn player_page(a: App, mut v: ui.View<Msg>, look: Look) {
     let .Some(i) = a.playing else { return }
     let t = a.tracks.view_of()[i]
-    let cast = is_cast(t.id)
-    let low = a.height < LOW
-    v.col("body", ui.Box { h: .Fixed(a.height - a.bottom - a.foot_height(p.place)), pad: ui.Insets { left: 0.0, top: a.top, right: 0.0, bottom: 0.0 } }) { mut v =>
-        let (named, sung, next) = a.fits()
-        if p.place is .Player { cover_of(a, mut v, t, look) }
-        if if p.place is .Player { named } else { !low } { names_row(a, mut v, t, !(p.place is .Player), look) }
-        if p.place is .Player && a.watches() { audio_only(a, mut v, look) }
-        if (p.place is .Player && sung) || (p.place is .Queue && !cast && !low) || p.place is .Words { lyrics_row(a, mut v, p.place is .Words, look) }
-        if (p.place is .Player && next) || p.place is .Queue { next_row(a, mut v, p.place is .Queue, look) }
-        if p.place is .Queue {
-            if a.tooled() { tools(a, mut v, [Act.Continue, .AddTo, .Clear], look) }
-            let room = v.style(ui.Style { bg: fill(look.ink.fold), clip_children: true })
-            v.stack("list", ui.Box { h: .Fixed(a.room(.Queue)), style: room }) { mut v => rows_of(a, mut v, p, a.room(.Queue), look) }
+    let s = a.shared()
+    let Opened { words, queue } = a.unfold.now
+    let small = std.num.min<f32>(words + queue, 1.0)
+    let clip = v.style(ui.Style { clip_children: true })
+    let bed = v.style(ui.Style { bg: fill(look.ink.fold), clip_children: true })
+    let tools: f32 = if a.tooled() { TOOLS } else { 0.0 }
+    v.col("body", ui.Box { h: .Fixed(a.height - a.bottom - a.bar() - a.controls()), pad: ui.Insets { left: 0.0, top: a.top, right: 0.0, bottom: 0.0 } }) { mut v =>
+        if s.cover > 0.0 { cover_of(a, mut v, t, s.cover, 1.0 - small, look) }
+        if s.names > 0.0 { v.stack("who", ui.Box { h: .Fixed(s.names), style: clip }) { mut v => names_row(a, mut v, t, small, look) } }
+        if s.sound > 0.0 { audio_only(a, mut v, look) }
+        if s.sung > 0.0 { v.stack("sung", ui.Box { h: .Fixed(s.sung), style: clip }) { mut v => lyrics_row(a, mut v, words, look) } }
+        if s.words > 0.0 {
+            // Laid out for all its room, and seen as far as it is open. A gap over the row of what comes next, as between the two.
+            let h = std.num.max<f32>(a.shares(.Words).words - tools - if s.next > 0.0 { 2.0 } else { 0.0 }, 0.0)
+            v.stack("words", ui.Box { h: .Fixed(s.words), style: clip }) { mut v =>
+                v.col("all", ui.Box {}) { mut v =>
+                    if tools > 0.0 { tools_row(a, mut v, [Act.Earlier, .Later], look) }
+                    v.stack("list", ui.Box { h: .Fixed(h), style: bed }) { mut v => words_page(a, mut v, h, look) }
+                }
+            }
         }
-        if p.place is .Words {
-            if a.tooled() { tools(a, mut v, [Act.Earlier, .Later], look) }
-            let room = v.style(ui.Style { bg: fill(look.ink.fold), clip_children: true })
-            // A gap over the row of what comes next, as between the two rows.
-            let h = std.num.max<f32>(a.room(.Words) - 2.0, 0.0)
-            v.stack("list", ui.Box { h: .Fixed(h), style: room }) { mut v => words_page(a, mut v, h, look) }
+        if s.next > 0.0 { v.stack("next", ui.Box { h: .Fixed(s.next), style: clip }) { mut v => next_row(a, mut v, queue, look) } }
+        if s.queue > 0.0 && a.queue_page() is .Some(p) {
+            let h = std.num.max<f32>(a.shares(.Queue).queue - tools, 0.0)
+            v.stack("queue", ui.Box { h: .Fixed(s.queue), style: clip }) { mut v =>
+                v.col("all", ui.Box {}) { mut v =>
+                    if tools > 0.0 { tools_row(a, mut v, [Act.Continue, .AddTo, .Clear], look) }
+                    v.stack("list", ui.Box { h: .Fixed(h), style: bed }) { mut v => rows_of(a, mut v, p, h, look) }
+                }
+            }
         }
     }
 }
 
 /// The cover, going with the finger: sideways to the song before or after, down with the player.
-fn cover_of(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, look: Look) {
-    let (over, side, all) = a.cover_place()
-    let clip = v.style(ui.Style { clip_children: true })
+/// `all`: the height it has; `much`: how much of it is still there.
+fn cover_of(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, all: f32, much: f32, look: Look) {
+    let (over, side) = a.cover_place(all)
+    let clip = v.style(ui.Style { clip_children: true, opacity: much })
     v.col("picture", ui.Box { h: .Fixed(all), style: clip }) { mut v =>
         if side < 48.0 { return }
         v.spacer("over", .Fill, .Fixed(over + a.sunk))
@@ -77,17 +196,18 @@ fn cover_of(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, look: Look) 
     }
 }
 
-/// The song, its artist, and where its sound comes from: the one that gave it, not the one it was found at. `small`: the
-/// cover stands before them, and leads back to itself.
-fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: bool, look: Look) {
+/// The song, its artist, and where its sound comes from: the one that gave it, not the one it was found at. `small`: how far
+/// the cover has come to stand before them, which leads back to itself.
+fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32, look: Look) {
     let cast = is_cast(t.id)
     let saves = a.saves_playing()
-    let lead: f32 = if small { 70.0 } else { 0.0 }
+    let lead = 70.0 * small
     let buttons: f32 = if saves is .Some(_) { 96.0 } else { 48.0 }
     let wide = std.num.max<f32>(a.width - SIDES - lead - buttons - 6.0, 0.0)
     v.row("names", ui.Box { h: .Fixed(NAMES), align: .Center, pad: ui.Insets { left: SIDES, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
-        if small {
-            v.stack("small", ui.Box { w: .Fixed(lead), h: .Fixed(56.0) }) { mut v =>
+        if small > 0.0 {
+            let comes = v.style(ui.Style { opacity: small, clip_children: true })
+            v.stack("small", ui.Box { w: .Fixed(lead), h: .Fixed(56.0), style: comes }) { mut v =>
                 framed(a, mut v, "cover", .Row, t.cover, 56.0, look.square, look)
                 v.button_box("press", "Show the picture", .Fixed(56.0), .Fixed(56.0), look.press, .Open)
             }
@@ -138,30 +258,38 @@ fn audio_only(a: App, mut v: ui.View<Msg>, look: Look) {
     }
 }
 
-/// Lyrics, and beside the word the line being sung.
-fn lyrics_row(a: App, mut v: ui.View<Msg>, open: bool, look: Look) {
-    let now = ""
-    let some = false
+/// What the row of the lyrics says, and whether there are any to open. Words without times are there to be read.
+fn App.sung_says(a: App) -> (str, bool) {
     if a.words_now() is .Some(k) {
-        some = true
-        if a.words.known[k].timed && a.words.line is .Some(l) && l < a.words.known[k].lines.len() { now = a.words.known[k].lines[l].text.clone() }
-    } else if a.words.known.any({ x => x.id == a.words.id && !x.waits }) { now = "none for this song" }
-    fold_row(a, mut v, "Lyrics", .Words, if open { "" } else { now }, open, some || open, .Words, look)
+        let known = a.words.known.view_of()[k]
+        if !known.timed { return ("show them all", true) }
+        return (if a.words.line is .Some(l) && l < known.lines.len() { known.lines[l].text.clone() } else { "" }, true)
+    }
+    (if a.words.known.any({ x => x.id == a.words.id && !x.waits }) { "none for this song" } else { "" }, false)
+}
+
+/// Lyrics, and beside the word the line being sung.
+fn lyrics_row(a: App, mut v: ui.View<Msg>, open: f32, look: Look) {
+    let (says, some) = a.sung_says()
+    let shown = a.unfold.to.words > 0.0
+    fold_row(a, mut v, "Lyrics", .Words, if shown { "" } else { says }, open, some || shown, .Words, look)
 }
 
 /// Up next, and beside the words the song that comes.
-fn next_row(a: App, mut v: ui.View<Msg>, open: bool, look: Look) {
+fn next_row(a: App, mut v: ui.View<Msg>, open: f32, look: Look) {
+    let shown = a.unfold.to.queue > 0.0
     let rest = a.queue.len().saturating_sub(a.at + 1)
-    let says = if open { count(rest, "song") } else if rest > 0 { a.title_of(a.queue[a.at + 1]) } else if a.repeat == .All { "from the start again" } else if a.more_comes() { "similar songs" } else { "nothing, the music stops" }
+    let says = if shown { count(rest, "song") } else if rest > 0 { a.title_of(a.queue[a.at + 1]) } else if a.repeat == .All { "from the start again" } else if a.more_comes() { "similar songs" } else { "nothing, the music stops" }
     fold_row(a, mut v, "Up next", .Queue, says, open, true, .Queue, look)
 }
 
-/// A row of the player that opens; its arrow points where it will go.
-fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open: bool, on: bool, msg: Msg, look: Look) {
+/// A row of the player that opens; its arrow points where it will go. `open`: how far it is.
+fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open: f32, on: bool, msg: Msg, look: Look) {
+    let shown = (if msg == .Words { a.unfold.to.words } else { a.unfold.to.queue }) > 0.0
     let ground = v.style(ui.Style { bg: fill(look.ink.fold) })
     v.col(name, ui.Box { h: .Fixed(FOLD_ROW) }) { mut v =>
         // The gap under it, except where what is open goes on from it.
-        v.stack("row", ui.Box { h: .Fixed(if open { FOLD_ROW } else { FOLD_ROW - 2.0 }), style: ground }) { mut v =>
+        v.stack("row", ui.Box { h: .Fixed(if open > 0.0 { FOLD_ROW } else { FOLD_ROW - 2.0 }), style: ground }) { mut v =>
             v.row("mark", ui.Box { h: .Fixed(FOLD_ROW - 2.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
                 sign_in(mut v, sign, 24.0, if on { WHITE } else { look.ink.faint })
                 let font = ui.Font.sized(16.0, ui.FACE_SEMIBOLD)
@@ -169,19 +297,19 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
                 line(mut v, "name", name, word, 21.0, if on { WHITE } else { look.ink.faint }, 16.0, ui.FACE_SEMIBOLD)
                 line(mut v, "says", says, std.num.max<f32>(a.width - 2.0 * SIDES - 24.0 - 22.0 - 36.0 - word, 0.0), 21.0, look.ink.soft, 16.0, ui.FACE_REGULAR)
                 v.spacer("between", .Fill, .Fixed(1.0))
-                if on { sign_in(mut v, if open { .Down } else { .Up }, 22.0, WHITE) }
+                if on { arrow_in(mut v, 1.0 - open, 22.0, WHITE) }
             }
             v.decorative()
             if on {
                 v.button_box("press", if says.is_empty() { name.clone() } else { "$name, $says" }, .Fill, .Fixed(FOLD_ROW - 2.0), look.press, msg)
-                if open { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
+                v.describe(if shown { ui.EXPANDED } else { 0 }, if shown { "open" } else { "folded" })
             }
         }
     }
 }
 
 /// What can be done with what is open, right over it. What is switched on has the colour of what plays.
-fn tools(a: App, mut v: ui.View<Msg>, acts: Vec<Act>, look: Look) {
+fn tools_row(a: App, mut v: ui.View<Msg>, acts: Vec<Act>, look: Look) {
     let ground = v.style(ui.Style { bg: fill(look.ink.fold) })
     v.row("tools", ui.Box { h: .Fixed(TOOLS), pad: ui.Insets.xy(6.0, 0.0), style: ground }) { mut v =>
         for act in acts {
@@ -202,16 +330,15 @@ fn tools(a: App, mut v: ui.View<Msg>, acts: Vec<Act>, look: Look) {
     }
 }
 
-/// The player's foot: under open lyrics the row of what comes next, then the bar of Undo, the song's line and the buttons.
-/// Pause never moves, and previous and next never change sides.
-fn player_foot(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
-    let tall = a.foot_height(place) + a.bottom
+/// The player's foot: the bar of Undo, the song's line and the buttons. Pause never moves, and previous and next never change
+/// sides.
+fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
+    let tall = a.bar() + a.controls() + a.bottom
     let ground = v.style(ui.Style { bg: fill(look.ink.ground) })
     let cast = a.playing is .Some(i) && is_cast(a.tracks[i].id)
     let low = a.height < LOW
     v.col("under", ui.Box { h: .Fill, justify: .End }) { mut v =>
         v.col("foot", ui.Box { h: .Fixed(tall), style: ground }) { mut v =>
-            if place is .Words && !low { next_row(a, mut v, false, look) }
             if a.bar() > 0.0 { undo_bar(a, mut v, look) }
             track(a, mut v, look)
             let h: f32 = if low { LOW_KEYS } else { KEYS }
@@ -305,23 +432,20 @@ fn track(a: App, mut v: ui.View<Msg>, look: Look) {
     }
 }
 
-/// The player's cover: the room over it, its side, and the height of all its place.
-fn App.cover_place(a: App) -> (f32, f32, f32) {
-    let (named, sung, next) = a.fits()
-    let under = (if named { NAMES } else { 0.0 }) + (if sung { FOLD_ROW } else { 0.0 }) + (if next { FOLD_ROW } else { 0.0 }) + if a.watches() { FOLD_ROW } else { 0.0 }
-    let all = std.num.max<f32>(a.room(.Player) - under, 0.0)
+/// The player's cover where it has `all` of the height: the room over it, and its side.
+fn App.cover_place(a: App, all: f32) -> (f32, f32) {
     // An episode's picture has the whole width: it is wider than it is high.
     let side = if a.watches() && !a.kept.sound_only { std.num.min<f32>(a.width, all) } else { std.num.min<f32>(a.width - 2.0 * SIDES, all - 12.0) }
     let held = std.num.max<f32>(side, 0.0)
-    ((all - held) / 2.0, held, all)
+    ((all - held) / 2.0, held)
 }
 
 /// Where an episode's picture may be drawn over the player's cover, for the phone to do: x, y, width and height in whole
 /// dp, 16 bits each from the lowest. 0 wherever it would cover something, or there is no episode under it.
 pub fn App.video_at(a: App) -> u64 {
     let .Some(i) = a.playing else { return 0 }
-    if !(a.top_place() is .Player) || !is_cast(a.tracks[i].id) || a.kept.sound_only || a.sheeted_now() || a.slid != 0.0 || a.sunk != 0.0 { return 0 }
-    let (over, side, _) = a.cover_place()
+    if !(a.top_place() is .Player) || !is_cast(a.tracks[i].id) || a.kept.sound_only || a.sheeted_now() || !a.unfold.still() || a.slid != 0.0 || a.sunk != 0.0 { return 0 }
+    let (over, side) = a.cover_place(a.shares(.Player).cover)
     if side < 48.0 { return 0 }
     let x = ((a.width - side) / 2.0).to_u64()
     let y = (a.top + over).to_u64()

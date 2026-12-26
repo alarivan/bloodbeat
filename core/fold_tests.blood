@@ -339,13 +339,13 @@ test "back shuts the menu first, then leaves the page, and the page takes nothin
     does(mut a, .Back)
     assert a.pages.len() == 2 && !a.open() && a.deep()
     does(mut a, .Back)
-    assert !a.deep()
+    assert a.pages.len() == 1 && a.part == .Albums
     does(mut a, .Tile(tile_of(a, .Album(0))))
     options(mut a, 2)
     does(mut a, .Back)
     // The sheet has not come down yet.
     does(mut a, .Back)
-    assert !a.deep() && a.held is .None
+    assert a.pages.len() == 1 && a.held is .None
 }
 
 fn acts_on(mut a: App, i: u64) -> Vec<Act> {

@@ -64,6 +64,8 @@ const PODCASTS: i32 = 9
 const REFUSED: i32 = 10
 /// The keyboard was put away by hand: the window kept the keys and was not turned.
 const KEYBOARD: i32 = 11
+/// The time, in seconds: what came lately stands apart among the songs.
+const TODAY: i32 = 12
 
 /// `Phone.java`'s commands.
 const TOGGLE: i32 = 1
@@ -187,6 +189,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() })
                 p.surface.inner.window.invalidate()
             }
+            if a == TODAY && text.len() >= 8 { p.app.today = std.bytes.load_u64_le(text, 0) }
             if a == SILENT {
                 let id = std.text.from_utf8_slice(text) ?? ""
                 p.app.silent(id)
@@ -241,7 +244,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 p.height = b.to_f32() / 16.0
                 fit(mut p)
             }
-            if kind == ui.engine.EV_SCROLL { scrolled(mut p, mods, b) }
+            if kind == ui.engine.EV_SCROLL { scrolled(mut p, mods, a, b) }
             if kind == ui.engine.EV_TICK {
                 if p.app.tick(reduce) { p.surface.inner.window.invalidate() }
                 p.surface.step(p.app, handle)
@@ -331,7 +334,7 @@ fn fit(mut p: Phone) {
 }
 
 /// The finger's drag, or the glide after it.
-fn scrolled(mut p: Phone, mods: u32, dy: i32) {
+fn scrolled(mut p: Phone, mods: u32, dx: i32, dy: i32) {
     let phase = (mods >> 16) & 7
     let glides = (mods >> 19) & 7 != 0
     if !glides { p.scrolled = true }
@@ -341,7 +344,7 @@ fn scrolled(mut p: Phone, mods: u32, dy: i32) {
             p.still = true
             p.surface.inner.window.invalidate()
         }
-    } else if !(glides && p.still) && p.app.scroll(dy.to_f32() / 16.0) {
+    } else if !(glides && p.still) && p.app.pull(dx.to_f32() / 16.0, dy.to_f32() / 16.0) {
         p.surface.inner.window.invalidate()
     }
 }

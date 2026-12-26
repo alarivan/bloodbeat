@@ -36,7 +36,7 @@ fn later(mut a: App, ms: u64) {
 fn row_top(a: App, r: u64) -> f32 {
     let p = a.pages.view_of()[a.pages.len() - 1]
     let y = a.above(p.place) + a.page_gap(p) - ui.engine.points(p.list.offset())
-    for i in 0..r { y += a.tall(p.rows[i]) }
+    for i in 0..r { y += p.talls[i] }
     y
 }
 
@@ -68,7 +68,7 @@ fn player_at(mut a: App, id: str, at: u64) {
     let _ = a.now(Now { id: id.clone(), at, ms: 30_000, length: 120_000, on: true, last: false })
 }
 
-test "it begins with the playlists, and no songs" {
+test "it begins with Library: a tile for the first playlist, and no songs" {
     let a = App.new()
     a.fit(412.0, 900.0, 40.0, 20.0)
     assert a.pages.len() == 1 && a.pages[0].tiles.contains(Tile.New) && a.wanted().is_empty() && !a.deep()
@@ -143,7 +143,7 @@ fn rows_are_found(a: App) {
     let seen = 0u64
     for r in 0..a.pages[n].rows.len() {
         let from = std.num.max<f32>(row_top(a, r), place_top)
-        let to = std.num.min<f32>(row_top(a, r) + a.tall(a.pages[n].rows[r]), end)
+        let to = std.num.min<f32>(row_top(a, r) + a.pages[n].talls[r], end)
         if to - from < 1.0 { continue }
         assert a.row_at(from + 0.3) == .Some(r) && a.row_at(to - 0.3) == .Some(r)
         seen += 1
@@ -155,6 +155,8 @@ fn rows_are_found(a: App) {
 test "a row is found where it stands, on every page, scrolled or not" {
     let a = holding(made(12, 9))?
     with_list(mut a, [0, 1, 2])
+    rows_are_found(a)
+    does(mut a, .Part(.Lists))
     // Few tiles stand on the foot, with nothing above them.
     rows_are_found(a)
     assert a.row_at(a.above(.Library) + 1.0) is .None
@@ -206,6 +208,7 @@ fn many_lists(width: f32, height: f32) -> App fails { std.json.Bad } {
 
 test "covers run from the top, the newest first, however late what was written down comes" {
     let a = many_lists(412.0, 900.0)?
+    does(mut a, .Part(.Lists))
     assert a.pages[0].list.offset() == 0 && a.pages[0].tiles[0] == .List(0) && a.pages[0].tiles[20] == .List(20)
     let b = holding(made(4, 1))?
     does(mut b, .Part(.Albums))
@@ -214,6 +217,7 @@ test "covers run from the top, the newest first, however late what was written d
 
 test "the keyboard does not move the page a name is typed over, and going it puts all right" {
     let a = many_lists(412.0, 900.0)?
+    does(mut a, .Part(.Lists))
     let _ = a.scroll(-200.0)
     let before = a.pages[0].list.offset()
     does(mut a, .Do(.New))
@@ -268,6 +272,7 @@ test "no more pictures are kept than there is room for, and those in view stay" 
 
 test "a screen of more playlist covers than are kept does not fetch them in circles" {
     let a = many_lists(360.0, 1280.0)?
+    does(mut a, .Part(.Lists))
     assert feed(mut a) == KEPT_SMALL
     assert a.wanted().is_empty()
 }
@@ -308,7 +313,11 @@ test "a part of the library is one tap from every page, and only the Library its
         if open == 2 { does(mut a, .Open) }
         if open == 3 { does(mut a, .Queue) }
         does(mut a, .Part(.Artists))
-        assert a.pages.len() == 1 && a.pages[0].place is .Library && a.part == .Artists && !a.deep()
+        assert a.pages.len() == 1 && a.pages[0].place is .Library && a.part == .Artists
+        // Back leads to Library, and there out of the app.
+        assert a.deep()
+        does(mut a, .Back)
+        assert a.pages.len() == 1 && a.part == .All && !a.deep()
     }
 }
 
@@ -327,31 +336,33 @@ test "the page keeps its place when the card of what plays comes, and when it go
 test "a page gone into has its own row, a place has none, and the menu repeats nothing of it" {
     let a = holding(made(2, 3))?
     with_list(mut a, [0, 1])
-    assert a.acts().is_empty() && a.here() == [Act.New]
+    assert a.acts().is_empty() && a.here() == [Act.New, .FoldAll]
+    does(mut a, .Part(.Lists))
+    assert a.here() == [Act.New]
     does(mut a, .Part(.Songs))
     assert a.acts().is_empty() && a.here() == [Act.Shuffle]
     open_list(mut a, 0)
-    assert a.acts() == [Act.Back, .Shuffle, .Play] && a.here() == [Act.Delete, .Rename, .After]
+    assert a.acts() == [Act.Back, .Shuffle, .Play] && a.here() == [Act.Delete, .Rename, .Order, .After, .FoldAll]
     does(mut a, .Part(.Albums))
     assert a.here().is_empty()
     does(mut a, .Tile(tile_of(a, .Album(0))))
-    assert a.acts() == [Act.Back, .Shuffle, .Play] && a.here() == [Act.AddTo, .After]
+    assert a.acts() == [Act.Back, .Shuffle, .Play] && a.here() == [Act.AddTo, .After, .FoldAll]
     does(mut a, .Do(.Play))
     assert a.wishes.contains(Wish.Start(0)) && a.queue.len() == 3 && a.pages.len() == 2
     does(mut a, .Do(.Back))
     assert a.pages.len() == 1
 }
 
-test "the bottom row shows where one is, and Library opens the part seen last" {
+test "the bottom row shows where one is" {
     let a = holding(made(2, 3))?
     assert a.spot() == .Some(.Library)
     does(mut a, .Part(.Artists))
     does(mut a, .Tile(tile_of(a, .Artist(0))))
     assert a.spot() == .Some(.Library)
     does(mut a, .Part(.Songs))
-    assert a.spot() == .Some(.Songs) && a.shelf == .Artists
+    assert a.spot() == .Some(.Songs)
     does(mut a, .Part(.Podcasts))
-    assert a.spot() == .Some(.Library) && a.shelf == .Artists
+    assert a.spot() == .Some(.Library)
     does(mut a, .Do(.Search))
     assert a.spot() == .Some(.Search)
     does(mut a, .Do(.Settings))
@@ -396,14 +407,15 @@ test "no letters go under the clock without the page's colour there, and at its 
     for place in places {
         does(mut a, .Part(.Songs))
         if !(place is .Library) { a.go(place) }
+        if place is .Artist(_) { does(mut a, .Piece(.Yours)); does(mut a, .Further) }
         let n = a.pages.len() - 1
         assert a.pages[n].songs.len() >= 30 && a.strip(a.pages[n]) == 0.0
         // Where the name begins: over the line of facts, and over the artist's where there is one.
         let name: f32 = match place {
             .Library => a.top + 19.0
-            .Artist(_) => a.head_tall(place).to_f32() - 79.0
-            .Album(_) => a.head_tall(place).to_f32() - 90.0
-            _ => a.head_tall(place).to_f32() - 66.0
+            .Artist(_) => a.head_tall(place) - 79.0
+            .Album(_) => a.head_tall(place) - 90.0
+            _ => a.head_tall(place) - 66.0
         }
         let _ = a.pages[n].list.scroll_to(ui.engine.height_units(name - a.top))
         assert (ui.engine.points(a.pages[n].list.offset()) - (name - a.top)).abs() < 1.0 && a.strip(a.pages[n]) >= 0.94

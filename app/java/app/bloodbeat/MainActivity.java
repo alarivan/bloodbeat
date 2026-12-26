@@ -62,6 +62,7 @@ public final class MainActivity extends Activity {
         super.onStart();
         // Not before it is attached: Blood is not there to be told.
         screen.post(() -> {
+            Phone.today();
             Music.read(getApplicationContext());
             Podcasts.read(getApplicationContext());
         });

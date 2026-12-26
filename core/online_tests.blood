@@ -116,11 +116,11 @@ fn on_page(a: App, n: u64) -> Vec<str> {
 
 fn top(a: App) -> u64 { a.pages.len() - 1 }
 
-/// The rows of the page on top, but for its head.
+/// The rows of the page on top, but for its head and the names of its parts.
 fn under_head(a: App) -> Vec<Row> {
     let rows = a.pages[top(a)].rows
-    assert rows[0] is .Head(_)
-    rows.slice(1, rows.len())
+    assert rows[0] == Row.Head
+    [r for r in rows.slice(1, rows.len()) if !(r is .Sect(_))]
 }
 
 /// Whom a song's sound is asked of, in turn.
@@ -162,8 +162,8 @@ test "an older search's answer is ignored, and the newer ones come together: one
     twin.isrc = "IS1"
     answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { songs: [twin, far("eclipse:arch:2", "Joga Strings", "Björk", 90_000)] })
     assert on_page(a, top(a)) == ["phone:1", "youtube:long", "youtube:a", "eclipse:arch:2"] && !a.seeks
-    // The best is nearest the thumb.
-    assert on_song(a, 0) > on_song(a, 1) && on_song(a, 1) > on_song(a, 2)
+    // From the best down.
+    assert on_song(a, 0) < on_song(a, 1) && on_song(a, 1) < on_song(a, 2)
 }
 
 test "when every source fails the page says why, and a tap asks again" {
@@ -182,15 +182,17 @@ test "when every source fails the page says why, and a tap asks again" {
     assert a.says(a.pages[top(a)]) == "This did not come" && a.remedy(a.pages[top(a)]).0 == "Try again"
 }
 
-test "scrolled to the far end the rest is asked for, once" {
+test "a few of the songs found are shown, then more, and once all are the rest is asked for, once" {
     let a = holding([])?
     does(mut a, .Do(.Search))
     seek(mut a, "song")
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:$i", "Song $i", "A", 1000) for i in 0..30], more: "t1" })
-    let _ = a.scroll(-100.0)
-    assert a.questions.is_empty()
-    let _ = a.scroll(10_000.0)
+    // First what is there already.
     let _ = a.scroll(100.0)
+    assert a.questions.is_empty() && a.pages[top(a)].rows.contains(Row.More(16)) && !a.pages[top(a)].rows.contains(Row.Song(4))
+    does(mut a, .Further)
+    assert a.questions.is_empty() && a.pages[top(a)].rows.contains(Row.More(10)) && a.pages[top(a)].rows.contains(Row.Song(19))
+    does(mut a, .Further)
     assert a.questions.len() == 1 && a.seeks
     let n = asked(a, "youtube", "more")
     assert a.questions.get_view(n) is .Some(q) && q.text == "t1"
@@ -289,14 +291,14 @@ test "an album at a source waits, says when it did not come, asks again, and the
     assert under_head(a) == [Row.Wait] && a.questions.get_view(n) is .Some(q) && q.text == "youtube:P"
     answer(mut a, n, bloodbeat.sources.Found { songs: [far("youtube:1", "Army of Me", "Björk", 1000), far("youtube:2", "Isobel", "Björk", 1000)] })
     assert under_head(a) == [Row.Song(0), .Song(1)]
-    assert a.acts() == [Act.Back, .Save, .Shuffle, .Play] && a.here() == [Act.AddTo, .After]
+    assert a.acts() == [Act.Back, .Save, .Shuffle, .Play] && a.here() == [Act.AddTo, .After, .FoldAll]
     does(mut a, .Song(1))
     assert a.queue == ["youtube:1", "youtube:2"] && a.wishes.contains(Wish.Start(1))
     a.silent("youtube:2")
     assert a.undo is .Some(u) && u.says == "Could not play Isobel" && !a.undoable() && a.bar() > 0.0
 }
 
-test "an artist at a source shows fifty songs, then albums, singles and who is alike" {
+test "an artist at a source shows one part at a time: fifty songs, albums, singles, who is alike" {
     let a = holding([])?
     does(mut a, .Do(.Search))
     seek(mut a, "bjork")
@@ -308,10 +310,18 @@ test "an artist at a source shows fifty songs, then albums, singles and who is a
         albums: [bloodbeat.sources.Album { id: "youtube:A", title: "Post", artist: "Björk" }, bloodbeat.sources.Album { id: "youtube:S", title: "Isobel", artist: "Björk", kind: .Single }]
         artists: [bloodbeat.sources.Artist { id: "youtube:UCp", name: "Portishead" }]
     })
-    let p = a.pages[top(a)].rows
-    assert a.pages[top(a)].songs.len() == 50 && p.len() == 57
-    assert p[51] == Row.Word(.Albums) && p[53] == Row.Word(.Singles) && p[55] == Row.Word(.Similar)
-    assert a.acts() == [Act.Back, .Save, .Shuffle, .Play] && a.here() == [Act.Songs, .Albums, .AddTo, .After]
+    // A catalogue is asked for what this source may not have.
+    assert a.pages[top(a)].rows[51] == Row.Wait
+    fails(mut a, asked(a, "deezer", "works"), "nothing")
+    assert a.pages[top(a)].pieces == [Piece.Popular, .Albums, .Singles, .Similar] && a.pages[top(a)].piece == .Popular
+    assert a.pages[top(a)].songs.len() == 50 && under_head(a) == [Row.Song(i) for i in 0..50]
+    assert a.acts() == [Act.Back, .Save, .Shuffle, .Play] && a.here() == [Act.AddTo, .After, .FoldPicture]
+    for (piece, tile) in [(Piece.Albums, Tile.FarAlbum(0)), (.Singles, .FarAlbum(1)), (.Similar, .FarArtist(0))] {
+        does(mut a, .Piece(piece))
+        assert under_head(a).len() == 1 && a.pages[top(a)].tiles[0] == tile
+        // Play is for the popular songs wherever one looks.
+        assert a.pages[top(a)].songs.len() == 50
+    }
 }
 
 test "the phone's music read anew keeps online songs right in pages, playlists, the queue and the foot" {
@@ -419,7 +429,7 @@ test "a key that is no good is never written down" {
 /// The middle of the row of this setting.
 fn on_setting(a: App, s: Setting) -> f32 {
     let p = a.pages.view_of()[a.pages.len() - 1]
-    for r in 0..p.rows.len() { if p.rows[r] == Row.Set(s) { return row_top(a, r) + a.tall(p.rows[r]) / 2.0 } }
+    for r in 0..p.rows.len() { if p.rows[r] == Row.Set(s) { return row_top(a, r) + p.talls[r] / 2.0 } }
     -1.0
 }
 
@@ -509,8 +519,12 @@ test "Deezer is asked once about an album, and what it says late comes under the
     a.wishes.clear()
     does(mut a, .Tile(tile_of(a, .Album(0))))
     assert abouts_asked(a) == 0 && a.about_lines(a.pages[1].place) == ["Released 22 September 1997", "One Little Indian"]
-    assert a.pages[1].rows[a.pages[1].rows.len() - 1] is .About(_) && a.pages[1].rows[1] == Row.Song(0)
-    assert on_song(a, 0) == a.head_tall(a.pages[1].place).to_f32() + ROW / 2.0
+    assert a.pages[1].sects[1].name == "About" && a.pages[1].rows[2] == Row.Song(0) && !a.pages[1].rows.any({ r => r is .About(_) })
+    assert on_song(a, 0) == a.head_tall(a.pages[1].place) + SECT + ROW / 2.0
+    // It is folded until it is asked for.
+    does(mut a, .Sect(1))
+    later(mut a, 400)
+    assert a.pages[1].rows[a.pages[1].rows.len() - 1] is .About(_)
 }
 
 test "without a connection the album is asked about again at its next opening" {
@@ -575,7 +589,7 @@ test "songs that come above the one at the top of the screen leave it there" {
     let a = holding(had)?
     does(mut a, .Part(.Albums))
     does(mut a, .Tile(tile_of(a, .Album(0))))
-    let _ = a.pages[1].list.scroll_to(ui.engine.height_units(a.head_tall(a.pages[1].place).to_f32()))
+    let _ = a.pages[1].list.scroll_to(ui.engine.height_units(a.head_tall(a.pages[1].place) + SECT))
     let first = a.pages[1].songs[0]
     let y = on_song(a, 0)
     let songs = [listing(20 + i, "Song $i", "Björk") for i in 0..20]
@@ -584,7 +598,7 @@ test "songs that come above the one at the top of the screen leave it there" {
     assert a.pages[1].songs[1] == first && on_song(a, 1) == y
 }
 
-test "an artist's page has his songs first, then the top ones, and the records he has not" {
+test "an artist's page has the top songs, his own apart, and the records he has not" {
     let song = own(1, "Jóga", "Björk", 180_000)
     song.record = "Homogenic"
     let a = holding([song])?
@@ -596,11 +610,15 @@ test "an artist's page has his songs first, then the top ones, and the records h
         bloodbeat.sources.Album { id: "deezer:3", title: "Isobel", artist: "Björk", kind: .Single }
     ]
     answer(mut a, asked(a, "deezer", "works"), bloodbeat.sources.Found { songs: [listing(10, "Hyperballad", "Björk"), listing(11, "Joga", "Björk")], albums: move records })
-    assert on_page(a, 1) == ["phone:1", "deezer:10"]
+    // His own copy stands in the place of the same song.
+    assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums, .Singles] && on_page(a, 1) == ["deezer:10", "phone:1"]
+    assert a.pages[1].says == "2 albums, 1 single or EP"
+    does(mut a, .Piece(.Yours))
+    assert on_page(a, 1) == ["phone:1"] && under_head(a)[1] == Row.Yours && a.pages[1].tiles[0] == .Album(0)
+    does(mut a, .Piece(.Albums))
     let p = a.pages[1]
-    assert p.rows.contains(Row.Word(.Albums)) && p.rows.contains(Row.Word(.Singles))
-    assert p.tiles.contains(Tile.Album(0)) && p.tiles.len() == 5
-    assert [p.albums[k].title.clone() for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))] == ["Post", "Isobel"]
+    assert p.tiles.contains(Tile.Album(0)) && p.tiles.len() == 2
+    assert [p.albums[k].title.clone() for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))] == ["Post"]
     // A record he has not opens whole at the catalogue it was found in.
     let post: u64 = 0
     for k in 0..p.albums.len() { if p.albums[k].title == "Post" { post = k } }

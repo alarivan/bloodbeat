@@ -21,14 +21,22 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
 - **The foot,** from its top: the bar of Undo when there is one; what can be done with the page; what plays; the places. What plays
   and the places are always there. The search has its field over what plays.
 - **The places,** each with its sign and its word: Search, Library, Songs, More. The one one is at is white with its sign filled; a
-  page gone into belongs to the place it was opened from. Library opens playlists, albums or artists, whichever was seen last.
+  page gone into belongs to the place it was opened from.
   Home will stand before them once there is such a page.
 - **What can be done with the page** has a row of its own over what plays, only on pages that were gone into: Back, Save or Saved
-  (where it can be saved), Shuffle, and Play, the one filled button. A directory of podcasts has only Back.
+  (where it can be saved), Shuffle, and Play, the one filled button. A directory of podcasts has only Back. On an artist's page a row
+  of his parts stands over it.
+- **Parts fold.** A page's parts each have a row with the name, how much is in it, and an arrow; a tap anywhere on it opens the part or
+  folds it up, in place, in a third of a second. Folded, it shows a hint of what is in it at its end: three small covers, or a few
+  words. What opens low on the page comes into view. Where a part is a piece of something larger, All stands in its row once it is
+  open. What was folded or opened stays so, also when the app is started anew, and for every page of its kind.
+- **A row of covers goes sideways** where a part has one; begun up or down, the finger scrolls the page.
+- **The picture of an album, an artist or a playlist folds too,** by the arrow beside the name: it then stands small before it.
 - **Nothing repeats.** More holds only what no row above it has. It opens between what plays and the places, in two parts: "Go to"
-  (Settings, Podcasts, Artists, Albums, Playlists) and "This page" (a playlist: Delete, Rename, Play next; an album or an artist: Add
-  to list, Play next; the playlists: New list; the songs: Shuffle). An artist's page also has Songs and Albums there, to move along
-  it. The page darkens, More has become Close, and a tap beside it shuts it.
+  (Settings, Podcasts, Artists, Albums, Playlists) and "This page" (a playlist: Delete, Rename, Order, Play next; an album or an
+  artist: Add to list, Play next; Library and the playlists: New list; the songs: Shuffle). Last there, right over More, stands Fold all,
+  which becomes Open all; the menu stays, so that a second tap undoes the first. On a page without parts it is Fold photo. The page
+  darkens, More has become Close, and a tap beside it shuts it.
 - **A slide down puts the places away, a slide up brings them back,** on what plays or on the places, and they go with the finger.
   One slide is one step: up once more on what plays opens the player; down with the menu open shuts only that. 24 dp count, or less
   when it is quick. An arrow at the end of what plays does the same both ways. While the places are away 20 dp stay free under what
@@ -60,7 +68,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   their covers. Back returns. Where there are several, a sheet offers them. In a list the rest of the row still plays the song.
 - Each song has three dots beside it, but for what plays on top of Up next when it leads nowhere (48 dp wide, as tall as its row; "Options for" and its title to a screen reader). They bring up
   its sheet: to the artist, to the album, out of this playlist or the queue, Save, Add to list, Play next. Holding a song opens
-  nothing: it is for carrying it within a playlist or the queue.
+  nothing: it is for carrying it within a playlist or the queue. In the queue, and in a playlist while Order is on, each song also has
+  a handle (two lines) at its end, which carries it at once.
 - One sign, one meaning, one word: Save and Saved (a plus, a tick), Play next, Add to list, Shuffle, Repeat, Artist, Search, Library,
   Settings, Playlists, Remove (a minus), Rename (a pen), Delete (a bin), Lyrics, Up next.
 - A wheel and a dial were tried and set aside (`build/design/thumb2/`), and so was the look of thin red lines the app had to 0.6.
@@ -79,25 +88,33 @@ Names under the covers. A tap opens, a hold plays at once.
 
 ## 2 Search
 Searches one's own music and online at once. The field stands at the bottom, right above the keyboard, and the results
-grow upwards from it: the best match nearest the thumb (an artist, large, with play), then a row of albums, then songs.
+stand on it: the best match nearest the thumb (an artist, large, with play).
 A small phone sign marks songs stored on the phone.
 One's own is there at once; a line under the field pulses while the rest is fetched. With the keyboard up only the field is left of
 the foot. Before anything is typed: the eight last things opened from search, as covers.
+From the top: Playlists (folded), Songs, Albums as a sideways row, and lowest, right over the field, the best artist. Of the songs the
+four best are shown, the best first; Show more adds sixteen, and once all are shown the sources are asked for more. When no source
+answered, that is said over one's own.
 Putting the keyboard away leaves Search open, with what plays and the places back under its field. The keyboard goes with Enter, with
 the first scroll and with a tap on anything but the field; a tap on the field, or on Search below, brings it.
 A tap on a song plays it alone; play by the artist plays the songs found.
 
 ## 3 Artist
-The photo from edge to edge with the name on its end and how many records there are, then songs, albums newest first with their years,
-singles smaller, and similar artists as circles.
-- **Everything of the artist, not only one's own:** one's own songs first, marked, then the top songs; then all the albums,
-  and all singles and EPs. A record one has songs of opens from one's own tile.
-- One's own are there at once and do not move; the rest comes under them.
+The photo from edge to edge with the name on its end and how many records there are, and under it **one part at a time**, chosen in the
+row over the page's actions: Yours, Popular, Albums (newest first, with their years), Singles (smaller), Similar (as circles). A part he
+has nothing for is not there. It begins with Popular.
+- **Everything of the artist, not only one's own:** Popular are his top songs, one's own copy in the place of the same one, marked.
+  Yours are all songs one has, eight of them until the rest is asked for, and under them the albums one has. A record one has songs
+  of opens from one's own tile.
+- Play, Shuffle, Play next and Add to list are for the popular songs, but on Yours for those.
+- While the rest is fetched its places breathe. When it could not be had only Yours is there, and under it that is said, with a button
+  to try again.
 
 ## 4 Album
 The cover, under it the title and the artist, and in one line what it is, its year, how many songs and how long ("Album · 2008 ·
-10 songs · 43 min"). Then the songs with number, phone sign and length. A tap plays from there. Below the last song, what else is known: the day it came out, genre, label, and a few words about it with
-who wrote them. What is not known is left out, never shown as empty; the page never waits or jumps for it.
+10 songs · 43 min"). Then the parts: Songs, with number, phone sign and length (a tap plays from there); About, folded: the day it came
+out, genre, label, and a few words about it with who wrote them; and More by its artist, folded, what is known of him already. What is
+not known is left out, never shown as empty; the page never waits or jumps for it.
 - **The whole album, wherever it is opened from:** all its tracks in their order, with numbers and artists. One's own copy takes
   its track's place and keeps the phone sign; the others play, queue and go into playlists like a search result. The line
   under the title counts the whole album, and Play next and Add to list take all that is shown.
@@ -107,20 +124,24 @@ who wrote them. What is not known is left out, never shown as empty; the page ne
 
 ## Podcasts
 From a folder of their own, chosen in Settings or on the page itself; the music never shows them. Podcasts is behind More, there before
-a folder is chosen too. The page is the folder as it is ordered on the phone: a directory's directories, then its files, by name.
-Empty directories stay, as "0 episodes"; hidden ones are not shown. A tap plays that one episode from where it was left; at its end it stops, and no other starts. Under each name what is left, with
+a folder is chosen too. The page is the folder as it is ordered on the phone: a directory's directories, then its files, by name. Each
+directory is a part that opens in its place, further in than the one it is in; folded until it is opened. The number beside it is of
+all episodes below it. Empty directories stay, with 0; hidden ones are not shown. A tap plays that one episode from where it was left; at its end it stops, and no other starts. Under each name what is left, with
 a thin line; "Heard" at the end. The place is kept all the time, also when the phone kills the app.
 A bin stands where songs have their dots, on what plays and in the player: one press deletes the file from the phone, once the ten seconds of Undo
 are over (Dismiss does not save it). Deleting the one that plays stops it, and nothing else starts. Nothing is ever deleted by itself, and directories never.
 
 ## 5 Library
-Playlists, Albums, Artists, each a page with its name over it; the app begins with the playlists. Covers in threes, **from the top, the
-newest first**. Songs has a place of its own. A new playlist is made with New list behind More; while there is none, its tile stands
-on the page. Where there is nothing, the page says why, with a button to choose the folder.
+The app begins with it: a little of everything in parts that fold, each with All: Playlists (open), Albums, Artists (the newest eight, as
+sideways rows), Songs (five), Podcasts (their directories, once a folder is chosen). Playlists, Albums and Artists each have a page of
+their own, too: covers in threes, **from the top, the newest first**; Back leads from there to Library. Songs has a place of its own,
+in parts by when they came: Saved, Added this week, Earlier this month, Before that; within each by name. Where all came at one time
+there are no parts. A new playlist is made with New list behind More; while there is none, its tile stands on the page. Where there is
+nothing, the page says why, with a button to choose the folder.
 
 ## 6 One playlist
 Like an album: four of its covers with name, number of songs and length, then the songs with covers.
-A song's own sheet also has Remove; held and moved, it changes place.
+A song's own sheet also has Remove; held and moved, it changes place, and Order behind More gives all of them handles for it.
 - Add to list, anywhere, brings up one's playlists in a sheet, the newest nearest the thumb and New playlist under it; a tap adds.
 - A song that is no longer to be found stays in its playlist, faint, and is passed over.
 - A song that will not play stops there: no other is started or asked for, and the bar says "Could not play …". Play tries the same song again.
@@ -130,8 +151,9 @@ A song's own sheet also has Remove; held and moved, it changes place.
 ## 7 Now playing
 Over the whole screen, without the foot of the other pages. The cover, the song and artist under it, then where its sound comes from
 ("From" the folder's name, YouTube Music, TorBox or the addon's name: the one that gave it, not the one it was found at), with Add to
-list and Save beside them (Save only where a song can be saved). Then two rows: Lyrics with the line being sung, and Up next with the
-song that comes; each opens. Below them the song's line, to move in the song, with the times; Shuffle, previous, pause, next, Repeat
+list and Save beside them (Save only where a song can be saved). Then two rows: Lyrics with the line being sung ("show them all" where
+the words have no times), and Up next with the song that comes. Each opens where it stands: the cover shrinks and comes to stand small
+before the names, the row grows in its place, and nothing else moves. One is open at a time. Below them the song's line, to move in the song, with the times; Shuffle, previous, pause, next, Repeat
 (all, then one with its own sign, then off), those that are on in the cover's colour with a short line under them; and last the way
 out, the speakers (Android's own choice of them) and three dots: to the artist, to the album. An episode has neither the two rows nor
 Shuffle and Repeat, and no dots; nor has a song that leads nowhere. On a screen lower than 512 dp the buttons are lower, and where it
@@ -140,15 +162,15 @@ be done with an open row, until it goes.
 - A slide down on the cover or the names puts the player away. The cover goes with the finger sideways, to the song before or after.
 - Previous goes to the start of the song, or to the song before within its first three seconds. A slide always changes song.
 - Shuffle off puts the queue back in its order.
-- **Up next** is the same page with that row open: the cover small beside the names, then Continue, Add to list (all of it) and Clear
-  (keeps what plays), then what plays and what comes, from the top. A tap plays from there. A song's sheet also has Remove, and Play
-  next moves it to the front; held and moved, it changes place. The row again, the small cover or back returns to the cover.
+- **Up next** has Continue, Add to list (all of it) and Clear (keeps what plays), then what plays and what comes, from the top. A tap
+  plays from there. A song's sheet also has Remove, and Play next moves it to the front; by its handle, or held and moved, it changes
+  place. The row again, the small cover or back returns to the cover.
 - After the last song the music stops, and next is faint there. That is the default. With Continue on (its own sign, a
   lying eight) similar songs are added after the last one and it plays on; next is not faint. Repeat goes before Continue.
   Continue and the row in Settings are one setting.
 
 ## 8 Settings
-One page of rows, each with its sign, no pages behind it; a tap anywhere on a row changes it.
+One page of rows in two parts, This phone folded; each with its sign, no pages behind it; a tap anywhere on a row changes it.
 - Music from: Music folder, YouTube Music, TorBox (asks for its key), then addons, each on or off; Add an addon takes an
   address. A held one can be removed, with Undo. The separate Podcast folder needs write access for episode deletion.
 - **The app never looks for music on the phone.** It has none until a folder is chosen, in Android's own list of folders,

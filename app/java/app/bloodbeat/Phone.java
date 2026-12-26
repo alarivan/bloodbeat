@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 final class Phone {
     /** What Blood is told, as in {@code exports.blood}. */
     static final int COVER = 1, MUSIC = 2, NOW = 3, KEPT = 4, FOUND = 5, SILENT = 6, QUEUED = 7, FOLDER = 8, PODCASTS = 9,
-            REFUSED = 10, KEYBOARD = 11;
+            REFUSED = 10, KEYBOARD = 11, TODAY = 12;
     /** What it asks. */
     private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7, JUMP = 8, REPEAT = 9,
             AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14;
@@ -45,6 +45,11 @@ final class Phone {
         if (screen != activity) return;
         screen = null;
         view = null;
+    }
+
+    /** The time, in seconds: Blood itself only knows how long the phone runs. */
+    static void today() {
+        tell(TODAY, ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(System.currentTimeMillis() / 1000).array());
     }
 
     static void tell(int what, byte[] data) {

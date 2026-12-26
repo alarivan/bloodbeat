@@ -3,7 +3,7 @@
 namespace bloodbeat.core
 
 @derive(Copy, Eq)
-enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Saved, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Search, Library, Settings, Menu, Wipe, Phone, Speaker, Queue, Words, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Film, Headphones, Key, Plug, Bars }
+enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Saved, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Search, Library, Settings, Menu, Wipe, Phone, Speaker, Queue, Words, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Film, Headphones, Key, Plug, Bars, FoldUp, OpenUp, Order, Grip }
 
 /// Draws `sign`, `size` dp a side.
 fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) { sign_as(mut v, sign, size, rgb, false) }
@@ -214,6 +214,24 @@ fn sign_as(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32, solid: bool) {
                 path(mut c, [6.5, 11.0, 6.5, 7.5], k, pen)
                 path(mut c, [12.0, 16.5, 12.0, 21.0], k, pen)
             }
+            .FoldUp => {
+                path(mut c, [7.0, 4.0, 12.0, 9.0, 17.0, 4.0], k, pen)
+                path(mut c, [7.0, 20.0, 12.0, 15.0, 17.0, 20.0], k, pen)
+            }
+            .OpenUp => {
+                path(mut c, [7.0, 9.0, 12.0, 4.0, 17.0, 9.0], k, pen)
+                path(mut c, [7.0, 15.0, 12.0, 20.0, 17.0, 15.0], k, pen)
+            }
+            .Order => {
+                path(mut c, [12.0, 3.5, 12.0, 20.5], k, pen)
+                path(mut c, [8.5, 7.0, 12.0, 3.5, 15.5, 7.0], k, pen)
+                path(mut c, [8.5, 17.0, 12.0, 20.5, 15.5, 17.0], k, pen)
+                path(mut c, [5.0, 12.0, 19.0, 12.0], k, pen)
+            }
+            .Grip => {
+                path(mut c, [5.0, 9.5, 19.0, 9.5], k, ui.canvas.StrokeStyle { width: 2.2 * k, ..pen })
+                path(mut c, [5.0, 14.5, 19.0, 14.5], k, ui.canvas.StrokeStyle { width: 2.2 * k, ..pen })
+            }
             .Bars => {
                 path(mut c, [6.0, 18.0, 6.0, 12.0], k, ui.canvas.StrokeStyle { width: 2.6 * k, ..pen })
                 path(mut c, [12.0, 18.0, 12.0, 6.0], k, ui.canvas.StrokeStyle { width: 2.6 * k, ..pen })
@@ -221,6 +239,15 @@ fn sign_as(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32, solid: bool) {
             }
         }
     }
+}
+
+/// The arrow of what folds: down at 0, up at 1, and between them on its way.
+fn arrow_in(mut v: ui.View<Msg>, up: f32, size: f32, rgb: u32) {
+    let k = size / 24.0
+    let pen = ui.canvas.StrokeStyle { width: 2.1 * k, ink: ui.Color.from_rgb(rgb, 1.0), caps: ui.CAP_ROUND }
+    let ends = 9.0 + 6.0 * up
+    let tip = 15.5 - 7.0 * up
+    v.canvas("arrow", ui.Size { w: size, h: size }) { mut c, _time => path(mut c, [5.5, ends, 12.0, tip, 18.5, ends], k, pen) }
 }
 
 /// Two arrows going round.

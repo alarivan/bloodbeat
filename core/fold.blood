@@ -53,11 +53,13 @@ fn Fold.tick(mut f: Fold, now: u64, still: bool) -> bool {
 
 @derive(Copy, Eq, Show)
 pub enum Act {
-    Songs, Albums, Shuffle, After, AddTo, Artist, Album, Remove, Rename, Delete, Search, Settings, Save, Saved, Back, Play, New
+    Shuffle, After, AddTo, Artist, Album, Remove, Rename, Delete, Search, Settings, Save, Saved, Back, Play, New
     /// Of the queue: what comes is mixed or in its order, repeated, gone on from, taken out.
     Mix, Repeat, RepeatOne, Continue, Clear
     /// Of the words.
     Earlier, Later
+    /// Of the page's parts, or its picture; and of a playlist's songs.
+    FoldAll, OpenAll, FoldPicture, OpenPicture, Order
 }
 
 /// The row over what plays: what is done with the page most.
@@ -80,17 +82,23 @@ fn App.here(a: App) -> Vec<Act> {
     let some = !p.songs.is_empty()
     match p.place {
         // Without playlists the page itself has the tile for a new one.
-        .Library => if a.part == .Lists && !a.kept.lists.is_empty() { row.push(.New) } else if a.part == .Songs && some { row.push(.Shuffle) }
+        .Library => if a.part is .All | .Lists && !a.kept.lists.is_empty() { row.push(.New) } else if a.part == .Songs && some { row.push(.Shuffle) }
         .List(_) => {
             row.push(.Delete)
             row.push(.Rename)
+            if p.songs.len() > 1 { row.push(.Order) }
             if some { row.push(.After) }
         }
         .Album(_) | .Artist(_) | .Far(_) => {
-            if a.artist_page(p.place) && some && p.rows.any({ r => r == Row.Word(.Albums) }) { row.push(.Songs); row.push(.Albums) }
             if some { row.push(.AddTo); row.push(.After) }
         }
         _ => {}
+    }
+    // Last, right over More.
+    let (parts, open) = a.foldable()
+    if !parts.is_empty() { row.push(if open { .FoldAll } else { .OpenAll }) } else {
+        let id = a.head_id(p.place)
+        if !id.is_empty() { row.push(if a.opened(id, true) { .FoldPicture } else { .OpenPicture }) }
     }
     row
 }

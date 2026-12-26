@@ -178,6 +178,7 @@ fn App.clear_search(mut a: App) {
 fn App.typing_query(mut a: App) {
     a.clear_search()
     a.search_text = a.query.value.trim()
+    a.shown = FEW
     if !a.search_text.is_empty() {
         a.type_at = .Some(a.clock + TYPE_NS)
         a.merge_hits()
@@ -202,7 +203,14 @@ fn App.start_search(mut a: App) {
 
 fn App.end_of_search(mut a: App, dy: f32) -> bool {
     if !(a.top_place() is .Search) || dy >= 0.0 || a.seeks || a.type_at is .Some(_) { return false }
-    if a.pages[a.pages.len() - 1].list.offset() > 0 { return false }
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    // While some of what there is is not shown, that comes first.
+    if p.list.offset() > 0 || a.shown < p.songs.len() { return false }
+    a.ask_more()
+}
+
+/// Asks the first source that has more for it.
+fn App.ask_more(mut a: App) -> bool {
     for i in 0..a.batches.len() {
         let batch = a.batches.view_of()[i]
         if batch.more.is_empty() { continue }
@@ -844,6 +852,8 @@ fn App.trouble_on(a: App, p: Page) -> str {
 fn App.says(a: App, p: Page) -> str {
     if p.place is .Cast(_) || (p.place is .Library && a.part == .Podcasts) { return a.cast_says() }
     if p.place is .List(_) { return "Add songs from the dots beside them." }
+    if p.place is .Artist(_) || (a.artist_page(p.place) && !p.songs.is_empty()) { return "The rest of this artist could not be fetched." }
+    if p.place is .Search && !p.songs.is_empty() { return "No source answered. This is what you have yourself." }
     if p.place is .Library {
         return if a.reading == .Waiting { "" } else if a.folder.is_empty() { "Nothing here yet. Bloodbeat only sees the folder you choose." } else if a.reading == .Busy { "Reading ${a.folder}" } else if a.phone_count == 0 { "No music in ${a.folder}" } else { "Nothing here yet" }
     }
@@ -862,6 +872,7 @@ fn App.remedy(a: App, p: Page) -> (str, Sign) {
         if a.reading != .Done || a.phone_count > 0 { return ("", .Folder) }
         return (if a.folder.is_empty() { "Choose your music folder" } else { "Choose another folder" }, .Folder)
     }
+    if p.place is .Artist(_) { return ("Try again", .Repeat) }
     if p.place is .Far(_) | .Search { return match a.trouble_on(p) { "off" | "nothing" | "" => ("", .Repeat), _ => ("Try again", .Repeat) } }
     ("", .Repeat)
 }
@@ -874,6 +885,9 @@ fn App.retry(mut a: App) {
         a.repage(.Far(id.clone()), false)
     } else if place is .Search {
         if !a.search_text.is_empty() { a.typing_query(); a.start_search() }
+    } else if place is .Artist(_) {
+        a.ask_whole(place)
+        a.repage(place, false)
     } else { a.wishes.push(if a.part == .Podcasts { .AskPodcasts } else { .Ask }) }
 }
 

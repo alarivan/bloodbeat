@@ -21,6 +21,7 @@ fn foot(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
                 if a.bar() > 0.0 { undo_bar(a, mut v, look) }
                 if place is .Search { field_ground(a, mut v, look) }
                 if a.aside(place) { return }
+                if a.artist_page(place) { pieces_row(a, mut v, look) }
                 if acted(place) { acts_row(a, mut v, look) }
                 if a.playing is .Some(_) { card(a, mut v, look) }
                 if out > 0.0 { menu(a, mut v, out, look) }
@@ -243,7 +244,7 @@ fn nav(a: App, mut v: ui.View<Msg>, look: Look) {
             let on = at == .Some(spot)
             let (name, sign, msg): (str, Sign, Msg) = match spot {
                 .Search => ("Search", .Search, .Do(.Search))
-                .Library => ("Library", .Library, .Part(a.shelf))
+                .Library => ("Library", .Library, .Part(.All))
                 .Songs => ("Songs", .Song, .Part(.Songs))
                 .More => if on { ("Close", .Wipe, .Fold) } else { ("More", .Menu, .Fold) }
             }
@@ -326,15 +327,13 @@ fn lit_line(mut v: ui.View<Msg>, width: f32, h: f32, breathes: bool, rgb: u32) {
 }
 
 fn Part.name(p: Part) -> str {
-    match p { .Lists => "Playlists", .Albums => "Albums", .Artists => "Artists", .Songs => "Songs", .Podcasts => "Podcasts" }
+    match p { .All => "Library", .Lists => "Playlists", .Albums => "Albums", .Artists => "Artists", .Songs => "Songs", .Podcasts => "Podcasts" }
 }
 
 fn said(act: Act) -> (str, Sign) {
     match act {
         .Back => ("Back", .Back)
         .Play => ("Play", .Play)
-        .Albums => ("Albums", .Disc)
-        .Songs => ("Songs", .Song)
         .Shuffle | .Mix => ("Shuffle", .Shuffle)
         .After => ("Play next", .After)
         .AddTo => ("Add to list", .AddTo)
@@ -354,5 +353,10 @@ fn said(act: Act) -> (str, Sign) {
         .Clear => ("Clear", .Clear)
         .Earlier => ("Earlier", .Earlier)
         .Later => ("Later", .Later)
+        .FoldAll => ("Fold all", .FoldUp)
+        .OpenAll => ("Open all", .OpenUp)
+        .FoldPicture => ("Fold photo", .FoldUp)
+        .OpenPicture => ("Open photo", .OpenUp)
+        .Order => ("Order", .Order)
     }
 }

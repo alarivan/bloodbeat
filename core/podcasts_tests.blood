@@ -33,7 +33,8 @@ fn listed(a: App) -> Vec<str> {
     let out: Vec<str> = []
     for r in p.rows {
         match r {
-            .Dir(i) => out.push("${a.casts.dirs[i].name}/${a.casts.dirs[i].count}")
+            .Sect(i) => out.push("${p.sects[i].name}/${p.sects[i].many}")
+            .Empty => out.push("No episodes here")
             .Song(i) => out.push(a.tracks[p.songs[i]].title.clone())
             .Says => out.push(a.says(p))
             _ => {}
@@ -42,10 +43,10 @@ fn listed(a: App) -> Vec<str> {
     out
 }
 
-/// Taps the directory on row `r`.
+/// Taps the directory on row `r`, which opens or folds up.
 fn open_row(mut a: App, r: u64) {
-    let p = a.pages.view_of()[a.pages.len() - 1]
-    if p.rows[r] is .Dir(i) { does(mut a, .Dir(i)) }
+    if a.pages[a.pages.len() - 1].rows[r] is .Sect(i) { does(mut a, .Sect(i)) }
+    later(mut a, 400)
 }
 
 fn place_of(a: App, id: str) -> u64 {
@@ -69,20 +70,25 @@ test "directories come first, numbers by their worth, and each counts all below 
     let a = casting("")?
     assert listed(a) == ["Other/1", "Show/4", "Loose"]
     open_row(mut a, 2)
-    assert a.top_place() is .Cast("Show") && listed(a) == ["season 9/1", "Season 10/1", "Ep 9", "Ep 10"]
+    assert listed(a) == ["Other/1", "Show/4", "season 9/1", "Season 10/1", "Ep 9", "Ep 10", "Loose"]
     // The same name in another directory is another file.
-    does(mut a, .Back)
+    open_row(mut a, 2)
     open_row(mut a, 1)
-    assert listed(a) == ["Ep 9"] && a.tracks[a.pages[a.pages.len() - 1].songs[0]].id == "cast:Other/Ep 9"
+    assert listed(a) == ["Other/1", "Ep 9", "Show/4", "Loose"] && a.tracks[a.pages[0].songs[0]].id == "cast:Other/Ep 9"
 }
 
-test "three deep is reached row by row, and a directory that goes takes its page" {
+test "three deep opens in its place, each further in, and a directory that goes takes its page" {
     let a = casting("S9")?
     assert listed(a) == ["Deep/1"]
     open_row(mut a, 1)
-    assert listed(a) == ["x"] && a.tracks[a.pages[a.pages.len() - 1].songs[0]].artist == "Deep"
+    assert listed(a) == ["Deep/1", "x"] && a.tracks[a.pages[a.pages.len() - 1].songs[0]].artist == "Deep"
+    does(mut a, .Back)
+    open_row(mut a, 2)
+    open_row(mut a, 3)
+    // What was opened is so wherever it stands.
+    assert listed(a).slice(0, 5) == ["Other/1", "Show/4", "season 9/1", "Deep/1", "x"] && [s.deep for s in a.pages[0].sects] == [0, 0, 1, 2, 1]
     hears_of(mut a, Podcasts { folder: "Talks" })?
-    assert !(a.top_place() is .Cast("Deep"))
+    assert listed(a) == ["No episodes here"]
 }
 
 test "a podcast folder with nothing in it is an empty list, and without a folder one is asked for" {
@@ -114,9 +120,9 @@ test "a directory that only became empty stays, during the Undo and after it, an
     later(mut a, 10_500)
     assert listed(a) == ["Other/0", "Show/4", "Loose"]
     open_row(mut a, 1)
-    assert a.top_place() is .Cast("Other") && listed(a) == ["No episodes here"]
-    does(mut a, .Back)
-    assert a.top_place() is .Library && a.part == .Podcasts
+    assert listed(a) == ["Other/0", "No episodes here", "Show/4", "Loose"]
+    open_row(mut a, 1)
+    assert listed(a) == ["Other/0", "Show/4", "Loose"]
 }
 
 test "empty directories alone are shown, one in another too" {
@@ -124,7 +130,7 @@ test "empty directories alone are shown, one in another too" {
     hears_of(mut a, Podcasts { folder: "Talks", dirs: [dir("A", "A", ""), dir("B", "B", "A")] })?
     assert listed(a) == ["A/0"]
     open_row(mut a, 1)
-    assert listed(a) == ["B/0"]
+    assert listed(a) == ["A/0", "B/0"]
 }
 
 test "what is left, heard, or the length" {

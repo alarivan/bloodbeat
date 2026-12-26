@@ -1,0 +1,699 @@
+/// The parts of a page that fold: how they are kept, how they move, and the rows of covers in them that slide sideways.
+namespace bloodbeat.core
+
+/// Whether a part of the pages stands open, once that was chosen by hand.
+@derive(std.Json)
+pub struct Folded { pub id: str, pub open: bool }
+
+const SECT: f32 = 60.0
+/// A directory's, within another part.
+const SECT_IN: f32 = 56.0
+/// How far in what is within a directory begins, and each further one more.
+const IN: f32 = 14.0
+/// The covers in a sideways row, and the round ones.
+const WIDE: f32 = 124.0
+const ROUND: f32 = 104.0
+/// Over and under a sideways row's tiles.
+const RAIL: f32 = 65.0
+/// The pictures at the end of a folded part.
+const PEEK: f32 = 30.0
+/// The songs shown of a search, and how many more at a time.
+const FEW: u64 = 4
+const MORE: u64 = 16
+/// The songs of an artist's own that are shown before all of them are asked for.
+const YOURS: u64 = 8
+
+const WEEK_S: u64 = 604_800
+const MONTH_S: u64 = 2_678_400
+
+/// What a folded part shows of itself at its end.
+@derive(Eq)
+enum Peek { None, Says(str), Covers(Vec<str>), Faces(Vec<str>), Mic }
+
+struct Sect {
+    /// What its fold is remembered by.
+    id: str
+    name: str
+    /// How much is in it, beside the name.
+    many: str = ""
+    peek: Peek = .None
+    /// Where All leads.
+    to: Option<Msg> = .None
+    /// Whether it stands open where nothing else was chosen.
+    open: bool = true
+    /// 0 for the page's own parts, more for directories within them.
+    deep: u64 = 0
+    /// A directory of the podcasts.
+    dir: bool = false
+    /// Its own row, and the one after its last.
+    at: u64 = 0
+    end: u64 = 0
+    /// Of a sideways row: its places in `Page.tiles`, how wide each is, and how far it was slid.
+    from: u64 = 0
+    count: u64 = 0
+    wide: f32 = 0.0
+    along: f32 = 0.0
+}
+
+/// The parts an artist's page shows one at a time.
+@derive(Copy, Eq, Show)
+pub enum Piece { Yours, Popular, Albums, Singles, Similar }
+
+fn Piece.name(p: Piece) -> str { match p { .Yours => "Yours", .Popular => "Popular", .Albums => "Albums", .Singles => "Singles", .Similar => "Similar" } }
+
+/// Parts on their way open or shut, all of them together.
+struct Unroll {
+    ids: Vec<str> = []
+    at: Fold = Fold { at: 1.0, from: 1.0, to: 1.0 }
+    /// Where the page scrolls meanwhile.
+    from: i64 = 0
+    to: i64 = 0
+}
+
+/// Whether the part `id` stands open, or is on its way there.
+fn App.opened(a: App, id: str, open: bool) -> bool {
+    for x in a.kept.folds { if x.id == id { return x.open } }
+    open
+}
+
+/// How far open it is now, 0 to 1.
+fn App.openness(a: App, id: str, open: bool) -> f32 {
+    let to = a.opened(id, open)
+    if !a.unroll.ids.contains(id) { return if to { 1.0 } else { 0.0 } }
+    if to { a.unroll.at.at } else { 1.0 - a.unroll.at.at }
+}
+
+fn App.keep_open(mut a: App, id: str, open: bool) {
+    a.kept.folds.retain({ x => x.id != id })
+    a.kept.folds.push(Folded { id: id.clone(), open })
+}
+
+/// Begins a part: its own row. True when what is in it is to follow; either way `closes` ends it.
+fn App.begins(a: App, mut p: Page, move s: Sect) -> bool {
+    s.at = p.rows.len()
+    let shown = a.openness(s.id, s.open) > 0.0 || a.unroll.ids.contains(s.id)
+    p.rows.push(.Sect(p.sects.len()))
+    p.sects.push(move s)
+    shown
+}
+
+/// The part that begins at `i` ends here. One that is only on its way has no more rows than the screen shows: those beyond
+/// would all stand in one line, and be drawn for nothing.
+fn App.closes(a: App, mut p: Page, i: u64) {
+    let s = p.sects.view_of()[i]
+    if a.unroll.ids.contains(s.id) {
+        let y: f32 = 0.0
+        for r in s.at + 1..p.rows.len() {
+            if y > a.height { p.rows.truncate(r); break }
+            y += a.tall(p, p.rows[r])
+        }
+    }
+    p.sects[i].end = p.rows.len()
+    // Directories within it that were cut off.
+    let end = p.rows.len()
+    p.sects.retain({ x => x.at < end })
+    for x in mut p.sects { x.end = std.num.min<u64>(x.end, end) }
+}
+
+/// A part that is a sideways row of tiles; none when there are no tiles.
+fn App.rail(a: App, mut p: Page, move s: Sect, move tiles: Vec<Tile>) {
+    if tiles.is_empty() { return }
+    let i = p.sects.len()
+    s.from = p.tiles.len()
+    s.count = tiles.len()
+    if s.peek == .None {
+        let covers: Vec<str> = []
+        for t in tiles {
+            if covers.len() == 3 { break }
+            let cover = a.tile_cover(p, t)
+            if !cover.is_empty() { covers.push(move cover) }
+        }
+        s.peek = if covers.is_empty() { .None } else if s.wide == ROUND { .Faces(move covers) } else { .Covers(move covers) }
+    }
+    let shown = a.begins(mut p, move s)
+    if shown { p.rows.push(.Rail(i)) }
+    for t in tiles { p.tiles.push(t) }
+    a.closes(mut p, i)
+}
+
+/// A part with a grid of tiles in rows of `across`.
+fn App.gridded(a: App, mut p: Page, move s: Sect, move them: Vec<Tile>, across: u64) {
+    if them.is_empty() { return }
+    let i = p.sects.len()
+    let covers = [a.tile_cover(p, them[k]) for k in 0..std.num.min<u64>(3, them.len())]
+    covers.retain({ x => !x.is_empty() })
+    s.peek = .Covers(move covers)
+    if a.begins(mut p, move s) { tiled(mut p, move them, across) }
+    a.closes(mut p, i)
+}
+
+/// The one cover that stands for a tile.
+fn App.tile_cover(a: App, p: Page, t: Tile) -> str {
+    match t {
+        .List(x) => { let all = a.list_covers(x); if all.is_empty() { "" } else { all[0].clone() } }
+        .Album(x) => a.albums[x].cover.clone()
+        .Artist(x) => a.albums[a.artists[x].albums[0]].cover.clone()
+        .FarAlbum(x) => p.albums[x].cover.clone()
+        .FarArtist(x) => p.artists[x].cover.clone()
+        .FarList(x) => p.lists[x].cover.clone()
+        .Late(x) => a.kept.lately[x].cover.clone()
+        .Gap | .New => ""
+    }
+}
+
+/// Up to three different covers of these songs.
+fn App.song_covers(a: App, songs: [u64]) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in songs {
+        if out.len() == 3 { break }
+        if i != GONE && !a.tracks[i].cover.is_empty() && !out.contains(a.tracks[i].cover) { out.push(a.tracks[i].cover.clone()) }
+    }
+    out
+}
+
+/// How long these songs are together, as `45 min`; nothing while one's length is not known.
+fn App.long(a: App, songs: [u64]) -> str {
+    let ms: u64 = 0
+    for i in songs {
+        if i == GONE { continue }
+        if a.tracks[i].ms == 0 { return "" }
+        ms += a.tracks[i].ms
+    }
+    if ms == 0 { "" } else { span(ms) }
+}
+
+/// The songs as they stand on their own page: what was saved, then what came to the phone, by when; and where each of these
+/// begins, with its name and what it is remembered by. One of them alone needs no name.
+fn App.by_day(a: App) -> (Vec<u64>, Vec<(u64, str, str)>) {
+    let groups: Vec<(str, str, Vec<u64>)> = [("songs:saved", "Saved", []), ("songs:week", "Added this week", []), ("songs:month", "Earlier this month", []), ("songs:before", "Before that", [])]
+    for i in a.in_library {
+        let k: u64 = if i >= a.phone_count { 0 } else {
+            let ago = a.today.saturating_sub(a.tracks[i].added)
+            if a.today == 0 || ago > MONTH_S { 3 } else if ago > WEEK_S { 2 } else { 1 }
+        }
+        groups[k].2.push(i)
+    }
+    let all: Vec<u64> = []
+    let parts: Vec<(u64, str, str)> = []
+    for g in groups {
+        if g.2.is_empty() { continue }
+        parts.push((all.len(), g.0.clone(), g.1.clone()))
+        for i in g.2 { all.push(i) }
+    }
+    (move all, move parts)
+}
+
+fn App.songs_rows(a: App, mut p: Page) {
+    let (all, parts) = a.by_day()
+    p.songs = move all
+    if parts.len() < 2 { for i in 0..p.songs.len() { p.rows.push(.Song(i)) }; return }
+    for k in 0..parts.len() {
+        let from = parts[k].0
+        let end = if k + 1 < parts.len() { parts[k + 1].0 } else { p.songs.len() }
+        let i = p.sects.len()
+        let peek = Peek.Covers(a.song_covers(p.songs[from..end]))
+        if a.begins(mut p, Sect { id: parts[k].1.clone(), name: parts[k].2.clone(), many: "${end - from}", peek }) {
+            for x in from..end { p.rows.push(.Song(x)) }
+        }
+        a.closes(mut p, i)
+    }
+}
+
+/// The playlists, albums and artists there are, the newest first.
+fn App.own_lists(a: App) -> Vec<Tile> { [Tile.List(i) for i in 0..a.kept.lists.len()] }
+
+fn App.own_albums(a: App, mut p: Page) -> Vec<Tile> {
+    p.albums = a.kept.albums.clone()
+    let them = [Tile.FarAlbum(i) for i in 0..p.albums.len()]
+    for i in 0..a.albums.len() {
+        let id = a.albums[i].id
+        if id.is_empty() || p.albums.any({ x => x.id == id }) { continue }
+        them.push(.Album(i))
+    }
+    them
+}
+
+fn App.own_artists(a: App, mut p: Page) -> Vec<Tile> {
+    p.artists = a.kept.artists.clone()
+    let them = [Tile.FarArtist(i) for i in 0..p.artists.len()]
+    for i in 0..a.artists.len() {
+        let x = a.artists.view_of()[i]
+        // Saved too, and with nothing on the phone: its page at the source has it all.
+        if p.artists.any({ y => y.name == x.name }) && !x.songs.any({ s => s < a.phone_count }) { continue }
+        them.push(.Artist(i))
+    }
+    them
+}
+
+/// Library: a little of everything there is, each with the way to all of it.
+fn App.library_rows(a: App, mut p: Page) {
+    let lists = a.own_lists()
+    let n = lists.len()
+    if lists.is_empty() { lists.push(.New) }
+    a.rail(mut p, Sect { id: "library:lists", name: "Playlists", many: if n > 0 { "$n" } else { "" }, to: if n > 0 { .Some(.Part(.Lists)) } else { .None }, wide: WIDE }, move lists)
+    let albums = a.own_albums(mut p)
+    let n = albums.len()
+    albums.truncate(8)
+    a.rail(mut p, Sect { id: "library:albums", name: "Albums", many: "$n", to: .Some(.Part(.Albums)), open: false, wide: WIDE }, move albums)
+    let artists = a.own_artists(mut p)
+    let n = artists.len()
+    artists.truncate(8)
+    a.rail(mut p, Sect { id: "library:artists", name: "Artists", many: "$n", to: .Some(.Part(.Artists)), open: false, wide: ROUND }, move artists)
+    let (songs, _parts) = a.by_day()
+    p.songs = move songs
+    if !p.songs.is_empty() {
+        let i = p.sects.len()
+        let peek = Peek.Covers(a.song_covers(p.songs))
+        if a.begins(mut p, Sect { id: "library:songs", name: "Songs", many: "${p.songs.len()}", peek, to: .Some(.Part(.Songs)), open: false }) {
+            for x in 0..std.num.min<u64>(5, p.songs.len()) { p.rows.push(.Song(x)) }
+        }
+        a.closes(mut p, i)
+    }
+    if a.in_library.is_empty() && a.kept.albums.is_empty() && a.kept.artists.is_empty() { a.nothing(mut p) }
+    if a.casts.folder.is_empty() { return }
+    let i = p.sects.len()
+    let top: u64 = 0
+    for d in a.casts.dirs { if d.within.is_empty() { top += 1 } }
+    if a.begins(mut p, Sect { id: "library:casts", name: "Podcasts", many: if top > 0 { count(top, "folder") } else { "" }, peek: .Mic, to: .Some(.Part(.Podcasts)), open: false }) {
+        a.cast_rows(mut p, "", 1)
+    }
+    a.closes(mut p, i)
+}
+
+/// What an artist's page is made of: the owner's songs, what a catalogue has, and how that stands.
+struct Works {
+    name: str
+    own: Vec<u64> = []
+    theirs: Vec<u64> = []
+    records: Vec<bloodbeat.sources.Album> = []
+    alike: Vec<bloodbeat.sources.Artist> = []
+    waits: bool = false
+    /// The rest could not be had.
+    failed: bool = false
+}
+
+/// One part of the artist, `Page.piece`, and which there are.
+fn App.artist_rows(a: App, mut p: Page, move w: Works) {
+    p.rows.push(.Head)
+    let best = a.placed(w.theirs.clone(), w.own.clone())
+    best.truncate(w.theirs.len())
+    let popular = a.topped([], move best)
+    let (albums, singles, own) = a.records(mut p, w.name, std.mem.take(mut w.records))
+    p.artists = w.alike.clone()
+    if !w.own.is_empty() { p.pieces.push(.Yours) }
+    if !popular.is_empty() || w.waits { p.pieces.push(.Popular) }
+    let full = albums.any({ t => t is .FarAlbum(_) }) || !w.failed
+    if full && (!albums.is_empty() || w.waits) { p.pieces.push(.Albums) }
+    if !singles.is_empty() || w.waits { p.pieces.push(.Singles) }
+    if !w.alike.is_empty() { p.pieces.push(.Similar) }
+    if !p.pieces.is_empty() && !p.pieces.contains(p.piece) { p.piece = if p.pieces.contains(Piece.Popular) { .Popular } else { p.pieces[0] } }
+    p.says = if w.waits { "Fetching the rest…" } else if w.failed { "Only what is on this phone" } else {
+        let parts: Vec<str> = []
+        if !albums.is_empty() { parts.push(count(albums.len(), "album")) }
+        if !singles.is_empty() { parts.push(if singles.len() == 1 { "1 single or EP" } else { "${singles.len()} singles and EPs" }) }
+        if parts.is_empty() { if w.own.is_empty() { "" } else { count(w.own.len(), "song") } } else { std.text.join(parts, ", ") }
+    }
+    // Play and Shuffle are for the popular ones, but on one's own for those.
+    p.songs = if popular.is_empty() || (p.piece == .Yours && !w.own.is_empty()) { std.mem.take(mut w.own) } else { move popular }
+    if !p.pieces.is_empty() {
+        match p.piece {
+            .Yours => {
+                let n = if p.whole { p.songs.len() } else { std.num.min<u64>(YOURS, p.songs.len()) }
+                for i in 0..n { p.rows.push(.Song(i)) }
+                if n < p.songs.len() { p.rows.push(.More(p.songs.len() - n)) }
+                if !own.is_empty() {
+                    p.rows.push(.Yours)
+                    tiled(mut p, [Tile.Album(i) for i in own], 2)
+                }
+            }
+            .Popular => {
+                if !w.theirs.is_empty() { for i in 0..p.songs.len() { p.rows.push(.Song(i)) } }
+                let coming: u64 = if !w.waits { 0 } else if w.theirs.is_empty() { 6 } else { 1 }
+                for _i in 0..coming { p.rows.push(.Wait) }
+            }
+            .Albums => if albums.is_empty() { p.rows.push(.Squares(2)) } else { tiled(mut p, move albums, 2) }
+            .Singles => if singles.is_empty() { p.rows.push(.Squares(3)) } else { tiled(mut p, move singles, 3) }
+            .Similar => tiled(mut p, [Tile.FarArtist(i) for i in 0..p.artists.len()], 3)
+        }
+    }
+    if w.failed { a.nothing(mut p) }
+}
+
+/// What stands under an album's or a playlist's head: the songs, and of an album what else is known.
+fn App.songs_part(a: App, mut p: Page, id: str, waits: bool) {
+    if p.songs.is_empty() && !waits { return }
+    let i = p.sects.len()
+    let many = if p.songs.is_empty() { "" } else { "${p.songs.len()}" }
+    if a.begins(mut p, Sect { id: id.clone(), name: "Songs", many, peek: .Says(a.long(p.songs)) }) {
+        for x in 0..p.songs.len() { p.rows.push(.Song(x)) }
+        if waits { p.rows.push(.Wait) }
+    }
+    a.closes(mut p, i)
+}
+
+fn App.album_parts(a: App, mut p: Page) {
+    if p.songs.is_empty() { return }
+    let tall = a.about_height(p.place)
+    if tall > 0 {
+        let about = a.about_of(p.place)
+        let says: Vec<str> = []
+        if !about.genres.is_empty() { says.push(about.genres[0].clone()) }
+        if !about.label.is_empty() { says.push(about.label.clone()) }
+        if says.is_empty() && about.date.len() >= 4 { says.push(about.date[0..4].clone()) }
+        let i = p.sects.len()
+        if a.begins(mut p, Sect { id: "album:about", name: "About", peek: .Says(std.text.join(says, ", ")), open: false }) { p.rows.push(.About(tall)) }
+        a.closes(mut p, i)
+    }
+    // What is known of the artist already: nothing is asked for this.
+    let by = a.head_by(p.place)
+    if by.is_empty() { return }
+    let known: Vec<bloodbeat.sources.Album> = []
+    if a.wholes.get_view("artist $by") is .Some(w) { for x in w.albums { known.push(x.clone()) } }
+    for s in a.shelves.values_view() { if s.kind == "artist" && s.name == by { for x in s.albums { known.push(x.clone()) } } }
+    let (albums, singles, _own) = a.records(mut p, by, move known)
+    let title = a.head_name(p.place)
+    let them: Vec<Tile> = []
+    for t in albums { them.push(t) }
+    for t in singles { them.push(t) }
+    them.retain({ t => bloodbeat.sources.deezer.standing(title, match t { .Album(x) => a.albums[x].title.clone(), .FarAlbum(x) => p.albums[x].title.clone(), _ => "" }) < 2 })
+    them.truncate(7)
+    a.rail(mut p, Sect { id: "album:by", name: "More by $by", to: .Some(.Who(.Head)), open: false, wide: WIDE }, move them)
+}
+
+/// The part that row `r` is in, the innermost one; not for its own row.
+fn within(p: Page, r: u64) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..p.sects.len() { if p.sects[i].at < r && r < p.sects[i].end { found = .Some(i) } }
+    found
+}
+
+/// How far from the edge what is in a directory begins.
+fn inset(deep: u64) -> f32 { SIDES + IN * deep.to_f32() }
+
+/// The row of a part was tapped: it opens, or folds up.
+fn App.fold_tap(mut a: App, i: u64) {
+    if a.open() { return a.shut() }
+    let n = a.pages.len() - 1
+    if i >= a.pages[n].sects.len() { return }
+    let (id, open) = (a.pages[n].sects[i].id.clone(), a.pages[n].sects[i].open)
+    let to = !a.opened(id, open)
+    a.unrolls([id.clone()], to)
+    if !to { return }
+    // What opens comes into view, but its own row stays.
+    let p = a.pages.view_of()[n]
+    for s in p.sects {
+        if s.id != id { continue }
+        let y: f32 = 0.0
+        for r in 0..s.at { y += p.talls[r] }
+        let end = y
+        for r in s.at..s.end { end += a.tall(p, p.rows[r]) }
+        let room = a.room(p.place)
+        let stay = y - std.num.max<f32>(a.top - a.above(p.place), 0.0) - 8.0
+        let want = ui.engine.height_units(std.num.max<f32>(std.num.min<f32>(end + 8.0 - room, stay), 0.0))
+        if want > a.unroll.from { a.unroll.to = want }
+        return
+    }
+}
+
+/// These parts of the page on top begin to open, or to fold up.
+fn App.unrolls(mut a: App, move ids: Vec<str>, open: bool) {
+    a.loosen()
+    for id in ids { a.keep_open(id, open) }
+    a.wishes.push(.Keep)
+    let at = a.pages[a.pages.len() - 1].list.offset()
+    a.unroll = Unroll { ids: move ids, at: Fold {}, from: at, to: at }
+    a.unroll.at.go(1.0, a.clock)
+    a.lay()
+}
+
+/// The page's own parts, and whether any stands open.
+fn App.foldable(a: App) -> (Vec<str>, bool) {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let ids: Vec<str> = []
+    let some = false
+    for s in p.sects {
+        if s.deep > 0 { continue }
+        ids.push(s.id.clone())
+        if a.opened(s.id, s.open) { some = true }
+    }
+    (move ids, some)
+}
+
+/// What the picture in a head is remembered by; nothing where a page has none.
+fn App.head_id(a: App, place: Place) -> str {
+    if a.artist_page(place) { "artist:head" } else if a.album_page(place) { "album:head" } else if place is .List(_) | .Far(_) { "list:head" } else { "" }
+}
+
+/// Fold all and Open all; where a page has no parts, its picture.
+fn App.fold_all(mut a: App) {
+    let (ids, some) = a.foldable()
+    if ids.is_empty() {
+        let id = a.head_id(a.top_place())
+        if id.is_empty() { return }
+        let to = !a.opened(id, true)
+        a.unrolls([move id], to)
+    } else {
+        a.unrolls(move ids, !some)
+        if !some { return }
+    }
+    // From the page's top, where the names of the parts are.
+    let n = a.pages.len() - 1
+    let _ = a.pages[n].list.scroll_to(0)
+    a.unroll.from = 0
+    a.unroll.to = 0
+}
+
+/// A frame of it. True while anything moves.
+fn App.unrolling(mut a: App, still: bool) -> bool {
+    if !a.unroll.at.tick(a.clock, still) { return false }
+    if a.unroll.at.still() {
+        let to = a.unroll.to
+        let moved = to != a.unroll.from
+        a.unroll = Unroll {}
+        if a.naming is .None { a.lay() }
+        if moved { let n = a.pages.len() - 1; let _ = a.pages[n].list.scroll_to(to) }
+        return true
+    }
+    a.reroom()
+    if a.unroll.to != a.unroll.from {
+        let y = a.unroll.from + ((a.unroll.to - a.unroll.from).to_f32() * a.unroll.at.at).to_i64()
+        let n = a.pages.len() - 1
+        let _ = a.pages[n].list.scroll_to(y)
+    }
+    true
+}
+
+/// The heights of a page's rows, those of parts on their way cut at what is out of them.
+fn App.talls(a: App, p: Page) -> Vec<f32> {
+    let out = [a.tall(p, r) for r in p.rows]
+    if a.unroll.ids.is_empty() { return out }
+    // The inner ones first.
+    for k in 0..p.sects.len() {
+        let s = p.sects.view_of()[p.sects.len() - 1 - k]
+        if !a.unroll.ids.contains(s.id) { continue }
+        let whole: f32 = 0.0
+        for r in s.at + 1..s.end { whole += out[r] }
+        let left = std.num.min<f32>(whole, a.height) * a.openness(s.id, s.open)
+        for r in s.at + 1..s.end {
+            out[r] = std.num.min<f32>(out[r], left)
+            left = std.num.max<f32>(left - out[r], 0.0)
+        }
+    }
+    out
+}
+
+/// The most a sideways row can be slid.
+fn App.rail_end(a: App, s: Sect) -> f32 { std.num.max<f32>(2.0 * SIDES + s.count.to_f32() * (s.wide + GAP) - GAP - a.width, 0.0) }
+
+/// The tiles of a sideways row that are in view: the first, and the one after the last.
+fn App.rail_shown(a: App, s: Sect) -> (u64, u64) {
+    let step = s.wide + GAP
+    let first = (std.num.max<f32>(s.along - SIDES, 0.0) / step).to_u64()
+    let end = ((s.along + a.width - SIDES) / step).to_u64() + 1
+    (std.num.min<u64>(first, s.count - 1), std.num.min<u64>(end, s.count))
+}
+
+/// The finger drags, or what it dragged glides on; `dx` is to the right. A sideways row under the finger takes it, if it began
+/// more to the side than up or down. True when anything moved.
+pub fn App.pull(mut a: App, dx: f32, dy: f32) -> bool {
+    if !a.pulled && (dx != 0.0 || dy != 0.0) {
+        a.pulled = true
+        a.pulls = ""
+        let free = a.finger is .Off && a.picking is .None && a.naming is .None && !a.open()
+        if free && dx.abs() > dy.abs() && a.row_at(a.y) is .Some(r) {
+            let p = a.pages.view_of()[a.pages.len() - 1]
+            if p.rows[r] is .Rail(i) { a.pulls = p.sects[i].id.clone() }
+        }
+    }
+    if a.pulls.is_empty() { return a.scroll(dy) }
+    let n = a.pages.len() - 1
+    for i in 0..a.pages[n].sects.len() {
+        if a.pages[n].sects[i].id != a.pulls { continue }
+        let was = a.pages[n].sects[i].along
+        let to = std.num.clamp<f32>(was - dx, 0.0, a.rail_end(a.pages[n].sects[i]))
+        a.pages[n].sects[i].along = to
+        return to != was
+    }
+    false
+}
+
+fn sect_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
+    let s = p.sects.view_of()[i]
+    let h = a.tall(p, p.rows[r])
+    let open = a.openness(s.id, s.open)
+    let to = a.opened(s.id, s.open)
+    let size: f32 = if s.deep > 0 { 18.0 } else { 20.0 }
+    let sign: f32 = if s.dir { 31.0 } else { 0.0 }
+    // The arrow's place at the end.
+    let end: f32 = 10.0 + 32.0
+    v.stack_ix(r, ui.Box { h: .Fixed(h), style: look.row }) { mut v =>
+        let left = inset(s.deep)
+        let room = std.num.max<f32>(a.width - left - end - sign, 0.0)
+        let many = if s.many.is_empty() { 0.0 } else { v.measure_text(s.many, ui.Font.sized(14.0, ui.FACE_REGULAR)) + 10.0 }
+        let faces: u64 = match s.peek { .Covers(all) | .Faces(all) => all.len(), _ => 0 }
+        let said: str = match s.peek { .Says(t) => t.clone(), _ => "" }
+        let pictures: f32 = if faces > 0 { faces.to_f32() * (PEEK + 3.0) } else if s.peek == .Mic { 24.0 } else { 0.0 }
+        // The name goes before what is only a hint of the rest.
+        let name = std.num.min<f32>(v.measure_text(s.name, ui.Font.sized(size, ui.FACE_BOLD)) + 1.0, std.num.max<f32>(room - many - pictures - 9.0, 0.0))
+        let rest = std.num.max<f32>(room - name - many - 9.0, 0.0)
+        v.row("mark", ui.Box { h: .Fixed(h), align: .Center, pad: ui.Insets { left, top: 0.0, right: 10.0, bottom: 0.0 } }) { mut v =>
+            if s.dir { v.col("sign", ui.Box { w: .Fixed(sign) }) { mut v => sign_in(mut v, .Folder, 22.0, look.ink.soft) } }
+            line(mut v, "name", s.name, name, 26.0, WHITE, size, ui.FACE_BOLD)
+            if many > 0.0 { v.row("many", ui.Box { w: .Fixed(many), h: .Fixed(20.0), pad: ui.Insets { left: 9.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v => line(mut v, "n", s.many, many - 9.0, 18.0, look.ink.soft, 14.0, ui.FACE_REGULAR) } }
+            v.spacer("between", .Fill, .Fixed(1.0))
+            if open < 1.0 {
+                let fades = v.style(ui.Style { opacity: 1.0 - open })
+                v.row("peek", ui.Box { w: .Hug, h: .Fixed(PEEK), gap: 3.0, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 3.0, bottom: 0.0 }, style: fades }) { mut v =>
+                    match s.peek {
+                        .Covers(all) => for k in 0..all.len() { framed(a, mut v, "$k", .Row, all[k], PEEK, look.square, look) }
+                        .Faces(all) => {
+                            let round = v.style(ui.Style { corners: .Circle, clip_children: true })
+                            for k in 0..all.len() { framed(a, mut v, "$k", .Row, all[k], PEEK, round, look) }
+                        }
+                        .Says(_) => {
+                            let wide = std.num.min<f32>(v.measure_text(said, ui.Font.sized(14.0, ui.FACE_REGULAR)) + 1.0, std.num.max<f32>(rest - 6.0, 0.0))
+                            if !said.is_empty() { line(mut v, "says", said, wide, 18.0, look.ink.soft, 14.0, ui.FACE_REGULAR) }
+                        }
+                        .Mic => sign_in(mut v, .Podcast, 22.0, look.ink.soft)
+                        .None => {}
+                    }
+                }
+            }
+            v.col("arrow", ui.Box { w: .Fixed(32.0), align: .Center }) { mut v => arrow_in(mut v, open, 22.0, WHITE) }
+        }
+        v.decorative()
+        v.button_box("press", if s.many.is_empty() { s.name.clone() } else if s.dir { "${s.name}, ${s.many} episodes" } else { "${s.name}, ${s.many}" }, .Fill, .Fixed(h), look.press, .Sect(i))
+        v.describe(if to { ui.EXPANDED } else { 0 }, if to { "open" } else { "folded" })
+        if to && s.to is .Some(msg) {
+            v.row("all", ui.Box { h: .Fixed(h), align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: end + 4.0, bottom: 0.0 } }) { mut v =>
+                v.stack("all", ui.Box { w: .Fixed(56.0), h: .Fixed(48.0) }) { mut v =>
+                    linked(mut v, "All", 56.0, 48.0, true, look)
+                    v.button_box("press", "All of ${s.name}", .Fixed(56.0), .Fixed(48.0), look.press, msg)
+                }
+            }
+        }
+    }
+}
+
+/// A word to press, with a line under it in the page's colour, at the end of its place or at its start.
+fn linked(mut v: ui.View<Msg>, says: str, w: f32, h: f32, end: bool, look: Look) {
+    let wide = std.num.min<f32>(v.measure_text(says, ui.Font.sized(14.0, ui.FACE_MEDIUM)) + 1.0, w)
+    v.col("mark", ui.Box { w: .Fixed(w), h: .Fixed(h), justify: .Center, align: if end { .End } else { .Start }, pad: ui.Insets { left: 0.0, top: 3.0, right: if end { 6.0 } else { 0.0 }, bottom: 0.0 } }) { mut v =>
+        line(mut v, "says", says, wide, 18.0, WHITE, 14.0, ui.FACE_MEDIUM)
+        v.spacer("gap", .Fill, .Fixed(2.0))
+        let under = v.style(ui.Style { bg: fill(look.ink.lit) })
+        v.rect("under", ui.Box { w: .Fixed(wide), h: .Fixed(1.5), style: under })
+    }
+    v.decorative()
+}
+
+/// More of what stands here.
+fn more_row(a: App, mut v: ui.View<Msg>, r: u64, n: u64, look: Look) {
+    let says = "Show $n more"
+    let wide = v.measure_text(says, ui.Font.sized(14.0, ui.FACE_MEDIUM)) + 1.0
+    v.row_ix(r, ui.Box { h: .Fixed(48.0), pad: ui.Insets.xy(SIDES, 0.0), style: look.row }) { mut v =>
+        v.stack("more", ui.Box { w: .Fixed(wide), h: .Fixed(48.0) }) { mut v =>
+            linked(mut v, says, wide, 48.0, false, look)
+            v.button_box("press", says, .Fixed(wide), .Fixed(48.0), look.press, .Further)
+        }
+    }
+}
+
+fn rail_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
+    let s = p.sects.view_of()[i]
+    let h = a.tall(p, p.rows[r])
+    let (first, end) = a.rail_shown(s)
+    // Held by its last tile's far edge, so that the first may be half out of sight.
+    let edge = SIDES + end.to_f32() * (s.wide + GAP) - GAP - s.along
+    let clip = v.style(ui.Style { bg: .Some(ui.Color.clear()), clip_children: true })
+    v.stack_ix(r, ui.Box { h: .Fixed(h), style: clip }) { mut v =>
+        v.row("tiles", ui.Box { w: .Fixed(std.num.max<f32>(edge, 1.0)), h: .Fixed(h), gap: GAP, justify: .End, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            for k in s.from + first..s.from + end { tile(a, mut v, p, k, s.wide, h - 2.0, look) }
+        }
+    }
+}
+
+/// Tiles still on their way: their places, breathing.
+fn squares_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, across: u64, look: Look) {
+    let side = a.side(across)
+    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), pad: ui.Insets { left: SIDES, top: 4.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
+        let drift: ui.canvas.Drift = if a.reduced { .Still } else { .Breathe { period_ns: 2_600_000_000, low: 0.45 } }
+        v.canvas("waits", ui.Size { w: std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), h: side }) { mut c, _time =>
+            for k in 0..across {
+                let x = k.to_f32() * (side + GAP)
+                c.line(at(x, side / 2.0, 1.0), at(x + side, side / 2.0, 1.0), ui.canvas.StrokeStyle { width: side, ink: ui.Color.from_rgb(look.ink.up, 1.0), drift })
+            }
+        }
+    }
+}
+
+/// A word over the tiles that follow it.
+fn yours_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
+    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, .Yours)), align: .End, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 10.0 }, style: look.row }) { mut v =>
+        line(mut v, "name", "Albums of yours", std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), 26.0, WHITE, 20.0, ui.FACE_BOLD)
+    }
+}
+
+/// While a playlist's order is changed: what to do, and the way out of it.
+fn order_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
+    let h = a.tall(p, .Order)
+    let bed = v.style(ui.Style { bg: fill(mixed(look.ink.top, WHITE, 0.12)), radius: CORNER })
+    v.row_ix(r, ui.Box { h: .Fixed(h), gap: 12.0, align: .Center, pad: ui.Insets { left: SIDES, top: 0.0, right: 12.0, bottom: 8.0 }, style: look.row }) { mut v =>
+        line(mut v, "says", "Drag the lines to change the order.", std.num.max<f32>(a.width - SIDES - 12.0 - 12.0 - 104.0, 0.0), 20.0, look.ink.soft, 14.0, ui.FACE_REGULAR)
+        v.stack("done", ui.Box { w: .Fixed(104.0), h: .Fixed(48.0), style: bed }) { mut v =>
+            v.row("mark", ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+                sign_in(mut v, .Tick, 22.0, WHITE)
+                let word = ink(mut v, WHITE, 16.0, ui.FACE_SEMIBOLD, .Left)
+                v.text_box("says", "Done", .Hug, .Fixed(21.0), word)
+            }
+            v.decorative()
+            v.button_box("press", "Done", .Fixed(104.0), .Fixed(48.0), look.press, .Do(.Order))
+        }
+    }
+}
+
+/// The parts of an artist, over what can be done with the page; the one that shows has a light ground.
+fn pieces_row(a: App, mut v: ui.View<Msg>, look: Look) {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let n = std.num.max<u64>(p.pieces.len(), 1).to_f32()
+    let wide = std.num.max<f32>(a.width - 12.0, 0.0) / n
+    v.row("pieces", ui.Box { h: .Fixed(PIECES), pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+        for piece in p.pieces {
+            let on = piece == p.piece
+            let name = piece.name()
+            v.stack(name, ui.Box { w: .Fixed(wide), h: .Fixed(PIECES) }) { mut v =>
+                let word = std.num.min<f32>(v.measure_text(name, ui.Font.sized(14.0, ui.FACE_MEDIUM)) + 13.0, wide)
+                v.row("mark", ui.Box { h: .Fixed(PIECES), align: .Center, justify: .Center }) { mut v =>
+                    let bed = v.style(ui.Style { bg: fill(if on { mixed(look.ink.ground, WHITE, 0.14) } else { look.ink.ground }), radius: 4.0 })
+                    v.col("bed", ui.Box { w: .Fixed(word), h: .Fixed(33.0), justify: .Center, style: bed }) { mut v =>
+                        let says = ink(mut v, if on { WHITE } else { look.ink.soft }, 14.0, ui.FACE_MEDIUM, .Center)
+                        v.text_box("says", name, .Fill, .Fixed(18.0), says)
+                    }
+                }
+                v.decorative()
+                v.button_box("press", name, .Fixed(wide), .Fixed(PIECES), look.press, .Piece(piece))
+                v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            }
+        }
+    }
+}

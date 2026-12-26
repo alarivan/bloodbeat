@@ -1,36 +1,19 @@
-/// How podcasts are drawn: directories and episodes.
+/// How an episode is drawn.
 namespace bloodbeat.core
 
-/// A directory: its sign, its name, and how many episodes are in it.
-fn dir_row(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
-    let d = a.casts.dirs.view_of()[i]
-    let says = count(d.count, "episode")
-    let wide = std.num.max<f32>(a.width - 2.0 * SIDES - COVER - 12.0, 0.0)
-    v.stack_at("dir", i, ui.Box { h: .Fixed(ROW), style: look.row }) { mut v =>
-        v.row("mark", ui.Box { h: .Fixed(ROW), gap: 12.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
-            v.col("sign", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), align: .Center, justify: .Center }) { mut v => sign_in(mut v, .Folder, 26.0, look.ink.soft) }
-            v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
-                line(mut v, "name", d.name, wide, 21.0, WHITE, 16.0, ui.FACE_REGULAR)
-                line(mut v, "count", says, wide, 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR)
-            }
-        }
-        v.decorative()
-        v.button_box("press", "${d.name}, $says", .Fill, .Fixed(ROW), look.press, .Dir(i))
-    }
-}
-
 /// An episode, `i` its place in the page's songs: its title, what is left of it and how far it is, and the bin.
-fn episode_row(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
-    let song = a.pages.view_of()[a.pages.len() - 1].songs[i]
+fn episode_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
+    let song = p.songs[i]
+    let left = if within(p, r) is .Some(k) && p.sects[k].dir { inset(p.sects[k].deep + 1) } else { SIDES }
     let t = a.tracks.view_of()[song]
     let .Some(n) = a.episode_at(t.id) else { return }
     let e = a.casts.episodes.view_of()[n]
     let status = e.status()
     let lit = a.playing is .Some(x) && x == song
-    let wide = std.num.max<f32>(a.width - SIDES - COVER - 24.0 - 48.0 - 4.0, 0.0)
+    let wide = std.num.max<f32>(a.width - left - COVER - 24.0 - 48.0 - 4.0, 0.0)
     v.row_at("episode", i, ui.Box { h: .Fixed(ROW), pad: ui.Insets { left: 0.0, top: 0.0, right: 4.0, bottom: 0.0 }, style: look.row }) { mut v =>
         v.stack("main", ui.Box { w: .Fill, h: .Fixed(ROW) }) { mut v =>
-            v.row("mark", ui.Box { h: .Fixed(ROW), gap: 12.0, align: .Center, pad: ui.Insets { left: SIDES, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.row("mark", ui.Box { h: .Fixed(ROW), gap: 12.0, align: .Center, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.stack("sign", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v => blank(mut v, if lit { .Bars } else { .Podcast }, COVER, look) }
                 v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
                     line(mut v, "title", t.title, wide, 21.0, if lit { look.ink.lit } else { WHITE }, 16.0, ui.FACE_REGULAR)
