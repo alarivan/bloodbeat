@@ -202,7 +202,7 @@ final class Podcasts {
                             left.add(id);
                             all.add(new Dir(id, name, dir));
                         }
-                    } else if (Rules.audio(name, mime)) {
+                    } else if (Rules.playable(name, mime)) {
                         episodes.add(new Episode("cast:" + id, Rules.title(name), dir, c.getLong(4) + " " + c.getLong(3)));
                         full.add(dir);
                     }
@@ -467,7 +467,7 @@ final class Podcasts {
         String[] columns = {Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS};
         ContentResolver resolver = app.getContentResolver();
         try (Cursor c = resolver.query(file, columns, null, null, null)) {
-            return c != null && c.moveToNext() && Rules.audio(c.getString(0), c.getString(1))
+            return c != null && c.moveToNext() && Rules.playable(c.getString(0), c.getString(1))
                     && (c.getInt(2) & Document.FLAG_SUPPORTS_DELETE) != 0 && DocumentsContract.deleteDocument(resolver, file);
         } catch (FileNotFoundException | RuntimeException e) {
             Log.w("bloodbeat", "episode not deleted", e);
@@ -488,11 +488,11 @@ final class Podcasts {
             return length > 0 && ms + 15_000 >= length ? HEARD : ms;
         }
 
-        /** By its type or its ending. Playlists call themselves sound too. */
-        static boolean audio(String name, String mime) {
+        /** Sound or video, by its type or its ending. Playlists call themselves sound too. */
+        static boolean playable(String name, String mime) {
             if (name == null || mime == null || mime.equals(Document.MIME_TYPE_DIR)) return false;
             return mime.equals("application/ogg") || mime.startsWith("audio/") && !mime.contains("url") && !mime.contains("scpl") && !mime.contains("midi")
-                    || name.matches("(?i).*\\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav)");
+                    || mime.startsWith("video/") || name.matches("(?i).*\\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav|mka|mkv|mp4|m4v|webm|mov)");
         }
 
         /** Hidden ones, and what desktops leave of the trash on a card. */

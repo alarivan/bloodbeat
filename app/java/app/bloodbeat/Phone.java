@@ -20,7 +20,7 @@ final class Phone {
             REFUSED = 10, KEYBOARD = 11;
     /** What it asks. */
     private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7, JUMP = 8, REPEAT = 9,
-            AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13;
+            AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14, SOUND_ONLY = 15;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static volatile BloodView view;
     /** Kept after the screen is gone: what Blood still has to write must get written. */
@@ -147,6 +147,8 @@ final class Phone {
                 tint();
             } else if (what == SPEAKER && screen != null) screen.speaker();
             else if (what == ASK_PODCASTS && screen != null) screen.askPodcasts();
+            else if (what == VIDEO) Video.at(value);
+            else if (what == SOUND_ONLY) Playback.soundOnly(value != 0);
         });
     }
 }

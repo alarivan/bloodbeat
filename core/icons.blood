@@ -2,7 +2,7 @@
 namespace bloodbeat.core
 
 @derive(Copy, Eq)
-enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Undo, Search, Settings, Wipe, Phone, Speaker, Queue, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast }
+enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Undo, Search, Settings, Wipe, Phone, Speaker, Queue, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Headphones }
 
 /// Draws `sign`, `size` dp a side; `faint` where it has nothing to do.
 fn icon(mut v: ui.View<Msg>, sign: Sign, size: f32, faint: bool, look: Look) {
@@ -101,6 +101,11 @@ fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) {
                 path(mut c, [8.5, 20.5, 15.5, 20.5], k, pen)
             }
             // A loudspeaker: its box, the large cone under the small one.
+            .Headphones => {
+                c.cubic_bezier(at(4.0, 15.0, k), at(4.0, 2.0, k), at(20.0, 2.0, k), at(20.0, 15.0, k), pen)
+                path(mut c, [4.0, 13.5, 8.0, 13.5, 8.0, 20.0, 4.0, 20.0, 4.0, 13.5], k, pen)
+                path(mut c, [16.0, 13.5, 20.0, 13.5, 20.0, 20.0, 16.0, 20.0, 16.0, 13.5], k, pen)
+            }
             .Speaker => {
                 path(mut c, [5.0, 3.0, 19.0, 3.0, 19.0, 21.0, 5.0, 21.0, 5.0, 3.0], k, pen)
                 circle(mut c, 12.0, 14.5, 4.0, k, pen)

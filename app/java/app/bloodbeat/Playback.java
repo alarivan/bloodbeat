@@ -39,6 +39,7 @@ final class Playback {
     private static DefaultMediaSourceFactory local;
     /** Kept for a player made later. */
     private static int repeating = Player.REPEAT_MODE_OFF;
+    private static boolean soundOnly;
 
     private Playback() {}
 
@@ -114,6 +115,13 @@ final class Playback {
         Util.handlePlayButtonAction(player);
     }
 
+    /** Video episodes are heard only: their pictures are not decoded. Kept for a player made later. */
+    static void soundOnly(boolean on) {
+        soundOnly = on;
+        if (player != null) player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, on).build());
+    }
+
     /** As Blood has it: 0 off, 1 all, 2 one. */
     static void repeat(int mode) {
         repeating = mode == 1 ? Player.REPEAT_MODE_ALL : mode == 2 ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF;
@@ -149,11 +157,13 @@ final class Playback {
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true);
         player.setHandleAudioBecomingNoisy(true);
         player.setWakeMode(C.WAKE_MODE_LOCAL);
+        soundOnly(soundOnly);
         // Where each episode was left, and its stop at its end.
         Podcasts.follow(player);
         player.addListener(new Player.Listener() {
             @Override public void onEvents(Player p, Player.Events events) {
                 tell();
+                Video.show();
             }
 
             @Override public void onMediaItemTransition(MediaItem song, int reason) {
@@ -276,7 +286,9 @@ final class Playback {
         boolean last = player.getRepeatMode() != Player.REPEAT_MODE_ONE && !player.hasNextMediaItem();
         Phone.tell(Phone.NOW, ByteBuffer.allocate(28 + named + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
                 .putLong(Math.max(0, player.getCurrentPosition())).putLong(length == C.TIME_UNSET ? 0 : length)
-                .put((byte) (on ? 1 : 0)).put((byte) (last ? 1 : 0)).put((byte) (waits ? 1 : 0))
+                // Whether it has a picture, decoded or not, rides with whether it plays.
+                .put((byte) ((on ? 1 : 0) | (player.getCurrentTracks().containsType(C.TRACK_TYPE_VIDEO) ? 2 : 0)))
+                .put((byte) (last ? 1 : 0)).put((byte) (waits ? 1 : 0))
                 .put((byte) named).put(source, 0, named).put(id).array());
         if (player.isPlaying()) main.postDelayed(telling, TELL_MS);
     }

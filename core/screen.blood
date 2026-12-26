@@ -618,14 +618,8 @@ fn player(a: App, mut v: ui.View<Msg>, look: Look) {
     let t = a.tracks.view_of()[i]
     let title = ink(mut v, TEXT, 26.0, ui.FACE_LIGHT, .Left)
     let artist = ink(mut v, SOFT, 16.0, ui.FACE_REGULAR, .Left)
-    // On a low screen the cover gives way to the words; upright, to the line being sung too.
-    let line: f32 = if a.height > a.width { 48.0 } else { 0.0 }
-    let modes: f32 = if a.mixes() { BUTTONS } else { 0.0 }
-    let side = std.num.max<f32>(std.num.min<f32>(a.width, a.room(.Player) - 110.0 - line - modes), 0.0)
-    // The words stand clear of the open menu where there is room for it.
-    let free = std.num.max<f32>(a.room(.Player) - side - 110.0 - modes, 0.0)
-    let under = std.num.min<f32>(free, 2.0 * MENU - modes)
-    v.spacer("above", .Fill, .Fixed(free - under))
+    let (over, side, under) = a.cover_place()
+    v.spacer("above", .Fill, .Fixed(over))
     v.row("cover", ui.Box { h: .Fixed(side), justify: .Center }) { mut v =>
         // The row's small one stands in until the large one is here.
         let size: Size = if a.covers.contains(picture(.Large, t.cover)) { .Large } else { .Row }
@@ -670,7 +664,51 @@ fn player(a: App, mut v: ui.View<Msg>, look: Look) {
             marked(mut v, "repeat", sign, false, a.repeat != .Off, .Do(.Repeat), name, look)
         }
     }
+    if a.watches() {
+        // A video episode: its picture can be left out. In words, so that it is not to be looked for.
+        v.row("sound", ui.Box { h: .Fixed(BUTTONS), align: .Center, justify: .Center }) { mut v =>
+            let on = a.kept.sound_only
+            v.stack("only", ui.Box { w: .Fixed(160.0), h: .Fixed(BUTTONS) }) { mut v =>
+                if on { underline(mut v, 44.0, look) }
+                v.row("mark", ui.Box { h: .Fixed(BUTTONS), gap: 10.0, align: .Center, justify: .Center }) { mut v =>
+                    icon(mut v, .Headphones, 26.0, false, look)
+                    v.text_box("says", "Audio only", .Hug, .Fixed(20.0), look.title)
+                    v.decorative()
+                }
+                v.button_box("press", if on { "Audio only, on" } else { "Audio only, off" }, .Fixed(160.0), .Fixed(BUTTONS), look.press, .AudioOnly)
+                if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
+            }
+        }
+    }
 }
+
+/// The player's cover: the room over it and its side, then the room under its words for the line being sung.
+fn App.cover_place(a: App) -> (f32, f32, f32) {
+    // On a low screen the cover gives way to the words; upright, to the line being sung too.
+    let line: f32 = if a.height > a.width { 48.0 } else { 0.0 }
+    let modes: f32 = if a.mixes() || a.watches() { BUTTONS } else { 0.0 }
+    let side = std.num.max<f32>(std.num.min<f32>(a.width, a.room(.Player) - 110.0 - line - modes), 0.0)
+    // The words stand clear of the open menu where there is room for it.
+    let free = std.num.max<f32>(a.room(.Player) - side - 110.0 - modes, 0.0)
+    let under = std.num.min<f32>(free, 2.0 * MENU - modes)
+    (free - under, side, under)
+}
+
+/// Where an episode's picture may be drawn over the player's cover, for the phone to do: x, y, width and height in whole
+/// dp, 16 bits each from the lowest. 0 wherever it would cover something, or there is no episode under it.
+pub fn App.video_at(a: App) -> u64 {
+    let .Some(i) = a.playing else { return 0 }
+    if !(a.top_place() is .Player) || !is_cast(a.tracks[i].id) || a.kept.sound_only || a.open() || !a.fold.still() || a.held is .Some(_) || a.naming is .Some(_) { return 0 }
+    let (over, side, _) = a.cover_place()
+    if side < 1.0 { return 0 }
+    let x = ((a.width - side) / 2.0).to_u64()
+    let y = (a.above(.Player) + over).to_u64()
+    let s = side.to_u64()
+    x + y * 0x1_0000 + s * 0x1_0000_0000 + s * 0x1_0000_0000_0000
+}
+
+/// Whether what plays is an episode with a picture, which may be left out.
+fn App.watches(a: App) -> bool { a.picture && a.playing is .Some(i) && is_cast(a.tracks[i].id) }
 
 /// Whether the player has Shuffle and Repeat: episodes are heard in their own order, one at a time.
 fn App.mixes(a: App) -> bool { a.playing is .Some(i) && !is_cast(a.tracks[i].id) }

@@ -207,3 +207,35 @@ test "an episode's directory is opened from what plays" {
     a.to_cast("cast:Show/Ep 9")
     assert a.top_place() is .Cast("Show")
 }
+
+test "an episode's picture has a place only on the player, and gives way to the menu" {
+    let a = casting("Show")?
+    does(mut a, .Song(place_of(a, "cast:Show/Ep 9")))
+    a.fit(400.0, 900.0, 30.0, 20.0)
+    assert a.video_at() == 0
+    a.go(.Player)
+    let at = a.video_at()
+    // As wide as tall, inside the screen, under the status bar.
+    let side = at / 0x1_0000_0000 % 0x1_0000
+    assert side > 200 && side <= 400 && side == at / 0x1_0000_0000_0000 && at % 0x1_0000 + side <= 400 && at / 0x1_0000 % 0x1_0000 >= 30
+    does(mut a, .Fold)
+    assert a.video_at() == 0
+}
+
+test "a video episode can be heard only, and that is remembered; nothing else has the choice" {
+    let a = casting("Show")?
+    does(mut a, .Song(place_of(a, "cast:Show/Ep 9")))
+    a.fit(400.0, 900.0, 30.0, 20.0)
+    a.go(.Player)
+    a.wishes.clear()
+    does(mut a, .AudioOnly)
+    assert !a.kept.sound_only && a.wishes.is_empty()
+    let _ = a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 0, length: 1_800_000, on: true, last: true, picture: true })
+    assert a.watches() && a.video_at() != 0
+    a.wishes.clear()
+    does(mut a, .AudioOnly)
+    assert a.kept.sound_only && a.video_at() == 0 && a.watches() && a.wishes == [.Keep, .SoundOnly(true)]
+    let again = casting("")?
+    let _ = again.recall(a.written())
+    assert again.kept.sound_only && again.wishes.contains(Wish.SoundOnly(true))
+}

@@ -92,6 +92,8 @@ pub enum Msg {
     EraseNow
     /// Where the sound comes out: Android's own choice of speakers.
     Speaker
+    /// A video episode heard only, or watched again.
+    AudioOnly
     /// All of the song's words, or away again.
     Words
     /// One of their lines.
@@ -146,6 +148,8 @@ pub enum Wish {
     Tint(u32)
     /// Show Android's choice of speakers.
     Speaker
+    /// An episode's picture is left out, not even decoded; or comes back.
+    SoundOnly(bool)
     Toggle
     Next
     Previous
@@ -185,6 +189,8 @@ pub struct Now {
     pub waits: bool = false
     /// The name of the source its sound came from, once that is known; nothing for a song on the phone.
     pub source: str = ""
+    /// It has a picture, shown or not.
+    pub picture: bool = false
 }
 
 @derive(Copy, Eq)
@@ -307,6 +313,8 @@ pub struct App {
     waits: bool = false
     /// As `Now.source`.
     source: str = ""
+    /// What plays has a picture.
+    picture: bool = false
 
     /// What was opened of the sources, by id.
     shelves: Map<str, Shelf> = Map.new()
@@ -445,6 +453,10 @@ pub fn App.now(mut a: App, now: Now) {
     a.last = now.last
     a.waits = now.waits
     a.source = now.source.clone()
+    // Shuffle's row is not there for an episode, and this takes its place: the pages make room.
+    let watched = a.watches()
+    a.picture = now.picture
+    if a.watches() != watched { a.lay() }
     a.cast_at(now)
     a.lasts(now)
     a.unplayed()
@@ -1029,6 +1041,11 @@ impl ui.App<Msg> for App {
                 }
             }
             .Set(value) => a.set_option(value)
+            .AudioOnly => if a.watches() {
+                a.kept.sound_only = !a.kept.sound_only
+                a.wishes.push(.Keep)
+                a.wishes.push(.SoundOnly(a.kept.sound_only))
+            }
             .Tint(c) => if a.open() { a.shut() } else if c != a.kept.accent {
                 a.kept.accent = c
                 a.wishes.push(.Keep)

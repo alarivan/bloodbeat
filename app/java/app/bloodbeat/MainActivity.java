@@ -23,6 +23,7 @@ public final class MainActivity extends Activity {
     }
 
     private BloodView screen;
+    private FrameLayout whole;
     /** The screen's width in dp while the keyboard is up under a window that has the keys; else 0. */
     private int typing;
 
@@ -49,6 +50,8 @@ public final class MainActivity extends Activity {
             }
         };
         whole.addView(screen);
+        Video.on(whole);
+        this.whole = whole;
         setContentView(whole);
         // Once it is attached, and ahead of the first read of the music.
         screen.post(() -> Kept.read(getApplicationContext()));
@@ -142,6 +145,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        Video.gone(whole);
         Phone.gone(this);
         super.onDestroy();
     }

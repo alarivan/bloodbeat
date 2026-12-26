@@ -30,6 +30,8 @@ struct Phone {
     /// The screen's height, in dp.
     height: f32 = 0.0
     width: f32 = 0.0
+    /// What the phone was last told of where the picture goes.
+    video: u64 = 0
     /// The finger has scrolled since it came down, so it may be carrying a song.
     scrolled: bool = false
     /// It set something down: the glide after it moves nothing.
@@ -78,6 +80,10 @@ const TINT: i32 = 11
 const SPEAKER: i32 = 12
 /// Choose the podcasts' folder.
 const ASK_PODCASTS: i32 = 13
+/// Where an episode's picture goes, as `App.video_at` has it.
+const VIDEO: i32 = 14
+/// Leave the picture out, or not.
+const SOUND_ONLY: i32 = 15
 
 /// Where `BloodView`'s scrolling stands, in three bits of `mods`: the finger's from bit 16, the glide's from bit 19.
 const ENDED: u32 = 5
@@ -236,6 +242,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 .Awake(on) => Bridge.command(AWAKE, if on { 1 } else { 0 })
                 .Tint(rgb) => Bridge.command(TINT, rgb.to_u64())
                 .Speaker => Bridge.command(SPEAKER, 0)
+                .SoundOnly(on) => Bridge.command(SOUND_ONLY, if on { 1 } else { 0 })
                 .AskPodcasts => Bridge.command(ASK_PODCASTS, 0)
                 .Erase(id) => Bridge.erase(std.bytes.of_str(id))
                 .Spare(id) => Bridge.spare(std.bytes.of_str(id))
@@ -252,6 +259,11 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             }
         }
         p.app.wishes.clear()
+        let video = p.app.video_at()
+        if video != p.video {
+            p.video = video
+            Bridge.command(VIDEO, video)
+        }
         p.surface.requests(if typing { 1 } else { 0 }, false) | capture
             | (if p.app.deep() { ui.android.REQ_BACK } else { 0 })
             | (if p.app.busy() { ui.android.REQ_WANTS_FRAME } else { 0 })
@@ -345,7 +357,7 @@ fn playing(mut p: Phone, data: [u8]) {
     let id = try { std.text.from_utf8_slice(data[named..data.len()])? } catch { std.Malformed { .. } => return }
     // A screen drawn anew does not know what an older player holds, but has to count the places up to its song.
     while !id.is_empty() && p.app.queue.len() <= at { p.app.queue.push("") }
-    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] != 0, last: data[25] != 0, waits: data[26] != 0, source })
+    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] & 1 != 0, picture: data[24] & 2 != 0, last: data[25] != 0, waits: data[26] != 0, source })
     p.surface.inner.window.invalidate()
 }
 

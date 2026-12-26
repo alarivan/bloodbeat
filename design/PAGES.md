@@ -30,6 +30,12 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   microphone for an episode.
 - While an episode plays, a small soft-grey microphone stands on the card after the folder's name and in the full player before
   "From …", with no word beside it, cover or none. A screen reader says "podcast". A song has none.
+- An episode may be a video (MKV, MP4, WebM, MOV). Its picture plays in the cover's place on the full player, whole and in
+  its own shape, and the screen stays on while it plays. It steps aside for the menu; on other pages, and with the screen
+  off, its sound goes on. Music files that are videos are not taken into the music.
+- While a video episode plays, the full player has "Audio only" with headphones, in words, under the episode's names. On, it
+  has the short line under it, the picture is not even decoded, the microphone stands in the cover's place and the sound goes
+  on from where it was. It stays so for later videos until switched off. Songs and sound-only episodes have no such button.
 - The arrow, tapped or pulled, folds the menu up from above the card as one piece (320 ms up, 220 ms down), as Bloodypipe's:
   what can be done with the page, then search and settings.
 - What is chosen in the menu (a part of the library, a section of an artist) or switched on (Shuffle, Repeat, Continue) has
