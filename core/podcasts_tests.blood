@@ -261,8 +261,9 @@ test "a video episode can be heard only, and that is remembered; nothing else ha
     assert a.watches() && a.video_at() != 0
     a.wishes.clear()
     does(mut a, .AudioOnly)
-    assert a.kept.sound_only && a.video_at() == 0 && a.watches() && a.wishes == [.Keep, .SoundOnly(true)]
+    // Nowhere to show it: that is what keeps the phone from decoding it.
+    assert a.kept.sound_only && a.video_at() == 0 && a.watches() && a.wishes == [.Keep]
     let again = casting("")?
     let _ = again.recall(a.written())
-    assert again.kept.sound_only && again.wishes.contains(Wish.SoundOnly(true))
+    assert again.kept.sound_only
 }

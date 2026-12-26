@@ -116,7 +116,6 @@ pub fn App.recall(mut a: App, data: str) -> bool {
     a.shut_now()
     // The phone begins with blood red.
     if kept.accent != a.kept.accent { a.wishes.push(.Tint(kept.accent.shades().main)) }
-    if kept.sound_only != a.kept.sound_only { a.wishes.push(.SoundOnly(kept.sound_only)) }
     a.kept = move kept
     // What was done before cannot be taken back over what came.
     a.undo = .None

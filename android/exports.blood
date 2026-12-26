@@ -82,8 +82,6 @@ const SPEAKER: i32 = 12
 const ASK_PODCASTS: i32 = 13
 /// Where an episode's picture goes, as `App.video_at` has it.
 const VIDEO: i32 = 14
-/// Leave the picture out, or not.
-const SOUND_ONLY: i32 = 15
 
 /// Where `BloodView`'s scrolling stands, in three bits of `mods`: the finger's from bit 16, the glide's from bit 19.
 const ENDED: u32 = 5
@@ -242,7 +240,6 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 .Awake(on) => Bridge.command(AWAKE, if on { 1 } else { 0 })
                 .Tint(rgb) => Bridge.command(TINT, rgb.to_u64())
                 .Speaker => Bridge.command(SPEAKER, 0)
-                .SoundOnly(on) => Bridge.command(SOUND_ONLY, if on { 1 } else { 0 })
                 .AskPodcasts => Bridge.command(ASK_PODCASTS, 0)
                 .Erase(id) => Bridge.erase(std.bytes.of_str(id))
                 .Spare(id) => Bridge.spare(std.bytes.of_str(id))
