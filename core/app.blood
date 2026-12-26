@@ -572,6 +572,7 @@ fn App.act(mut a: App, act: Act) {
             a.wishes.push(.Keep)
             a.lay()
         }
+        _ => {}
     }
 }
 
@@ -772,6 +773,7 @@ fn App.pictures_of(a: App, p: Page, mut out: Vec<str>) {
                     _ => {}
                 }
             }
+            _ => {}
         }
     }
 }
