@@ -1,5 +1,10 @@
 /// What Bloodbeat knows, decides and shows. No platform code, so `blood test` runs on this machine.
 Package {
     name: "bloodbeat.core"
-    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }]
+    deps: [
+        Dep { name: "bloodbeat.sources" },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        // Its field for typing; no platform code either.
+        Dep { name: "ui.android", source: .Blood, allow_ffi: true },
+    ]
 }

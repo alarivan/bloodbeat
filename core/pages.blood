@@ -1,0 +1,184 @@
+/// The pages: what stands on each, row by row, and where.
+namespace bloodbeat.core
+
+/// Known by what stays the same when the music is read anew.
+@derive(Eq)
+pub enum Place { Library, Album(str), Artist(str), List(u64), Player }
+
+@derive(Copy, Eq)
+pub enum Part { Lists, Albums, Artists, Songs }
+
+@derive(Copy, Eq)
+enum Row {
+    Head
+    /// A place in `Page.songs`.
+    Song(u64)
+    /// `across` tiles from this place in `Page.tiles`.
+    Tiles { at: u64, across: u64 }
+}
+
+/// Places in the app's lists.
+@derive(Copy, Eq)
+enum Tile { Gap, New, List(u64), Album(u64), Artist(u64) }
+
+struct Page {
+    place: Place
+    rows: Vec<Row> = []
+    tiles: Vec<Tile> = []
+    /// Places in `App.tracks`.
+    songs: Vec<u64> = []
+    list: ui.VList
+}
+
+const SIDES: f32 = 20.0
+const GAP: f32 = 14.0
+/// Under a tile: its name, and whose it is.
+const NAME: f32 = 24.0
+const WHOSE: f32 = 18.0
+const UNDER: f32 = 16.0
+
+fn empty_list() -> ui.VList { ui.VList.from(0, 0, [], [], 0.0, ROW) }
+
+/// Tiles in rows of `across`, the first of `them` last, so that it is nearest the thumb.
+fn tiled(mut p: Page, move them: Vec<Tile>, across: u64) {
+    while them.len() % across != 0 { them.push(.Gap) }
+    let from = p.tiles.len()
+    for i in 0..them.len() {
+        if i % across == 0 { p.rows.push(.Tiles { at: from + i, across }) }
+        p.tiles.push(them[them.len() - 1 - i])
+    }
+}
+
+/// The page as it is now, or none when what it showed is gone.
+fn App.page(a: App, place: Place) -> Option<Page> {
+    let p = Page { place: place.clone(), list: empty_list() }
+    match place {
+        .Player => {}
+        .Library => match a.part {
+            .Lists => {
+                let them: Vec<Tile> = [Tile.New]
+                for i in 0..a.kept.lists.len() { them.push(.List(i)) }
+                tiled(mut p, move them, 3)
+            }
+            .Albums => tiled(mut p, [Tile.Album(i) for i in 0..a.albums.len()], 3)
+            .Artists => tiled(mut p, [Tile.Artist(i) for i in 0..a.artists.len()], 3)
+            .Songs => p.songs = [i for i in 0..a.tracks.len()]
+        }
+        .Album(id) => {
+            for i in 0..a.albums.len() { if a.albums[i].id == id { p.songs = a.albums[i].songs.clone() } }
+            if p.songs.is_empty() { return .None }
+            p.rows.push(.Head)
+        }
+        .Artist(name) => {
+            for i in 0..a.artists.len() { if a.artists[i].name == name {
+                p.songs = a.artists[i].songs.clone()
+                p.tiles = [Tile.Album(x) for x in a.artists[i].albums]
+            } }
+            if p.songs.is_empty() { return .None }
+            p.rows.push(.Head)
+        }
+        .List(id) => {
+            let .Some(at) = a.list_at(id) else { return .None }
+            p.songs = [a.find(e) for e in a.kept.lists[at].songs]
+            p.rows.push(.Head)
+        }
+    }
+    for i in 0..p.songs.len() { p.rows.push(.Song(i)) }
+    if place is .Artist(_) {
+        // Newest first, read from the top as the songs are.
+        if p.tiles.len() % 2 != 0 { p.tiles.push(.Gap) }
+        for i in 0..p.tiles.len() / 2 { p.rows.push(.Tiles { at: 2 * i, across: 2 }) }
+    }
+    a.measure(mut p, a.room(place))
+    .Some(p)
+}
+
+fn App.measure(a: App, mut p: Page, room: f32) {
+    let heights: Vec<i64> = [ui.engine.height_units(a.tall(r)) for r in p.rows]
+    let n = heights.len()
+    p.list = ui.VList.from(n, 0, heights, [false for _i in 0..n], room, ROW)
+}
+
+/// The height of a row.
+fn App.tall(a: App, r: Row) -> f32 {
+    match r {
+        .Head => a.head()
+        .Song(_) => ROW
+        .Tiles { across, .. } => a.side(across) + NAME + WHOSE + UNDER
+    }
+}
+
+/// The width of one of `across` tiles.
+fn App.side(a: App, across: u64) -> f32 {
+    let n = across.to_f32()
+    std.num.max<f32>((a.width - 2.0 * SIDES - GAP * (n - 1.0)) / n, 0.0)
+}
+
+fn App.head(a: App) -> f32 { std.num.min<f32>(a.width * 0.92, a.height * 0.45) }
+
+/// Where a page begins: a head goes under the status bar.
+fn App.above(a: App, place: Place) -> f32 {
+    match place { .Library => a.top, .Player => a.top, _ => 0.0 }
+}
+
+/// The height a page has over the foot.
+fn App.room(a: App, place: Place) -> f32 {
+    let peek = if place is .Library { MENU } else { 0.0 }
+    std.num.max<f32>(a.height - a.above(place) - FOOT - a.bottom - peek, 0.0)
+}
+
+/// The height of all its rows.
+fn App.filled(a: App, p: Page) -> f32 {
+    let sum = 0.0f32
+    for r in p.rows { sum += a.tall(r) }
+    sum
+}
+
+/// Lays every page anew, where each was; one whose thing is gone is left out.
+fn App.lay(mut a: App) {
+    let old = std.mem.take(mut a.pages)
+    for p in old {
+        let .Some(fresh) = a.page(p.place) else { continue }
+        let _ = fresh.list.scroll_to(p.list.offset())
+        a.pages.push(move fresh)
+    }
+}
+
+fn App.go(mut a: App, place: Place) {
+    // The player is there once.
+    if place is .Player { a.pages.retain({ p => !(p.place is .Player) }) }
+    let .Some(p) = a.page(place) else { return }
+    a.pages.push(move p)
+}
+
+fn App.leave(mut a: App) { if a.pages.len() > 1 { a.pages.truncate(a.pages.len() - 1) } }
+
+/// Opens a part of the library: tiles from their end, where the newest are, songs from their start.
+fn App.turn_to(mut a: App, part: Part) {
+    a.part = part
+    a.pages = []
+    a.go(.Library)
+    if part != .Songs { let _ = a.pages[0].list.scroll_by(1.0e7) }
+}
+
+/// The row under `y`, of the page on top.
+fn App.row_at(a: App, y: f32) -> Option<u64> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let from = a.above(p.place)
+    let room = a.room(p.place)
+    // Few rows stand on the foot, but not under a head.
+    let gap = if p.place is .Library { std.num.max<f32>(room - a.filled(p), 0.0) } else { 0.0 }
+    if y < from + gap || y >= from + room { return .None }
+    let at = y - from - gap + ui.engine.points(p.list.offset())
+    for i in 0..p.rows.len() {
+        at -= a.tall(p.rows[i])
+        if at < 0.0 { return .Some(i) }
+    }
+    .None
+}
+
+/// The song under `y`, by its place in the page.
+fn App.song_at(a: App, y: f32) -> Option<u64> {
+    let .Some(r) = a.row_at(y) else { return .None }
+    if a.pages[a.pages.len() - 1].rows[r] is .Song(i) { .Some(i) } else { .None }
+}

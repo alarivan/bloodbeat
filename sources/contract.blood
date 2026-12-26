@@ -1,0 +1,151 @@
+/// What every source speaks: the music it gives, and how it asks for it.
+namespace bloodbeat.sources
+
+/// A song, from the phone or anywhere.
+@derive(std.Json)
+pub struct Song {
+    /// Its source and its name there: `phone:12`, `youtube:<video>`, `deezer:<n>`, `eclipse:<addon>:<id>`, `torbox:…`.
+    pub id: str
+    /// The recording's own number, the same at every source; empty when it is not known.
+    pub isrc: str = ""
+    pub title: str
+    pub artist: str
+    /// As `id` is; empty when the source does not say.
+    pub artist_id: str = ""
+    pub album: str = ""
+    /// The album's title.
+    pub record: str = ""
+    /// The address of its cover, on the phone or the web; empty for none.
+    pub cover: str = ""
+    pub number: u64 = 0
+    pub year: u64 = 0
+    pub ms: u64 = 0
+    /// When it came to the library, in seconds.
+    pub added: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Album, Single }
+
+pub struct Album {
+    pub id: str
+    pub title: str
+    pub artist: str
+    pub artist_id: str = ""
+    pub cover: str = ""
+    pub year: u64 = 0
+    pub kind: Kind = .Album
+}
+
+pub struct Artist {
+    pub id: str
+    pub name: str
+    pub cover: str = ""
+}
+
+/// A playlist at a source.
+pub struct List {
+    pub id: str
+    pub name: str
+    pub by: str = ""
+    pub cover: str = ""
+}
+
+/// Where a song's sound is.
+pub struct Stream {
+    pub url: str
+    pub headers: Vec<Header> = []
+    /// As `audio/webm`; empty when it is not said.
+    pub mime: str = ""
+    /// 0 when it is not said.
+    pub kbps: u64 = 0
+    /// Seconds from now that the address holds; 0 when it is not said.
+    pub holds: u64 = 0
+}
+
+pub struct Line { pub ms: u64, pub text: str }
+
+/// `lines` when they have times, else `plain`; neither for an instrumental.
+pub struct Lyrics {
+    pub lines: Vec<Line> = []
+    pub plain: str = ""
+}
+
+/// What an answer holds. Only what was asked for is filled.
+pub struct Found {
+    pub songs: Vec<Song> = []
+    pub albums: Vec<Album> = []
+    pub artists: Vec<Artist> = []
+    pub lists: Vec<List> = []
+    /// The best first.
+    pub streams: Vec<Stream> = []
+    pub lyrics: Option<Lyrics> = .None
+    /// What to ask for the rest with; empty when this is all.
+    pub more: str = ""
+}
+
+pub struct Header { pub name: str, pub value: str }
+
+/// What the phone is to send. A body is sent as it is; its type is among the headers.
+pub struct Request {
+    pub method: str = "GET"
+    pub url: str
+    pub headers: Vec<Header> = []
+    pub body: str = ""
+}
+
+/// What came back; status 0 when nothing did.
+pub struct Reply {
+    pub status: u64
+    pub body: str
+}
+
+/// Why a source gives nothing.
+@derive(Copy, Eq, Show)
+pub enum Trouble {
+    /// Nothing came back.
+    Offline
+    /// It was refused, with this status.
+    Refused(u64)
+    /// What came is not what was agreed.
+    Unreadable
+    /// It has no such thing.
+    Nothing
+    /// The key is missing or no good.
+    Key
+}
+
+/// Ask on, or be done.
+pub enum Turn { Send(Request), Done(Found) }
+
+/// One question to a source, over as many requests as it takes. `first` is sent, then what each `hear` gives, until it is
+/// done. It keeps what it needs in between, and never waits, sleeps or tries again by itself.
+pub trait Talk {
+    fn first(t: Self) -> Request
+    fn hear(mut t: Self, reply: Reply) -> Turn fails { Trouble }
+}
+
+/// `text` as it stands in an address: everything but letters, digits and `-._~` in percents.
+pub fn escape(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let hex = "0123456789ABCDEF"
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let plain = (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '-' || b == '.' || b == '_' || b == '~'
+        if plain { out.push_byte(b) } else {
+            out.push_byte('%')
+            out.push_byte(hex.byte((b >> 4).to_u64()))
+            out.push_byte(hex.byte((b & 15).to_u64()))
+        }
+    }
+    out.to_str() ?? ""
+}
+
+/// The body of a good answer, or why there is none.
+pub fn Reply.good(r: Reply) -> str fails { Trouble } {
+    if r.status == 0 { fail .Offline }
+    if r.status == 401 || r.status == 403 { fail .Key }
+    if r.status == 404 { fail .Nothing }
+    if r.status < 200 || r.status > 299 { fail .Refused(r.status) }
+    r.body.clone()
+}

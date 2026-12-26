@@ -1,0 +1,128 @@
+/// The music there is, and the playlists made of it.
+namespace bloodbeat.core
+
+/// A song in a playlist: with all it takes to find it again, at another source too. The phone numbers its songs anew now
+/// and then, and a source may go.
+@derive(std.Json)
+pub struct Entry {
+    pub id: str
+    pub isrc: str = ""
+    pub title: str
+    pub artist: str
+    pub record: str = ""
+    pub ms: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Playlist {
+    pub id: u64
+    pub name: str
+    pub songs: Vec<Entry>
+}
+
+/// What is written down, the newest playlist first.
+@derive(std.Json)
+pub struct Kept {
+    pub next: u64 = 1
+    pub lists: Vec<Playlist> = []
+}
+
+struct Album {
+    id: str
+    title: str
+    artist: str
+    cover: str
+    year: u64
+    added: u64
+    /// Places in `App.tracks`.
+    songs: Vec<u64>
+}
+
+struct Artist {
+    name: str
+    songs: Vec<u64>
+    /// Places in `App.albums`.
+    albums: Vec<u64>
+}
+
+/// In place of a track that is not to be found now.
+const GONE: u64 = std.u64.MAX
+
+/// The phone's music came. False when it is what was there already.
+pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
+    if a.reading == .Done && a.read == data { return false }
+    a.tracks = std.json.decode<Vec<bloodbeat.sources.Song>>(data)?
+    a.read = data.clone()
+    a.reading = .Done
+    a.playing = .None
+    a.gather()
+    a.shut_now()
+    a.lay()
+    true
+}
+
+/// What was written down came. False when it cannot be read: it must not be written over.
+pub fn App.recall(mut a: App, data: str) -> bool {
+    try { a.kept = std.json.decode<Kept>(data)? } catch { std.json.Bad { .. } => return false }
+    a.lay()
+    true
+}
+
+pub fn App.written(a: App) -> str { std.json.encode<Kept>(a.kept) }
+
+/// Finds the albums and artists among the songs, those with the newest song first.
+fn App.gather(mut a: App) {
+    a.places = Map.new()
+    let albums: Vec<Album> = []
+    let which: Map<str, u64> = Map.new()
+    for i in 0..a.tracks.len() {
+        let t = a.tracks.view_of()[i]
+        a.places.insert(t.id.clone(), i)
+        if which.lookup(t.album) is .Some(at) {
+            albums[at].songs.push(i)
+            if t.added > albums[at].added { albums[at].added = t.added }
+        } else {
+            which.insert(t.album.clone(), albums.len())
+            albums.push(Album { id: t.album.clone(), title: t.record.clone(), artist: t.artist.clone(), cover: t.cover.clone(), year: t.year, added: t.added, songs: [i] })
+        }
+    }
+    let tracks = a.tracks.view_of()
+    for i in 0..albums.len() { albums[i].songs.sort_by({ x, y => tracks[x].number.cmp(tracks[y].number) }) }
+    albums.sort_by({ x, y => y.added.cmp(x.added) })
+    let artists: Vec<Artist> = []
+    let who: Map<str, u64> = Map.new()
+    for i in 0..albums.len() {
+        for song in albums[i].songs {
+            let name = tracks[song].artist.clone()
+            if name.is_empty() { continue }
+            if who.lookup(name) is .Some(at) {
+                artists[at].songs.push(song)
+                if !artists[at].albums.contains(i) { artists[at].albums.push(i) }
+            } else {
+                who.insert(name.clone(), artists.len())
+                artists.push(Artist { name: move name, songs: [song], albums: [i] })
+            }
+        }
+    }
+    a.albums = move albums
+    a.artists = move artists
+}
+
+/// Where a playlist's song is among the tracks, `GONE` when it is not.
+fn App.find(a: App, e: Entry) -> u64 {
+    let tracks = a.tracks.view_of()
+    if a.places.lookup(e.id) is .Some(i) && tracks[i].title == e.title && tracks[i].artist == e.artist { return i }
+    if !e.isrc.is_empty() { for i in 0..tracks.len() { if tracks[i].isrc == e.isrc { return i } } }
+    for i in 0..tracks.len() { if tracks[i].title == e.title && tracks[i].artist == e.artist { return i } }
+    GONE
+}
+
+fn App.entry(a: App, i: u64) -> Entry {
+    let t = a.tracks.view_of()[i]
+    Entry { id: t.id.clone(), isrc: t.isrc.clone(), title: t.title.clone(), artist: t.artist.clone(), record: t.record.clone(), ms: t.ms }
+}
+
+fn App.list_at(a: App, id: u64) -> Option<u64> {
+    for i in 0..a.kept.lists.len() { if a.kept.lists[i].id == id { return .Some(i) } }
+    .None
+}

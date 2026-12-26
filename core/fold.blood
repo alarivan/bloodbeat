@@ -1,0 +1,115 @@
+/// The menu that folds up from behind the song's line, as Bloodypipe's does, and what is in it.
+namespace bloodbeat.core
+
+/// The height of a row of the menu, and of the shade over it.
+const MENU: f32 = 72.0
+const SHADE: f32 = 28.0
+
+const UP_NS: u64 = 320_000_000
+const DOWN_NS: u64 = 220_000_000
+
+/// How far up it is, 0 to 1, and where it is going.
+@derive(Copy)
+struct Fold {
+    at: f32 = 0.0
+    from: f32 = 0.0
+    to: f32 = 0.0
+    since: u64 = 0
+}
+
+fn Fold.go(mut f: Fold, to: f32, now: u64) {
+    f.from = f.at
+    f.to = to
+    f.since = now
+}
+
+fn Fold.still(f: Fold) -> bool { f.at == f.to }
+
+/// Moves on; true when it moved.
+fn Fold.tick(mut f: Fold, now: u64, still: bool) -> bool {
+    if f.still() { return false }
+    let up = f.to > f.from
+    let way = std.num.max<f32>((f.to - f.from).abs(), 0.4) * (if up { UP_NS } else { DOWN_NS }).to_f32()
+    let q = if still { 1.0 } else { std.num.min<f32>(now.saturating_sub(f.since).to_f32() / way, 1.0) }
+    // It starts fast and lands softly, and leaves the other way about.
+    let e = if up { 1.0 - (1.0 - q) * (1.0 - q) * (1.0 - q) } else { q * q }
+    f.at = if q >= 1.0 { f.to } else { f.from + (f.to - f.from) * e }
+    true
+}
+
+@derive(Copy, Eq, Show)
+pub enum Act { Lists, Albums, Artists, Songs, Library, Shuffle, After, AddTo, Artist, Remove, Rename, Delete }
+
+/// The menu's rows, from the top.
+fn App.menu(a: App) -> Vec<Vec<Act>> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    if a.held is .Some(at) {
+        let row: Vec<Act> = [Act.After, .AddTo]
+        if !a.tracks.view_of()[p.songs[at]].artist.is_empty() && !(p.place is .Artist(_)) { row.push(.Artist) }
+        if p.place is .List(_) { row.push(.Remove) }
+        return [row]
+    }
+    match p.place {
+        .Library => [[Act.Lists, .Albums, .Artists, .Songs]]
+        .Album(_) => [[Act.After, .AddTo, .Artist, .Library]]
+        .Artist(_) => [[Act.Songs, .Albums], [Act.Shuffle, .After, .Library]]
+        .List(_) => [[Act.Shuffle, .After, .Rename, .Delete, .Library]]
+        .Player => [[Act.AddTo, .Artist, .Library]]
+    }
+}
+
+/// The height of the open menu, without its shade.
+fn App.full(a: App) -> f32 {
+    if a.naming is .Some(_) { return MENU }
+    if a.picking is .Some(p) { return std.num.min<f32>(a.filled(p), 2.0 * a.tall(.Tiles { at: 0, across: 4 })) }
+    MENU * a.menu().len().to_f32()
+}
+
+/// What of it always stands out: the library's parts.
+fn App.peek(a: App) -> f32 {
+    let bare = a.held is .None && a.picking is .None && a.naming is .None
+    if bare && a.pages[a.pages.len() - 1].place is .Library { MENU } else { 0.0 }
+}
+
+/// How much of it is out now.
+fn App.out(a: App) -> f32 { a.peek() + (a.full() - a.peek()) * a.fold.at }
+
+fn App.open(a: App) -> bool { a.fold.to > 0.0 }
+
+fn App.shut(mut a: App) { a.fold.go(0.0, a.clock) }
+
+/// Shut at once, as when the page under it changes.
+fn App.shut_now(mut a: App) {
+    a.fold = Fold {}
+    a.let_go()
+}
+
+fn App.let_go(mut a: App) {
+    a.held = .None
+    a.picking = .None
+    a.naming = .None
+}
+
+/// Whether a finger here takes hold of the menu.
+pub fn App.grabs(a: App, y: f32) -> bool {
+    if a.naming is .Some(_) || a.picking is .Some(_) || a.full() <= a.peek() { return false }
+    let foot = a.height - a.bottom - FOOT
+    // The player's line is for moving in the song.
+    let line = a.pages[a.pages.len() - 1].place is .Player && y >= foot && y < foot + LINE
+    y >= foot - a.out() && !line
+}
+
+/// The finger moved it down by `dy`.
+pub fn App.pull(mut a: App, dy: f32) {
+    let all = a.full() - a.peek()
+    a.fold.at = std.num.clamp<f32>(a.fold.at - dy / all, 0.0, 1.0)
+    a.fold.from = a.fold.at
+    a.fold.to = a.fold.at
+}
+
+/// The finger let go of it, going down at `speed` dp a second.
+pub fn App.drop(mut a: App, speed: f32) {
+    let up = if speed.abs() > 300.0 { speed < 0.0 } else { a.fold.at > 0.5 }
+    a.fold.go(if up { 1.0 } else { 0.0 }, a.clock)
+    if a.fold.still() && !up { a.let_go() }
+}

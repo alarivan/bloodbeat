@@ -1,0 +1,17 @@
+namespace bloodbeat.sources
+
+test "an address holds any text" {
+    assert escape("a-b_c.d~9") == "a-b_c.d~9"
+    assert escape("Jóga & so/on?") == "J%C3%B3ga%20%26%20so%2Fon%3F"
+}
+
+fn why(status: u64) -> Option<Trouble> {
+    let got: Result<str, Trouble> = try Reply { status, body: "x" }.good()
+    match got { .Ok(_) => .None, .Err(t) => .Some(t) }
+}
+
+test "only a good answer has a body" {
+    assert Reply { status: 200, body: "x" }.good()? == "x"
+    assert why(0) == .Some(Trouble.Offline) && why(403) == .Some(Trouble.Key) && why(404) == .Some(Trouble.Nothing)
+    assert why(500) == .Some(Trouble.Refused(500))
+}
