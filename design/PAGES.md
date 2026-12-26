@@ -1,6 +1,7 @@
 # Bloodbeat, page by page
 
-Decided with the owner. The mockups are made in `build/design/` and are not kept: they use real covers.
+Decided with the owner. `prototype.html` is every page to try in a browser; it needs the covers in `build/design/covers/`
+(so it is served from `build/design/fold/`), which are real ones and not kept here.
 
 ## Everywhere
 - Bloodypipe's look: near-black `#0A0A0A`, thin red lines `#E8304F`, light type.
@@ -36,9 +37,9 @@ Names under the covers. A tap opens, a hold plays at once.
 Searches one's own music and online at once. The field stands at the bottom, right above the keyboard, and the results
 grow upwards from it: the best match nearest the thumb (an artist, large, with play), then a row of albums, then songs.
 A small phone sign marks songs stored on the phone.
+One's own is there at once; the field's line pulses while the rest is fetched. With the keyboard up the foot steps aside.
 Before anything is typed: what was opened from search lately, as covers.
-A tap on a song plays it. Holding a song, on every page, shows a row of icons: play next, add to a playlist, download,
-go to the artist.
+A tap on a song plays it alone; play by the artist plays the songs found.
 
 ## 3 Artist
 The photo and name, then songs, albums newest first, singles smaller, and similar artists as circles.
@@ -75,14 +76,14 @@ next stand on the same sides for both hands, on every page.
   lying eight) similar songs are added after the last one and it plays on; next is not faint. Repeat goes before Continue.
   Continue and the row in Settings are one setting.
 
-## 8 Settings (drawn, to be decided)
+## 8 Settings
 One page of rows standing on the foot, no pages behind it; a tap anywhere on a row changes it.
 - Music from: YouTube Music, TorBox (asks for its key), then addons, each on or off; Add an addon takes an address. A held
   one can be removed, with Undo.
 - This phone: Computer (when the library last synced; a tap syncs), Download on Wi-Fi only (on), Similar songs after the
   queue (off by default: the music stops; the same setting as Continue in the queue), Left hand (mirrors at once).
 
-## 9 Lyrics (drawn, to be decided)
+## 9 Lyrics
 A tap on the line being sung in the player opens all of them, large, the line being sung in red and kept in the same place
 as the song goes. The song on top, or back, returns to the player.
 - A tap on a line plays from there. Scrolling by hand stops the following; it goes on four seconds after the last touch.
