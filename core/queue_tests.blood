@@ -269,3 +269,49 @@ test "the player's Shuffle and Repeat switch, they are not in its menu, and an e
     a.tracks[2].id = "cast:a"
     assert !a.mixes()
 }
+
+test "a song carried to the top of a scrolled queue moves it on" {
+    let a = playing(40, 0)?
+    let _ = a.scroll(-600.0)
+    let at = a.pages[1].list.offset()
+    let top = a.above(.Queue)
+    let i: u64 = 0
+    while on_song(a, i) < top + 200.0 { i += 1 }
+    let _ = a.down(on_song(a, i))
+    later(mut a, 500)
+    let _ = a.scroll(top + 30.0 - a.y)
+    for _step in 0..20 { later(mut a, 16) }
+    assert a.pages[1].list.offset() < at && a.held is .Some(k) && k < i
+    for _step in 0..200 { later(mut a, 16) }
+    assert a.pages[1].list.offset() == 0
+    let _ = a.up()
+    assert a.queue[0] == "phone:0" && a.queue.len() == 40
+}
+
+test "the player's parts fit what there is of the screen, with the bar of Undo too" {
+    let a = playing(5, 1)?
+    // Upright, half of an upright screen, and on its side; the least with one row of buttons is 488 wide.
+    for (w, h, one) in [(412.0f32, 900.0f32, false), (412.0, 440.0, false), (360.0, 420.0, false), (800.0, 360.0, true)] {
+        a.fit(w, h, 24.0, 20.0)
+        assert a.one_row() == one && a.fits() == (true, true, true)
+        chooses(mut a, 2, .Remove)
+        let (names, sung, next) = a.fits()
+        let rows = (if names { NAMES } else { 0.0 }) + (if sung { FOLD_ROW } else { 0.0 }) + if next { FOLD_ROW } else { 0.0 }
+        assert next && rows <= a.room(.Player) && a.room(.Queue) >= ROW
+        does(mut a, .Undo)
+    }
+}
+
+test "the player's dots are there only for a song that leads somewhere" {
+    let songs = made(1, 2)
+    songs[1].artist = ""
+    songs[1].album = ""
+    let a = holding(songs)?
+    player_at(mut a, "phone:1", 1)
+    does(mut a, .Open)
+    let i = a.playing ?? GONE
+    assert a.leads(i).is_empty()
+    does(mut a, .Fold)
+    assert !a.open()
+    assert a.leads(a.places.lookup("phone:0") ?? GONE) == [Act.Artist, .Album]
+}

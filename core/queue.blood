@@ -59,8 +59,8 @@ fn App.jump(mut a: App, to: u64) {
 
 /// A song of the queue's page is to come right after what plays.
 fn App.queue_next(mut a: App, i: u64) {
-    a.shut()
-    a.held = .None
+    // At once: the sheet would be another song's when the rows have moved.
+    a.shut_now()
     // What plays, and what comes next already, stay.
     if i < 2 || a.at + i >= a.queue.len() { return }
     let before = a.before()
@@ -72,8 +72,7 @@ fn App.queue_next(mut a: App, i: u64) {
 
 /// A song of the queue's page is taken out of it.
 fn App.queue_remove(mut a: App, i: u64) {
-    a.shut()
-    a.held = .None
+    a.shut_now()
     if i == 0 || a.at + i >= a.queue.len() { return }
     let before = a.before()
     let says = "Removed ${a.title_of(a.queue[a.at + i])}"

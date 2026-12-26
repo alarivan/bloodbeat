@@ -233,7 +233,11 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 if p.app.down(b.to_f32() / 16.0) { capture = ui.android.REQ_CAPTURE }
             }
             // A touch taken away gets no `EV_UP`. One that has scrolled may be carrying, and ends with its scroll.
-            if kind == ui.engine.EV_BLUR && !p.scrolled && p.app.up() { p.surface.inner.window.invalidate() }
+            if kind == ui.engine.EV_BLUR && !p.scrolled && p.app.taken() { p.surface.inner.window.invalidate() }
+            // A sheet slid down takes its keyboard with it.
+            if kind == ui.engine.EV_UP && !p.app.names() && p.surface.inner.window.focused() == bloodbeat.core.field_id() {
+                p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() })
+            }
             if kind == ui.engine.EV_RESIZE {
                 p.width = a.to_f32() / 16.0
                 p.height = b.to_f32() / 16.0

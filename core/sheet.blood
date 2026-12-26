@@ -14,9 +14,15 @@ fn App.sheeted(a: App) -> bool { a.held is .Some(_) || a.picking is .Some(_) || 
 
 /// Its height, down to the screen's edge, or to the keyboard's.
 fn App.sheet_height(a: App) -> f32 {
-    let rows: f32 = if a.naming is .Some(_) { TYPED } else if a.picking is .Some(p) { a.picks_room(p) } else { SHEET_ROW * a.sheet_acts().len().to_f32() }
+    let rows: f32 = if a.naming is .Some(_) { TYPED } else if a.picking is .Some(p) { a.picks_room(p) } else {
+        let n = a.sheet_acts().len()
+        SHEET_ROW * (if a.in_pairs(n) { (n + 1) / 2 } else { n }).to_f32()
+    }
     SHEET_TOP + rows + SHEET_END + a.bottom
 }
+
+/// Whether this many things to do stand two in a row, since one under the other they would not fit a low screen.
+fn App.in_pairs(a: App, n: u64) -> bool { SHEET_TOP + SHEET_ROW * n.to_f32() + SHEET_END + a.bottom > a.height - a.top }
 
 /// The height the playlists to pick from have: what they need, unless the sheet would leave too little of the page.
 fn App.picks_room(a: App, p: Page) -> f32 {
@@ -62,16 +68,23 @@ fn App.sheet_acts(a: App) -> Vec<Act> {
     if of == GONE { return [Act.Remove] }
     // What plays is on top of the queue: it is not next, nor taken out. Its Save and Add to list stand beside its name.
     let playing = a.held is .None || (p.place is .Queue && a.held == .Some(0))
-    let all: Vec<Act> = []
-    let cast = is_cast(a.tracks[of].id)
-    if cast { return if p.place is .Queue && !playing { [Act.Remove] } else { [] } }
-    if !a.tracks[of].artist.is_empty() && !a.artist_page(p.place) { all.push(.Artist) }
-    if a.album_place(of) is .Some(place) && place != p.place { all.push(.Album) }
+    if is_cast(a.tracks[of].id) { return if p.place is .Queue && !playing { [Act.Remove] } else { [] } }
+    let all = a.leads(of)
     if playing { return all }
     if p.place is .List(_) | .Queue { all.push(.Remove) }
     if a.save_act() is .Some(save) { all.push(save) }
     all.push(.AddTo)
     all.push(.After)
+    all
+}
+
+/// Where a song leads: to its artist and its album, but for the page one is on. An episode leads nowhere.
+fn App.leads(a: App, i: u64) -> Vec<Act> {
+    let here = a.top_place()
+    let all: Vec<Act> = []
+    if is_cast(a.tracks[i].id) { return all }
+    if !a.tracks[i].artist.is_empty() && !a.artist_page(here) { all.push(.Artist) }
+    if a.album_place(i) is .Some(place) && place != here { all.push(.Album) }
     all
 }
 
@@ -165,27 +178,37 @@ fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
         if t.ms > 0 { said.push(if said.is_empty() { clock(t.ms) } else { " · ${clock(t.ms)}" }) }
         sheet_head(a, mut v, t.title, t.artist, said, look) { mut v => framed(a, mut v, "cover", .Row, t.cover, 52.0, look.square, look) }
     }
-    for act in a.sheet_acts() {
-        let (name, sign) = said(act)
-        let says: str = match act {
-            .Artist => if a.artists_of(song).len() > 1 { "Artists" } else { "Go to ${a.tracks[song].artist}" }
-            .Album => "Go to ${a.tracks[song].record}"
-            .Remove => if p.place is .Queue { "Remove from the queue" } else if p.place is .List(_) { "Remove from this playlist" } else { "Remove" }
-            _ => name.clone()
+    let acts = a.sheet_acts()
+    let across: u64 = if a.in_pairs(acts.len()) { 2 } else { 1 }
+    let wide = a.width / across.to_f32()
+    for r in 0..(acts.len() + across - 1) / across {
+        v.row_ix(r, ui.Box { h: .Fixed(SHEET_ROW) }) { mut v =>
+            for k in r * across..std.num.min<u64>((r + 1) * across, acts.len()) { sheet_act(a, mut v, acts[k], song, wide, look) }
         }
-        sheet_row(a, mut v, name, says, "", .Do(act), look) { mut v => sign_in(mut v, sign, 24.0, WHITE) }
     }
 }
 
-/// `mark` is up to 42 a side.
+fn sheet_act(a: App, mut v: ui.View<Msg>, act: Act, song: u64, wide: f32, look: Look) {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let (name, sign) = said(act)
+    let says: str = match act {
+        .Artist => if a.artists_of(song).len() > 1 { "Artists" } else { "Go to ${a.tracks[song].artist}" }
+        .Album => "Go to ${a.tracks[song].record}"
+        .Remove => if p.place is .Queue { "Remove from the queue" } else if p.place is .List(_) { "Remove from this playlist" } else { "Remove" }
+        _ => name.clone()
+    }
+    sheet_row(mut v, name, says, "", wide, .Do(act), look) { mut v => sign_in(mut v, sign, 24.0, WHITE) }
+}
+
+/// One thing to press in a sheet, `w` wide. `mark` is up to 42 a side.
 @inline
-fn sheet_row(a: App, mut v: ui.View<Msg>, key: str, says: str, under: str, msg: Msg, look: Look, mark: |mut ui.View<Msg>| -> ()) {
-    v.stack(key, ui.Box { h: .Fixed(SHEET_ROW) }) { mut v =>
+fn sheet_row(mut v: ui.View<Msg>, key: str, says: str, under: str, w: f32, msg: Msg, look: Look, mark: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(SHEET_ROW) }) { mut v =>
         v.row("mark", ui.Box { h: .Fixed(SHEET_ROW), gap: 18.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             mark(mut v)
             v.col("words", ui.Box {}) { mut v =>
                 // The narrowest a sign leaves; a picture is wider, and its names are cut that much sooner.
-                let wide = std.num.max<f32>(a.width - 2.0 * SIDES - 18.0 - if under.is_empty() { 24.0 } else { 42.0 }, 0.0)
+                let wide = std.num.max<f32>(w - 2.0 * SIDES - 18.0 - if under.is_empty() { 24.0 } else { 42.0 }, 0.0)
                 line(mut v, "says", says, wide, 21.0, WHITE, 16.0, ui.FACE_REGULAR)
                 if !under.is_empty() { line(mut v, "under", under, wide, 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR) }
             }
@@ -204,11 +227,11 @@ fn picking(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
         for r in at.first..at.end {
             v.stack_ix(r, ui.Box { h: .Fixed(SHEET_ROW) }) { mut v =>
                 match p.tiles[r] {
-                    .New => sheet_row(a, mut v, "row", "New playlist", "", .To(r), look) { mut v => sign_in(mut v, .Plus, 24.0, WHITE) }
-                    .List(x) => sheet_row(a, mut v, "row", a.kept.lists[x].name, count(a.kept.lists[x].songs.len(), "song"), .To(r), look) { mut v =>
+                    .New => sheet_row(mut v, "row", "New playlist", "", a.width, .To(r), look) { mut v => sign_in(mut v, .Plus, 24.0, WHITE) }
+                    .List(x) => sheet_row(mut v, "row", a.kept.lists[x].name, count(a.kept.lists[x].songs.len(), "song"), a.width, .To(r), look) { mut v =>
                         v.stack("cover", ui.Box { w: .Fixed(42.0), h: .Fixed(42.0), style: look.square }) { mut v => covers(a, mut v, .Row, a.list_covers(x), 42.0, look) }
                     }
-                    .FarArtist(x) => sheet_row(a, mut v, "row", p.artists[x].name, "", .To(r), look) { mut v => round_cover(a, mut v, p.artists[x].cover, 42.0, look) }
+                    .FarArtist(x) => sheet_row(mut v, "row", p.artists[x].name, "", a.width, .To(r), look) { mut v => round_cover(a, mut v, p.artists[x].cover, 42.0, look) }
                     _ => {}
                 }
             }

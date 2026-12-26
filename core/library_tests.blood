@@ -129,6 +129,21 @@ fn on_held(mut a: App, i: u64, act: Act) {
     does(mut a, .Do(act))
 }
 
+test "removing a song shuts its sheet at once, and nothing else is seen on the way" {
+    let a = holding(made(1, 5))?
+    with_list(mut a, [0, 1, 2])
+    open_list(mut a, 0)
+    on_held(mut a, 1, .Remove)
+    assert a.out() == 0.0 && !a.open() && a.held is .None && ids(a, 0) == ["phone:0", "phone:2"]
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(0))
+    does(mut a, .Queue)
+    for act in [Act.After, .Remove] {
+        on_held(mut a, 3, act)
+        assert a.out() == 0.0 && !a.open() && a.held is .None
+    }
+}
+
 fn change(mut a: App, which: u64) {
     match which {
         0 => { does(mut a, .Do(.Rename)); name(mut a, "Other") }

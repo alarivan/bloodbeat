@@ -19,9 +19,10 @@ const TOOLS: f32 = 50.0
 const SEEK: f32 = 50.0
 const KEYS: f32 = 76.0
 const LAST_ROW: f32 = 50.0
-/// A screen lower than this has the player's buttons in one row, this high.
+/// On a screen lower than this the player's buttons are this high, and in one row where it is this wide.
 const LOW: f32 = 512.0
 const LOW_KEYS: f32 = 60.0
+const ONE_ROW: f32 = 488.0
 
 const ROW: f32 = 60.0
 const COVER: f32 = 44.0
@@ -413,6 +414,9 @@ pub fn field_id() -> ui.Id { ui.key("page").child("naming").child("name") }
 /// The field the search is typed in.
 pub fn query_id() -> ui.Id { ui.key("page").child("search").child("query") }
 
+/// Whether a name is being typed, or the sheet for it was shut.
+pub fn App.names(a: App) -> bool { a.naming is .Some(_) && a.open() }
+
 /// Whether that field is at `y` down the screen.
 pub fn App.on_field(a: App, y: f32) -> bool {
     let top = a.height - a.bottom - a.foot_height(.Search) + FOOT_TOP + a.bar()
@@ -582,6 +586,19 @@ pub fn App.up(mut a: App) -> bool {
     }
 }
 
+/// The touch was taken away, as by Android's own slide for going home: what it had begun to slide goes back.
+pub fn App.taken(mut a: App) -> bool {
+    let .Slides { zone, way, stood, .. } = a.finger else { return a.up() }
+    a.finger = .Off
+    if way == .Still { return false }
+    a.slid = 0.0
+    a.sunk = 0.0
+    if zone == .Menu || zone == .Sheet { a.fold.go(1.0, a.clock) }
+    if zone == .Card || zone == .Places { a.put_away(stood < 0.5) }
+    a.roomed()
+    true
+}
+
 /// The finger drags what can scroll, or it glides on after it. True when anything moved.
 pub fn App.scroll(mut a: App, dy: f32) -> bool {
     a.y += dy
@@ -639,7 +656,8 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     }
     if a.finger is .Holds { moved } && moved {
         let foot = a.height - a.bottom - a.foot_height(a.top_place())
-        let by: f32 = if a.y < a.top + EDGE { -8.0 } else if a.y > foot - EDGE { 8.0 } else { 0.0 }
+        let first = std.num.max<f32>(a.above(a.top_place()), a.top)
+        let by: f32 = if a.y < first + EDGE { -8.0 } else if a.y > foot - EDGE { 8.0 } else { 0.0 }
         if by != 0.0 && a.scroll_page(by) { let _ = a.carry(); anew = true }
     }
     if a.fold.tick(a.clock, still) {
@@ -843,8 +861,8 @@ fn App.act(mut a: App, act: Act) {
             let .Some(at) = a.list_at(id) else { return }
             a.done("Removed ${a.kept.lists[at].songs[i].title}", .Some(a.kept.lists.clone()), .None)
             a.kept.lists[at].songs = [a.kept.lists[at].songs[x].clone() for x in 0..a.kept.lists[at].songs.len() if x != i]
-            a.shut()
-            a.held = .None
+            // At once: the song the sheet is of is no longer there.
+            a.shut_now()
             a.wishes.push(.Keep)
             a.lay()
         }

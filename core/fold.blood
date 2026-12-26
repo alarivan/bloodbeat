@@ -155,6 +155,10 @@ fn App.rise(mut a: App) {
 /// The places on the bottom row go away, or come back. Without anything playing there would be nothing to bring them back by.
 fn App.put_away(mut a: App, away: bool) { a.nav.go(if away && a.playing is .Some(_) { 0.0 } else { 1.0 }, a.clock) }
 
+/// A finger may have left the places just where they are to stand: then nothing moves any more that would give the pages below
+/// their room.
+fn App.roomed(mut a: App) { if a.nav.still() && a.naming is .None { a.lay() } }
+
 /// What a finger has hold of.
 @derive(Copy, Eq)
 enum Zone { Places, Card, Menu, Sheet, Player }
@@ -165,7 +169,6 @@ enum Way { Still, Along, Across }
 
 /// What a finger coming down at `y` can slide.
 fn App.zone(a: App, y: f32) -> Option<Zone> {
-    if a.naming is .Some(_) { return .None }
     let place = a.top_place()
     let edge = a.height - a.bottom
     if a.open() && a.sheeted() {
@@ -173,6 +176,8 @@ fn App.zone(a: App, y: f32) -> Option<Zone> {
         let scrolls = a.picking is .Some(p) && a.filled(p) > a.picks_room(p) + 1.0
         return if y >= a.height - a.out() && !scrolls { .Some(.Sheet) } else { .None }
     }
+    // A sheet on its way down is not caught again.
+    if a.naming is .Some(_) { return .None }
     if place is .Player { return if y < edge - a.controls() - a.bar() { .Some(.Player) } else { .None } }
     if of_song(place) || a.aside(place) { return .None }
     let card: f32 = if a.playing is .Some(_) { CARD } else { 0.0 }
@@ -214,10 +219,9 @@ fn App.slid_to(mut a: App, zone: Zone, way: Way, stood: f32, dx: f32, dy: f32, s
         .Menu | .Sheet => if down { a.shut() } else { a.fold.go(1.0, a.clock) }
         .Card | .Places => {
             let shown = stood > 0.5
-            if down { a.put_away(true) } else if up && !shown { a.put_away(false) } else {
-                a.put_away(!shown)
-                if up && zone == .Card { a.go(.Player) }
-            }
+            a.put_away(if down { true } else if up { false } else { !shown })
+            a.roomed()
+            if up && shown && zone == .Card { a.go(.Player) }
         }
         .Player => if dy > DOWN || (dy > SLIDE && speed > QUICK) { a.close_player() }
     }

@@ -14,7 +14,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   letters keep a contrast of 4.5 to 1 on every ground, whatever the cover.
 - Signs are drawn (`core/icons.blood`): strokes with round ends, those that start or stop something filled. Letters the font does
   not have, as Russian ones, come in the phone's own, on the same line and in the same weight.
-- What does not fit its line ends in dots. An album's or a playlist's name may take two lines.
+- What does not fit its line ends in dots; a screen reader says all of it. An album's or a playlist's name may take two lines.
 - **Every button is within the thumb's reach,** nothing to press at the top. A page that does not fill the screen stands on the
   foot. Each target is at least 48 dp, but for an artist's name in a list, which leaves the rest of its row to the song.
 - Shape says the kind: a square is an album or a playlist, a circle an artist. A playlist shows four of its covers.
@@ -32,12 +32,13 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
 - **A slide down puts the places away, a slide up brings them back,** on what plays or on the places, and they go with the finger.
   One slide is one step: up once more on what plays opens the player; down with the menu open shuts only that. 24 dp count, or less
   when it is quick. An arrow at the end of what plays does the same both ways. While the places are away 20 dp stay free under what
-  plays, since a slide from the very edge is Android's. They are back when the app is started anew, and when nothing plays.
+  plays, since a slide from the very edge is Android's; a touch Android takes for itself changes nothing here. They are back when the app is started anew, and when nothing plays.
 - **What plays:** the cover, the song's name, below it the artist and where the sound comes from; pause, next, and the arrow. How far
   it is runs along the lower edge, without times. The cover and title open the player; the artist's name opens the artist. A slide
   sideways is the song before or after, always another one. An episode has its bin in the place of next.
 - **A sheet** comes up from the bottom edge over everything, with a cross, for: what a song can do, the playlists to add to, the
   artists of one song, and a name to type. A slide down, a tap beside it or back shuts it. What is most likely is nearest the thumb.
+  Where a low screen has no room for all of it, what a song can do stands two in a row.
 - **The bar of Undo:** what was done and to what, a large Undo, and an X (Dismiss), in red, which no cover changes. It stands for ten
   seconds on every page, on Search over the keyboard, and in the player; a line in it runs out. It takes its own room, so it covers
   nothing and nothing below it moves. Dismiss only puts it away: what was done stays done. What cannot be taken back is said in the
@@ -133,7 +134,9 @@ list and Save beside them (Save only where a song can be saved). Then two rows: 
 song that comes; each opens. Below them the song's line, to move in the song, with the times; Shuffle, previous, pause, next, Repeat
 (all, then one with its own sign, then off), those that are on in the cover's colour with a short line under them; and last the way
 out, the speakers (Android's own choice of them) and three dots: to the artist, to the album. An episode has neither the two rows nor
-Shuffle and Repeat, and no dots. On a screen lower than 512 dp all the buttons stand in one row.
+Shuffle and Repeat, and no dots; nor has a song that leads nowhere. On a screen lower than 512 dp the buttons are lower, and where it
+is 488 dp wide they stand in one row. If the bar of Undo leaves too little room there, it takes the place of the names, or of what can
+be done with an open row, until it goes.
 - A slide down on the cover or the names puts the player away. The cover goes with the finger sideways, to the song before or after.
 - Previous goes to the start of the song, or to the song before within its first three seconds. A slide always changes song.
 - Shuffle off puts the queue back in its order.
