@@ -388,3 +388,26 @@ test "the queue opens from any page and leads back to it, and there is none whil
     does(mut a, .Back)
     assert a.top_place() is .Settings
 }
+
+test "no letters go under the clock without the page's colour there, and at its top a page has its picture" {
+    let a = holding(made(6, 30))?
+    with_list(mut a, [i for i in 0..30])
+    let places: Vec<Place> = [.Library, .Album("al0"), .Artist("Artist 0"), .List(1)]
+    for place in places {
+        does(mut a, .Part(.Songs))
+        if !(place is .Library) { a.go(place) }
+        let n = a.pages.len() - 1
+        assert a.pages[n].songs.len() >= 30 && a.strip(a.pages[n]) == 0.0
+        // Where the name begins: over the line of facts, and over the artist's where there is one.
+        let name: f32 = match place {
+            .Library => a.top + 19.0
+            .Artist(_) => a.head_tall(place).to_f32() - 79.0
+            .Album(_) => a.head_tall(place).to_f32() - 90.0
+            _ => a.head_tall(place).to_f32() - 66.0
+        }
+        let _ = a.pages[n].list.scroll_to(ui.engine.height_units(name - a.top))
+        assert (ui.engine.points(a.pages[n].list.offset()) - (name - a.top)).abs() < 1.0 && a.strip(a.pages[n]) >= 0.94
+        let _ = a.pages[n].list.scroll_by(200.0)
+        assert a.strip(a.pages[n]) == 1.0
+    }
+}

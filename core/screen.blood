@@ -76,8 +76,7 @@ fn screen(a: App, mut v: ui.View<Msg>) {
             // on, its own colour stands there, with a soft edge.
             let top = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0, veil(0.5)), to: ui.Color.from_rgb(0, 0.0), vertical: true }) })
             v.rect("top", ui.Box { h: .Fixed(a.top), style: top })
-            let gone = ui.engine.points(p.list.offset()) - if acted(p.place) && !(p.place is .Cast(_)) { a.head_art(a.artist_page(p.place)) } else { 0.0 }
-            let much = if a.above(p.place) > 0.0 { 1.0 } else { std.num.clamp<f32>(gone / 24.0, 0.0, 1.0) }
+            let much = a.strip(p)
             if much > 0.0 {
                 v.rect("cover", ui.Box { h: .Fixed(a.top), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(look.ink.top, much)) }) })
                 let edge = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(look.ink.top, much), to: ui.Color.from_rgb(look.ink.top, 0.0), vertical: true }) })
@@ -100,6 +99,19 @@ fn screen(a: App, mut v: ui.View<Msg>) {
             if a.naming is .Some(_) { name_field(a, mut v, low) }
         }
     }
+}
+
+/// How much of the page's own colour stands under the clock, 0 to 1: all of it by the time the first letters come there.
+fn App.strip(a: App, p: Page) -> f32 {
+    if a.above(p.place) > 0.0 { return 1.0 }
+    if p.rows.is_empty() { return 0.0 }
+    // Where they begin, from the page's top.
+    let first: f32 = match p.rows[0] {
+        .Head(tall) => tall.to_f32() - 32.0 - if a.artist_page(p.place) { 47.0 } else { 34.0 * a.head_lines(p.place).to_f32() + if a.head_by(p.place).is_empty() { 0.0 } else { 24.0 } }
+        .Title => a.tall(.Title) - 51.0
+        _ => 0.0
+    }
+    std.num.clamp<f32>((ui.engine.points(p.list.offset()) - first + a.top) / 18.0 + 1.0, 0.0, 1.0)
 }
 
 /// A page's rows in the `room` they have.
