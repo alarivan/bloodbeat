@@ -100,6 +100,7 @@ test "Search stays when the keyboard goes, and what plays and the places come ba
     a.fit(412.0, 900.0, 40.0, 320.0)
     type_in(mut a, "jog")
     assert a.aside(.Search) && a.foot_height(.Search) == FOOT_TOP + FIELD
+    assert a.on_field(575.0) && !a.on_field(500.0)
     a.fit(412.0, 900.0, 40.0, 24.0)
     assert a.top_place() is .Search && a.search_text == "jog" && a.foot_height(.Search) == FOOT_TOP + FIELD + NAV
     does(mut a, .Song(0))

@@ -413,6 +413,12 @@ pub fn field_id() -> ui.Id { ui.key("page").child("naming").child("name") }
 /// The field the search is typed in.
 pub fn query_id() -> ui.Id { ui.key("page").child("search").child("query") }
 
+/// Whether that field is at `y` down the screen.
+pub fn App.on_field(a: App, y: f32) -> bool {
+    let top = a.height - a.bottom - a.foot_height(.Search) + FOOT_TOP + a.bar()
+    a.top_place() is .Search && y >= top && y < top + FIELD
+}
+
 /// The words in it changed.
 pub fn App.typed(mut a: App) { if a.top_place() is .Search && a.query.value.trim() != a.search_text { a.typing_query() } }
 

@@ -72,9 +72,17 @@ fn screen(a: App, mut v: ui.View<Msg>) {
             let fall = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(look.ink.top, 1.0), to: ui.Color.from_rgb(look.ink.ground, 1.0), vertical: true }) })
             v.rect("fall", ui.Box { h: .Fixed(a.height * 0.62), style: fall })
             v.col("body", ui.Box { h: .Fixed(a.above(p.place) + a.room(p.place)), pad: ui.Insets { left: 0.0, top: a.above(p.place), right: 0.0, bottom: 0.0 } }) { mut v => rows_of(a, mut v, p, a.room(p.place), look) }
-            // The clock and the battery stand on what goes under them.
+            // The clock and the battery stand on the picture of a head, but no letters go under them: once the page has moved
+            // on, its own colour stands there, with a soft edge.
             let top = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0, veil(0.5)), to: ui.Color.from_rgb(0, 0.0), vertical: true }) })
             v.rect("top", ui.Box { h: .Fixed(a.top), style: top })
+            let gone = ui.engine.points(p.list.offset()) - if acted(p.place) && !(p.place is .Cast(_)) { a.head_art(a.artist_page(p.place)) } else { 0.0 }
+            let much = if a.above(p.place) > 0.0 { 1.0 } else { std.num.clamp<f32>(gone / 24.0, 0.0, 1.0) }
+            if much > 0.0 {
+                v.rect("cover", ui.Box { h: .Fixed(a.top), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(look.ink.top, much)) }) })
+                let edge = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(look.ink.top, much), to: ui.Color.from_rgb(look.ink.top, 0.0), vertical: true }) })
+                v.col("edge", ui.Box { pad: ui.Insets { left: 0.0, top: a.top, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("fade", ui.Box { h: .Fixed(12.0), style: edge }) }
+            }
             // The page darkens under the menu, and what takes no tap of its own shuts it.
             let out = if a.sheeted() { 0.0 } else { a.out() }
             if out > 0.0 {

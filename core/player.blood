@@ -33,7 +33,9 @@ fn player_page(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
         if p.place is .Words {
             tools(a, mut v, [Act.Earlier, .Later], look)
             let room = v.style(ui.Style { bg: fill(look.ink.fold), clip_children: true })
-            v.stack("list", ui.Box { h: .Fixed(a.room(.Words)), style: room }) { mut v => words_page(a, mut v, a.room(.Words), look) }
+            // A gap over the row of what comes next, as between the two rows.
+            let h = std.num.max<f32>(a.room(.Words) - 2.0, 0.0)
+            v.stack("list", ui.Box { h: .Fixed(h), style: room }) { mut v => words_page(a, mut v, h, look) }
         }
     }
 }
@@ -212,7 +214,10 @@ fn player_foot(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
                     }
                     switched(mut v, "repeat", sign, a.repeat != .Off, h, .Do(.Repeat), name, look)
                 }
-                if low { more_button(a, mut v, h, look) }
+                if low {
+                    sign_button(mut v, "speakers", .Speaker, 48.0, h, 24.0, WHITE, .Speaker, "Speakers", look)
+                    more_button(a, mut v, h, look)
+                }
             }
             if low { return }
             v.row("last", ui.Box { h: .Fixed(LAST_ROW), align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
