@@ -38,7 +38,7 @@ fn Fold.tick(mut f: Fold, now: u64, still: bool) -> bool {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Act { Lists, Albums, Artists, Songs, Library, Shuffle, After, AddTo, Artist, Remove, Rename, Delete }
+pub enum Act { Lists, Albums, Artists, Songs, Library, Shuffle, After, AddTo, Artist, Remove, Rename, Delete, Search, Settings, Save, Saved }
 
 /// The menu's rows, from the top.
 fn App.menu(a: App) -> Vec<Vec<Act>> {
@@ -54,6 +54,9 @@ fn App.menu(a: App) -> Vec<Vec<Act>> {
         return [row]
     }
     match p.place {
+        .Search => []
+        .Settings => []
+        .Far(_) => []
         .Library => [[Act.Lists, .Albums, .Artists, .Songs]]
         .Album(_) => {
             let row: Vec<Act> = [Act.After, .AddTo]

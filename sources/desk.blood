@@ -1,0 +1,24 @@
+/// Where every question is asked, whichever source it is for.
+namespace bloodbeat.sources.desk
+
+/// A question being asked.
+pub struct Talking { question: bloodbeat.sources.Question }
+
+/// Begins to ask. Fails at once when the source has no such question.
+pub fn begin(question: bloodbeat.sources.Question) -> Talking fails { bloodbeat.sources.Trouble } {
+    if question.source.is_empty() { fail .Nothing }
+    Talking { question: question.clone() }
+}
+
+impl bloodbeat.sources.Talk for Talking {
+    fn first(_t: Talking) -> bloodbeat.sources.Request { bloodbeat.sources.Request { url: "" } }
+    fn hear(mut _t: Talking, _reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } { fail .Nothing }
+}
+
+/// What `manifest` found, once it is done.
+pub fn Talking.addon(_t: Talking) -> Option<bloodbeat.sources.eclipse.Addon> { .None }
+
+/// A trouble's word in an `Answer`.
+pub fn word(t: bloodbeat.sources.Trouble) -> str {
+    match t { .Offline => "offline", .Refused(_) => "refused", .Unreadable => "unreadable", .Nothing => "nothing", .Key => "key" }
+}

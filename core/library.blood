@@ -9,7 +9,10 @@ pub struct Entry {
     pub isrc: str = ""
     pub title: str
     pub artist: str
+    pub artist_id: str = ""
+    pub album: str = ""
     pub record: str = ""
+    pub cover: str = ""
     pub ms: u64 = 0
 }
 
@@ -25,6 +28,33 @@ pub struct Playlist {
 pub struct Kept {
     pub next: u64 = 1
     pub lists: Vec<Playlist> = []
+    /// What was saved of the music elsewhere, the newest first.
+    pub songs: Vec<bloodbeat.sources.Song> = []
+    pub albums: Vec<bloodbeat.sources.Album> = []
+    pub artists: Vec<bloodbeat.sources.Artist> = []
+    /// What was opened from Search, the latest first.
+    pub lately: Vec<Late> = []
+    /// Where music comes from.
+    pub youtube: bool = true
+    pub torbox: str = ""
+    pub addons: Vec<Source> = []
+}
+
+/// An addon, and whether it is asked.
+@derive(std.Json)
+pub struct Source {
+    pub addon: bloodbeat.sources.eclipse.Addon
+    pub on: bool = true
+}
+
+/// Something opened from Search: `kind` is `album`, `artist` or `list`.
+@derive(std.Json)
+pub struct Late {
+    pub kind: str
+    pub id: str
+    pub name: str
+    pub by: str = ""
+    pub cover: str = ""
 }
 
 struct Album {
@@ -134,7 +164,7 @@ fn name_key(title: str, artist: str) -> str { "${title.len()}:$title$artist" }
 
 fn App.entry(a: App, i: u64) -> Entry {
     let t = a.tracks.view_of()[i]
-    Entry { id: t.id.clone(), isrc: t.isrc.clone(), title: t.title.clone(), artist: t.artist.clone(), record: t.record.clone(), ms: t.ms }
+    Entry { id: t.id.clone(), isrc: t.isrc.clone(), title: t.title.clone(), artist: t.artist.clone(), artist_id: t.artist_id.clone(), album: t.album.clone(), record: t.record.clone(), cover: t.cover.clone(), ms: t.ms }
 }
 
 fn App.list_at(a: App, id: u64) -> Option<u64> {

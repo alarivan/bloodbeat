@@ -163,6 +163,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 .Ask => Bridge.command(ASK, 0)
                 .Keep => Bridge.keep(std.bytes.of_str(p.app.written()))
                 .Thud => Bridge.command(THUD, 0)
+                .Find(_) => {}
             }
         }
         p.app.wishes.clear()

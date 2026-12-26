@@ -62,6 +62,12 @@ pub enum Msg {
     /// The finger was taken from the line by something else.
     Unseek
     Ask
+    /// Empties the search.
+    Wipe
+    /// The best artist of a search: opened, or its songs played.
+    Best
+    PlayAll
+    Set(Setting)
 }
 
 /// What the phone is to do, oldest first.
@@ -84,6 +90,8 @@ pub enum Wish {
     Keep
     /// Let the finger feel that something was taken hold of.
     Thud
+    /// Ask `App.questions` of this number; the answer comes to `App.answered`.
+    Find(u64)
 }
 
 /// Whether the phone's music was read.
@@ -101,10 +109,35 @@ pub struct Now {
     pub on: bool
     /// Nothing comes after this song.
     pub last: bool
+    /// It is set to play but still fetches its sound.
+    pub waits: bool = false
 }
 
-/// A name being typed: of the playlist `list`, or of a new one for `songs`.
+@derive(Copy, Eq)
+pub enum Typing { Name, Key, Address }
+
+/// What was fetched of an album, artist or playlist at a source. `kind` is `album`, `artist` or `list`.
+struct Shelf {
+    id: str
+    kind: str
+    name: str
+    by: str = ""
+    by_id: str = ""
+    cover: str = ""
+    year: u64 = 0
+    /// The songs' ids.
+    songs: Vec<str> = []
+    /// An artist's, singles among them.
+    albums: Vec<bloodbeat.sources.Album> = []
+    alike: Vec<bloodbeat.sources.Artist> = []
+    waits: bool = true
+    /// As `Answer.trouble`.
+    trouble: str = ""
+}
+
+/// Something being typed: a name (of the playlist `list`, or of a new one for `songs`), TorBox's key or an addon's address.
 struct Naming {
+    what: Typing = .Name
     list: Option<u64>
     songs: Vec<u64>
 }
@@ -166,6 +199,20 @@ pub struct App {
     /// Where a finger holds the song's line, 0 to 1.
     line: Option<f32> = .None
 
+    /// It fetches its sound.
+    waits: bool = false
+
+    /// What was opened of the sources, by id.
+    shelves: Map<str, Shelf> = Map.new()
+    /// What was asked and not yet answered, by number.
+    pub questions: Map<u64, bloodbeat.sources.Question> = Map.new()
+    asked_last: u64 = 0
+    /// The words searched for, as typed.
+    pub query: ui.android.Editor = ui.android.Editor { size: 24.0, height: 52.0, line_height: 30.0, rgb: TEXT, face: ui.FACE_LIGHT }
+    /// What a search found, and whether more is on its way.
+    hits: bloodbeat.sources.Found = bloodbeat.sources.Found {}
+    seeks: bool = false
+
     fold: Fold = Fold {}
     /// The song a finger held, by its place in the page.
     held: Option<u64> = .None
@@ -217,6 +264,21 @@ pub fn App.deep(a: App) -> bool { a.pages.len() > 1 || a.open() }
 
 /// The field a name is typed in.
 pub fn field_id() -> ui.Id { ui.key("page").child("naming").child("name") }
+
+/// The field the search is typed in.
+pub fn query_id() -> ui.Id { ui.key("page").child("search").child("query") }
+
+/// The words in it changed.
+pub fn App.typed(mut _a: App) {}
+
+/// An answer came to the question of this number.
+pub fn App.answered(mut _a: App, _n: u64, _answer: str) {}
+
+/// None of a song's questions had its sound.
+pub fn App.silent(mut _a: App, _id: str) {}
+
+/// What the player is given for a song: its id when it is on the phone, else its `Order` as JSON.
+pub fn App.line_for(_a: App, id: str) -> str { id.clone() }
 
 /// The player moved on, or was paused from outside.
 pub fn App.now(mut a: App, now: Now) {
@@ -606,6 +668,7 @@ impl ui.App<Msg> for App {
                         .List(at) => a.go(.List(a.kept.lists[at].id))
                         .Album(at) => a.go(.Album(a.albums[at].id.clone()))
                         .Artist(at) => a.go(.Artist(a.artists[at].name.clone()))
+                        _ => {}
                     }
                 }
             }
@@ -646,6 +709,7 @@ impl ui.App<Msg> for App {
             }
             .Unseek => a.line = .None
             .Ask => a.wishes.push(.Ask)
+            _ => {}
         }
         // The keyboard comes with the field, and goes as the menu goes.
         let types = a.naming is .Some(_) && a.open()

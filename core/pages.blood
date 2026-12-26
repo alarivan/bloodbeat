@@ -3,7 +3,11 @@ namespace bloodbeat.core
 
 /// Known by what stays the same when the music is read anew.
 @derive(Eq)
-pub enum Place { Library, Album(str), Artist(str), List(u64), Player }
+pub enum Place {
+    Library, Album(str), Artist(str), List(u64), Player, Search, Settings
+    /// An album, artist or playlist at a source, by its id: a `Shelf`.
+    Far(str)
+}
 
 @derive(Copy, Eq)
 pub enum Part { Lists, Albums, Artists, Songs }
@@ -15,11 +19,27 @@ enum Row {
     Song(u64)
     /// `across` tiles from this place in `Page.tiles`.
     Tiles { at: u64, across: u64 }
+    /// A word over what follows.
+    Word(Word)
+    /// The artist that fits a search best, `Page.artists` first, large, with play.
+    Best
+    /// More is being fetched.
+    Wait
+    /// Why there is nothing here.
+    Says
+    Set(Setting)
 }
 
-/// Places in the app's lists.
 @derive(Copy, Eq)
-enum Tile { Gap, New, List(u64), Album(u64), Artist(u64) }
+pub enum Word { Albums, Singles, Similar, Playlists, From }
+
+/// The rows of Settings.
+@derive(Copy, Eq)
+pub enum Setting { YouTube, TorBox, NewAddon, Addon(u64) }
+
+/// Places in the app's lists; the far ones in the page's own, and `Late` in `Kept.lately`.
+@derive(Copy, Eq)
+enum Tile { Gap, New, List(u64), Album(u64), Artist(u64), FarAlbum(u64), FarArtist(u64), FarList(u64), Late(u64) }
 
 struct Page {
     place: Place
@@ -27,6 +47,10 @@ struct Page {
     tiles: Vec<Tile> = []
     /// Places in `App.tracks`.
     songs: Vec<u64> = []
+    /// What a source has.
+    albums: Vec<bloodbeat.sources.Album> = []
+    artists: Vec<bloodbeat.sources.Artist> = []
+    lists: Vec<bloodbeat.sources.List> = []
     list: ui.VList
 }
 
@@ -70,6 +94,9 @@ fn App.page(a: App, place: Place) -> Option<Page> {
     let p = Page { place: place.clone(), list: empty_list() }
     match place {
         .Player => {}
+        .Search => {}
+        .Settings => {}
+        .Far(_) => {}
         .Library => match a.part {
             .Lists => {
                 let them: Vec<Tile> = [Tile.New]
@@ -121,6 +148,11 @@ fn App.tall(a: App, r: Row) -> f32 {
         .Head => a.head()
         .Song(_) => ROW
         .Tiles { across, .. } => a.side(across) + NAME + WHOSE + UNDER
+        .Word(_) => 40.0
+        .Best => 106.0
+        .Wait => ROW
+        .Says => ROW
+        .Set(_) => 58.0
     }
 }
 

@@ -26,9 +26,10 @@ pub struct Song {
     pub url: str = ""
 }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub enum Kind { Album, Single }
 
+@derive(std.Json)
 pub struct Album {
     pub id: str
     pub title: str
@@ -39,6 +40,7 @@ pub struct Album {
     pub kind: Kind = .Album
 }
 
+@derive(std.Json)
 pub struct Artist {
     pub id: str
     pub name: str
@@ -46,6 +48,7 @@ pub struct Artist {
 }
 
 /// A playlist at a source.
+@derive(std.Json)
 pub struct List {
     pub id: str
     pub name: str
@@ -54,6 +57,7 @@ pub struct List {
 }
 
 /// Where a song's sound is.
+@derive(std.Json)
 pub struct Stream {
     pub url: str
     pub headers: Vec<Header> = []
@@ -65,15 +69,18 @@ pub struct Stream {
     pub holds: u64 = 0
 }
 
+@derive(std.Json)
 pub struct Line { pub ms: u64, pub text: str }
 
 /// `lines` when they have times, else `plain`; neither for an instrumental.
+@derive(std.Json)
 pub struct Lyrics {
     pub lines: Vec<Line> = []
     pub plain: str = ""
 }
 
 /// What an answer holds. Only what was asked for is filled.
+@derive(std.Json)
 pub struct Found {
     pub songs: Vec<Song> = []
     pub albums: Vec<Album> = []
@@ -86,9 +93,11 @@ pub struct Found {
     pub more: str = ""
 }
 
+@derive(std.Json)
 pub struct Header { pub name: str, pub value: str }
 
 /// What the phone is to send. A body is sent as it is; its type is among the headers.
+@derive(std.Json)
 pub struct Request {
     pub method: str = "GET"
     pub url: str
@@ -125,6 +134,37 @@ pub enum Turn { Send(Request), Done(Found) }
 pub trait Talk {
     fn first(t: Self) -> Request
     fn hear(mut t: Self, reply: Reply) -> Turn fails { Trouble }
+}
+
+/// One thing to ask a source, written down, so that it can be asked on another thread, or when a song's turn comes.
+@derive(std.Json)
+pub struct Question {
+    /// `youtube`, `eclipse`, `deezer` (then MusicBrainz), `lrclib` or `torbox`.
+    pub source: str
+    /// `search`, `more`, `album`, `artist`, `list`, `stream`, `match`, `isrc`, `named`, `lyrics`, `catalog`, `manifest`,
+    /// `resolve` or `check`; not every source has each.
+    pub what: str
+    /// The words, the id or the rest's name it is about.
+    pub text: str = ""
+    pub song: Option<Song> = .None
+    pub addon: Option<bloodbeat.sources.eclipse.Addon> = .None
+    pub key: str = ""
+}
+
+@derive(std.Json)
+pub struct Answer {
+    pub found: Found = Found {}
+    /// What `manifest` found.
+    pub addon: Option<bloodbeat.sources.eclipse.Addon> = .None
+    /// Why there is nothing: `offline`, `refused`, `unreadable`, `nothing` or `key`; empty when all is well.
+    pub trouble: str = ""
+}
+
+/// A song for the player that is not on the phone, and what to ask for its sound, one after the other until one has it.
+@derive(std.Json)
+pub struct Order {
+    pub song: Song
+    pub ask: Vec<Question>
 }
 
 /// `text` as it stands in an address: everything but letters, digits and `-._~` in percents.
