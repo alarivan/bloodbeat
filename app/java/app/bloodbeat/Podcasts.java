@@ -179,12 +179,11 @@ final class Podcasts {
         if (!left.isEmpty()) measure(app, tree, mine, left, SystemClock.elapsedRealtime());
     }
 
-    /** Every audio file in the folder and below, and the directories that lead to one; false when it cannot be read. */
+    /** Every audio file and directory in the folder and below, empty ones too; false when it cannot be read. */
     private static boolean list(Context app, Uri tree, int mine, List<Dir> dirs, List<Episode> episodes) {
         String root = DocumentsContract.getTreeDocumentId(tree);
         String[] columns = {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED};
-        List<Dir> all = new ArrayList<>();
-        Set<String> seen = new HashSet<>(), full = new HashSet<>();
+        Set<String> seen = new HashSet<>();
         ArrayDeque<String> left = new ArrayDeque<>();
         left.add(root);
         seen.add(root);
@@ -200,23 +199,15 @@ final class Podcasts {
                     if (mime.equals(Document.MIME_TYPE_DIR)) {
                         if (seen.add(id)) {
                             left.add(id);
-                            all.add(new Dir(id, name, dir));
+                            dirs.add(new Dir(id, name, dir));
                         }
                     } else if (Rules.playable(name, mime)) {
                         episodes.add(new Episode("cast:" + id, Rules.title(name), dir, c.getLong(4) + " " + c.getLong(3)));
-                        full.add(dir);
                     }
                 }
             } catch (RuntimeException e) {
                 if (folder.equals(root)) return false;
             }
-        }
-        // Each comes after the one it is in, so from the end every full one fills its parent.
-        for (int i = all.size() - 1; i >= 0; i--) {
-            Dir one = all.get(i);
-            if (!full.contains(one.id)) continue;
-            full.add(one.within);
-            dirs.add(one);
         }
         return true;
     }
