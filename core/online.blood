@@ -643,7 +643,7 @@ fn App.about_height(a: App, place: Place) -> u64 {
     let lines = a.about_lines(place)
     if lines.is_empty() { return 0 }
     let wide = std.num.max<f32>(a.width - 2.0 * SIDES, 1.0)
-    let tall: u64 = 48
+    let tall: u64 = 20
     for line in lines {
         let across: f32 = 0.0
         for c in line.chars() { across += if c < 0x2E80 { 8.0 } else { 14.0 } }

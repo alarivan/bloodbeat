@@ -346,7 +346,7 @@ fn artist_line(mut v: ui.View<Msg>, name: str, phone: bool, w: f32, look: Look) 
 fn about_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
     let lines = a.about_lines(p.place)
     let text = ink(mut v, look.ink.soft, 14.0, ui.FACE_REGULAR, .Left)
-    v.col_ix(r, ui.Box { gap: 6.0, pad: ui.Insets { left: SIDES, top: 24.0, right: SIDES, bottom: 24.0 }, style: look.row }) { mut v =>
+    v.col_ix(r, ui.Box { gap: 6.0, pad: ui.Insets { left: SIDES, top: 2.0, right: SIDES, bottom: 18.0 }, style: look.row }) { mut v =>
         for i in 0..lines.len() { v.row_ix(i, ui.Box {}) { mut v => v.text_box("line", lines[i], .Fill, .Hug, text) } }
     }
 }

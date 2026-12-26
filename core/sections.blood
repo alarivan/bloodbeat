@@ -589,8 +589,9 @@ fn sect_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
             v.col("arrow", ui.Box { w: .Fixed(32.0), align: .Center }) { mut v => arrow_in(mut v, open, 22.0, WHITE) }
         }
         v.decorative()
-        v.button_box("press", if s.many.is_empty() { s.name.clone() } else if s.dir { "${s.name}, ${s.many} episodes" } else { "${s.name}, ${s.many}" }, .Fill, .Fixed(h), look.press, .Sect(i))
-        v.describe(if to { ui.EXPANDED } else { 0 }, if to { "open" } else { "folded" })
+        let how = if to { "open" } else { "folded" }
+        v.button_box("press", if s.many.is_empty() { "${s.name}, $how" } else if s.dir { "${s.name}, ${s.many} episode${if s.many == "1" { "" } else { "s" }}, $how" } else { "${s.name}, ${s.many}, $how" }, .Fill, .Fixed(h), look.press, .Sect(i))
+        if to { v.describe(ui.EXPANDED, "") }
         if to && s.to is .Some(msg) {
             v.row("all", ui.Box { h: .Fixed(h), align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: end + 4.0, bottom: 0.0 } }) { mut v =>
                 v.stack("all", ui.Box { w: .Fixed(56.0), h: .Fixed(48.0) }) { mut v =>

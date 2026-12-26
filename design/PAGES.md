@@ -33,7 +33,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
 - **A row of covers goes sideways** where a part has one; begun up or down, the finger scrolls the page.
 - **The picture of an album, an artist or a playlist folds too,** by the arrow beside the name: it then stands small before it.
 - **Nothing repeats.** More holds only what no row above it has. It opens between what plays and the places, in two parts: "Go to"
-  (Settings, Podcasts, Artists, Albums, Playlists) and "This page" (a playlist: Delete, Rename, Order, Play next; an album or an
+  (Settings, Podcasts, Artists, Albums, Playlists) and "Actions" (a playlist: Delete, Rename, Order, Play next; an album or an
   artist: Add to list, Play next; Library and the playlists: New list; the songs: Shuffle). Last there, right over More, stands Fold all,
   which becomes Open all; the menu stays, so that a second tap undoes the first. On a page without parts it is Fold photo. The page
   darkens, More has become Close, and a tap beside it shuts it.

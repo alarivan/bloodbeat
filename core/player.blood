@@ -301,8 +301,9 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
             }
             v.decorative()
             if on {
-                v.button_box("press", if says.is_empty() { name.clone() } else { "$name, $says" }, .Fill, .Fixed(FOLD_ROW - 2.0), look.press, msg)
-                v.describe(if shown { ui.EXPANDED } else { 0 }, if shown { "open" } else { "folded" })
+                let how = if shown { "open" } else { "folded" }
+                v.button_box("press", if says.is_empty() { "$name, $how" } else { "$name, $says, $how" }, .Fill, .Fixed(FOLD_ROW - 2.0), look.press, msg)
+                if shown { v.describe(ui.EXPANDED, "") }
             }
         }
     }
