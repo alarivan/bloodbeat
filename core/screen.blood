@@ -272,7 +272,7 @@ fn tile(a: App, mut v: ui.View<Msg>, t: Tile, k: u64, side: f32, tall: f32, msg:
                 v.text_box("whose", a.albums[x].artist, .Fill, .Fixed(WHOSE), look.soft)
             }
             .Artist(x) => v.text_box("name", a.artists[x].name, .Fill, .Fixed(18.0), look.name)
-            .Gap => {}
+            _ => {}
         }
     }
 }
