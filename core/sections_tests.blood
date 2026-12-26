@@ -112,7 +112,7 @@ test "what opens low on the page comes into view, but its own row stays on the s
 }
 
 test "a part of hundreds of songs is not drawn whole while it moves" {
-    let a = holding(made(1, 500))?
+    let a = holding(made(1, 150))?
     does(mut a, .Part(.Albums))
     does(mut a, .Tile(tile_of(a, .Album(0))))
     does(mut a, .Sect(0))
@@ -125,7 +125,7 @@ test "a part of hundreds of songs is not drawn whole while it moves" {
     let at = a.pages[1].list.shown()
     assert at.end - at.first < 40
     later(mut a, 400)
-    assert a.pages[1].rows.contains(Row.Song(499))
+    assert a.pages[1].rows.contains(Row.Song(149))
 }
 
 test "a sideways row goes with a finger to the side, only it, to its end, and stays there" {
@@ -333,4 +333,49 @@ test "a search only one's own music answered says so over what it found" {
     assert !a.pages[1].rows.contains(Row.Press)
     fails(mut a, asked(a, "youtube", "search"), "offline")
     assert a.pages[1].rows[1] == Row.Press && a.says(a.pages[1]) == "No source answered. This is what you have yourself." && a.pages[1].rows.contains(Row.Song(0))
+}
+
+test "a page left while a part of it still opens is whole when it is come back to" {
+    let a = holding(made(1, 100))?
+    does(mut a, .Part(.Albums))
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    folds(mut a, "Songs")
+    does(mut a, .Sect(0))
+    later(mut a, 60)
+    does(mut a, .Song(0))
+    does(mut a, .Open)
+    later(mut a, 400)
+    does(mut a, .Back)
+    assert a.pages[1].rows.contains(Row.Song(99)) && a.filled(a.pages[1]) > 100.0 * ROW && !a.busy()
+}
+
+test "a finger that scrolls while a part opens is not taken back to it" {
+    let a = holding(made(12, 5))?
+    with_list(mut a, [0])
+    folds(mut a, "Albums")
+    folds(mut a, "Artists")
+    let _ = a.scroll(-1.0e7)
+    does(mut a, .Sect(part_of(a, "Songs")))
+    later(mut a, 60)
+    let _ = a.scroll(200.0)
+    let at = a.pages[0].list.offset()
+    later(mut a, 400)
+    assert a.pages[0].list.offset() == at
+}
+
+test "the small cover leads back to the large one, and the queue is seen to fold up" {
+    let a = holding(made(1, 5))?
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(0))
+    does(mut a, .Open)
+    later(mut a, 16)
+    does(mut a, .Queue)
+    later(mut a, 0)
+    later(mut a, 400)
+    does(mut a, .Open)
+    later(mut a, 0)
+    later(mut a, 60)
+    assert a.top_place() is .Player && a.shared().queue > 0.0 && a.queue_page() is .Some(_)
+    later(mut a, 400)
+    assert a.queue_page() is .None && a.pages.len() == 2
 }

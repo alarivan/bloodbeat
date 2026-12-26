@@ -463,6 +463,13 @@ fn App.fold_all(mut a: App) {
     a.unroll.to = 0
 }
 
+/// What moves is at its end at once, as when the page is left meanwhile.
+fn App.rolled(mut a: App) {
+    if a.unroll.ids.is_empty() { return }
+    a.unroll = Unroll {}
+    if a.naming is .None { a.lay() }
+}
+
 /// A frame of it. True while anything moves.
 fn App.unrolling(mut a: App, still: bool) -> bool {
     if !a.unroll.at.tick(a.clock, still) { return false }

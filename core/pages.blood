@@ -482,6 +482,7 @@ fn App.repage(mut a: App, place: Place, reset: bool) {
 
 fn App.go(mut a: App, place: Place) {
     a.shut_now()
+    a.rolled()
     if a.artist_question is .Some(n) { let _ = a.questions.remove(n); a.artist_question = .None }
     if place is .Far(id) {
         let .Some(s) = a.shelf_for(id) else { return }
@@ -492,7 +493,10 @@ fn App.go(mut a: App, place: Place) {
     a.ask_about(place)
     a.ask_whole(place)
     // The player is there once, the queue or the words on it.
-    if place is .Player { a.pages.retain({ p => !of_song(p.place) }) }
+    if place is .Player {
+        if a.top_place() is .Queue && a.pages.len() > 1 { a.pops() }
+        a.pages.retain({ p => !of_song(p.place) })
+    }
     if place is .Queue | .Words && a.top_place() is .Queue | .Words { a.pops() }
     a.orders = false
     let .Some(p) = a.page(place) else { return }
@@ -517,6 +521,7 @@ fn App.leave(mut a: App) {
         return
     }
     a.shut_now()
+    a.rolled()
     if a.artist_question is .Some(n) { let _ = a.questions.remove(n); a.artist_question = .None }
     a.orders = false
     let place = a.top_place().to_owned()
@@ -567,6 +572,7 @@ fn App.reroom(mut a: App) {
 /// Opens a part of the library from its start.
 fn App.turn_to(mut a: App, part: Part) {
     a.shut_now()
+    a.unroll = Unroll {}
     a.clear_search()
     a.search_text = ""
     let requests = std.mem.take(mut a.loading)

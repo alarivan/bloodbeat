@@ -668,6 +668,8 @@ pub fn App.scroll(mut a: App, dy: f32) -> bool {
 
 fn App.scroll_page(mut a: App, dy: f32) -> bool {
     if a.top_place() is .Words { return a.words_scroll(dy) }
+    // The finger goes before what a part that opens would scroll to.
+    a.unroll.to = a.unroll.from
     let moved = a.pages[a.pages.len() - 1].list.scroll_by(dy)
     a.end_of_search(dy) || moved
 }
