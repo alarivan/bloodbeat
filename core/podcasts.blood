@@ -122,9 +122,6 @@ fn App.count_casts(mut a: App) {
     }
 }
 
-/// Their part stands with the library's once there are episodes, and stays while the last can still be taken back.
-fn App.has_podcasts(a: App) -> bool { !a.casts.episodes.is_empty() }
-
 /// Whether there is still such a directory to show; the chosen folder always is one.
 fn App.has_dir(a: App, dir: str) -> bool { dir.is_empty() || a.casts.dirs.any({ d => d.id == dir }) }
 
@@ -142,11 +139,11 @@ fn App.cast_rows(a: App, mut p: Page, dir: str) {
         empty = false
     }
     p.songs = [a.places.lookup(e.id) ?? GONE for e in a.casts.episodes if e.dir == dir && !a.erased.contains(e.id)]
-    if empty && p.songs.is_empty() { p.rows.push(.Says) }
+    if empty && p.songs.is_empty() { a.nothing(mut p) }
 }
 
 /// Why a directory's page is empty.
-fn App.cast_says(a: App) -> str { if a.casts.reading { "Reading ${a.casts.folder}" } else { "No episodes here" } }
+fn App.cast_says(a: App) -> str { if a.casts.folder.is_empty() { "Podcasts have a folder of their own, apart from the music." } else if a.casts.reading { "Reading ${a.casts.folder}" } else { "No episodes here" } }
 
 fn App.dir_tap(mut a: App, i: u64) {
     if a.open() { return a.shut() }

@@ -1,0 +1,207 @@
+/// Colour: the foot takes that of the cover of what plays, a page that of its own picture. The app has none of its own.
+namespace bloodbeat.core
+
+/// What was chosen in Settings up to 0.6. Nothing shows it any more; it is still written down, so that 0.6 put back has it.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Accent { Blood, Amber, Green, Blue, Violet, Pink }
+
+const WHITE: u32 = 0xFFFFFF
+/// The bar of Undo, the one thing no cover colours.
+const ALARM: u32 = 0xC21F3E
+
+/// A picture's colour: an arrow whose direction is the hue and whose length how strong it is. None is grey. Half way
+/// between two of them lies a colour between, so a change is a straight line.
+@derive(Copy, Eq, Show)
+pub struct Hue {
+    x: f32 = 0.0
+    y: f32 = 0.0
+}
+
+/// How long a colour takes to become another.
+const DYE_NS: u64 = 500_000_000
+
+/// A colour on its way to another.
+@derive(Copy)
+struct Dye {
+    now: Hue = Hue {}
+    from: Hue = Hue {}
+    to: Hue = Hue {}
+    since: u64 = 0
+}
+
+/// Moves on toward `to`; true when it changed.
+fn Dye.tick(mut d: Dye, to: Hue, now: u64, at_once: bool) -> bool {
+    if d.to != to {
+        d.from = d.now
+        d.to = to
+        d.since = now
+    }
+    if d.now == d.to { return false }
+    let q = if at_once { 1.0 } else { std.num.min<f32>(now.saturating_sub(d.since).to_f32() / DYE_NS.to_f32(), 1.0) }
+    d.now = if q >= 1.0 { d.to } else { Hue { x: d.from.x + (d.to.x - d.from.x) * q, y: d.from.y + (d.to.y - d.from.y) * q } }
+    true
+}
+
+/// The hue most of a square picture has, its strong colours counting more; none when it is black and white, or of every
+/// colour alike. `rgba` is `side * side` pixels, looked at in 24 by 24 fields.
+pub fn hue_of(rgba: [u8], side: u64) -> Hue {
+    let n = 24u64
+    if side < n || rgba.len() < side * side * 4 { return Hue {} }
+    let cell = side / n
+    // A large picture has pixels enough: six a side of each field tell its colour.
+    let step = (cell + 5) / 6
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    let strong: f32 = 0.0
+    let fields: f32 = 0.0
+    for row in 0..n {
+        for col in 0..n {
+            let r = 0u64
+            let g = 0u64
+            let b = 0u64
+            let seen = 0u64
+            loop (j: u64 = 0) {
+                if j >= cell { break () }
+                loop (i: u64 = 0) {
+                    if i >= cell { break () }
+                    let p = ((row * cell + j) * side + col * cell + i) * 4
+                    // Outside a round picture there is nothing.
+                    if rgba[p + 3] > 0 {
+                        r += rgba[p].to_u64()
+                        g += rgba[p + 1].to_u64()
+                        b += rgba[p + 2].to_u64()
+                        seen += 1
+                    }
+                    continue(i + step)
+                }
+                continue(j + step)
+            }
+            if seen == 0 { continue }
+            fields += 1.0
+            let all = 255.0 * seen.to_f32()
+            let red = r.to_f32() / all
+            let green = g.to_f32() / all
+            let blue = b.to_f32() / all
+            let most = std.num.max<f32>(red, std.num.max<f32>(green, blue))
+            let c = most - std.num.min<f32>(red, std.num.min<f32>(green, blue))
+            if c <= 0.0 { continue }
+            let sixth = if most == red { (green - blue) / c } else if most == green { (blue - red) / c + 2.0 } else { (red - green) / c + 4.0 }
+            let angle = sixth * std.f32.PI / 3.0
+            x += std.f32.cos(angle) * c * c
+            y += std.f32.sin(angle) * c * c
+            strong += c
+        }
+    }
+    let far = std.f32.hypot(x, y)
+    if fields == 0.0 || strong / fields < 0.06 || far / fields < 0.004 { return Hue {} }
+    let much = std.num.min<f32>(0.22 + 0.6 * strong / fields, 0.46)
+    Hue { x: x / far * much, y: y / far * much }
+}
+
+/// It at `k` times its strength and this lightness, as 0xRRGGBB.
+fn Hue.shade(h: Hue, k: f32, light: f32) -> u32 {
+    let s = std.num.min<f32>(std.f32.hypot(h.x, h.y) * k, 1.0)
+    let c = (1.0 - (2.0 * light - 1.0).abs()) * s
+    let low = light - c / 2.0
+    let sixth = std.f32.atan2(h.y, h.x) * 3.0 / std.f32.PI
+    if sixth < 0.0 { sixth += 6.0 }
+    let red = low + c * std.num.clamp<f32>((sixth - 3.0).abs() - 1.0, 0.0, 1.0)
+    let green = low + c * std.num.clamp<f32>(2.0 - (sixth - 2.0).abs(), 0.0, 1.0)
+    let blue = low + c * std.num.clamp<f32>(2.0 - (sixth - 4.0).abs(), 0.0, 1.0)
+    byte_of(red) * 0x10000 + byte_of(green) * 0x100 + byte_of(blue)
+}
+
+fn byte_of(part: f32) -> u32 { (std.num.clamp<f32>(part, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+
+/// `over` laid on `under`, `much` of it, 0 to 1. Worked out here: the screen mixes light, not colours, and what is seen
+/// through would come out too bright.
+fn mixed(under: u32, over: u32, much: f32) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] {
+        let a = ((under >> shift) & 255).to_f32()
+        let b = ((over >> shift) & 255).to_f32()
+        out = out * 0x100 + byte_of((a + (b - a) * much) / 255.0)
+    }
+    out
+}
+
+/// The colours of a page, or of the foot and what belongs to it: the player and the sheets.
+@derive(Copy)
+struct Inks {
+    /// The ground, and for a page its lighter top, from which it darkens downwards.
+    ground: u32
+    top: u32
+    /// A picture's place while it is empty, and a song that is carried.
+    up: u32
+    soft: u32
+    /// What plays, what is sung, what is switched on.
+    lit: u32
+    /// What has nothing to do now.
+    faint: u32
+    /// Of the foot: the row of what plays, the menu, a sheet, the rows that open in the player.
+    card: u32
+    menu: u32
+    sheet: u32
+    fold: u32
+    /// The one filled button, and what stands on it.
+    key: u32
+    on_key: u32
+    /// Words that are not being sung.
+    sung: u32
+    /// A switch that is on.
+    switched: u32
+}
+
+fn Hue.page(h: Hue) -> Inks {
+    let ground = h.shade(0.55, 0.09)
+    let soft = h.shade(0.5, 0.74)
+    Inks { top: h.shade(1.0, 0.21), up: h.shade(0.6, 0.17), soft, lit: h.shade(1.9, 0.76), ground, faint: mixed(ground, soft, 0.5), ..h.foot() }
+}
+
+fn Hue.foot(h: Hue) -> Inks {
+    let ground = h.shade(1.0, 0.17)
+    Inks {
+        ground, top: ground, up: h.shade(0.6, 0.17), soft: h.shade(0.7, 0.77), lit: h.shade(1.9, 0.80), faint: mixed(ground, WHITE, 0.35)
+        card: h.shade(1.0, 0.25), menu: h.shade(1.0, 0.12), sheet: h.shade(0.8, 0.14), fold: h.shade(1.0, 0.23)
+        key: h.shade(1.3, 0.86), on_key: h.shade(1.0, 0.12), sung: h.shade(0.7, 0.66), switched: h.shade(1.4, 0.45)
+    }
+}
+
+/// A picture's hue came, by the picture's address. The first one stays: other sizes of it would only differ by a hair.
+pub fn App.tinted(mut a: App, cover: str, hue: Hue) { if !a.hues.contains(cover) { a.hues.insert(cover.clone(), hue) } }
+
+pub fn App.knows_hue(a: App, cover: str) -> bool { a.hues.contains(cover) }
+
+fn App.hue_at(a: App, cover: str) -> Hue { a.hues.lookup(cover) ?? Hue {} }
+
+/// The hue of what plays; an episode has no cover.
+fn App.playing_hue(a: App) -> Hue { if a.playing is .Some(i) { a.hue_at(a.tracks[i].cover) } else { Hue {} } }
+
+/// The hue of the page on top: its picture's, where it has one, else that of what plays.
+fn App.page_hue(a: App) -> Hue {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    if p.place is .Album(_) | .Artist(_) | .List(_) | .Far(_) {
+        let all = a.head_covers(p)
+        return if all.is_empty() { Hue {} } else { a.hue_at(all[0]) }
+    }
+    a.playing_hue()
+}
+
+/// A frame is due. True when a colour changed.
+fn App.dye(mut a: App, still: bool) -> bool {
+    let of = a.playing_hue()
+    let moved = a.foot_dye.tick(of, a.clock, still)
+    if of != a.typed_in {
+        // What the phone draws itself, as the typing mark.
+        a.typed_in = of
+        a.wishes.push(.Tint(of.foot().lit))
+    }
+    // Another page has its colour at once; one whose picture is only read now changes over.
+    let place = a.top_place().to_owned()
+    let other = a.dyed != .Some(place.clone())
+    if other { a.dyed = .Some(move place) }
+    let page = a.page_hue()
+    a.page_dye.tick(page, a.clock, still || other) || moved
+}
+
+fn App.dyes(a: App) -> bool { a.foot_dye.now != a.playing_hue() || a.page_dye.now != a.page_hue() }

@@ -80,9 +80,9 @@ test "only the rows near the view are laid out, and the ends of the list stop it
     assert !a.scroll(10.0)
     assert a.scroll(-9_600.0)
     let at = a.pages[0].list.shown()
-    assert at.first <= 150 && at.end > 159 && at.end - at.first < 24
+    assert at.first <= 159 && at.end > 168 && at.end - at.first < 24
     assert a.scroll(-1_000_000.0)
-    assert a.pages[0].list.shown().end == 300
+    assert a.pages[0].list.shown().end == 301
     assert !a.scroll(-10.0)
 }
 
@@ -163,7 +163,7 @@ test "a row is found where it stands, on every page, scrolled or not" {
     for part in [Part.Albums, .Artists, .Songs] {
         does(mut a, .Part(part))
         rows_are_found(a)
-        let _ = a.scroll(if part == .Songs { -333.3 } else { 333.3 })
+        let _ = a.scroll(-333.3)
         rows_are_found(a)
     }
     does(mut a, .Part(.Albums))
@@ -182,17 +182,17 @@ test "turning the phone keeps the place" {
     let a = holding(made(45, 2))?
     for part in [Part.Albums, .Songs] {
         does(mut a, .Part(part))
-        let _ = a.scroll(if part == .Songs { -3000.0 } else { 3000.0 })
+        let _ = a.scroll(-3000.0)
         let row = a.pages[0].list.shown().anchor
         a.fit(900.0, 412.0, 30.0, 0.0)
         assert a.pages[0].list.shown().anchor == row
         a.fit(412.0, 900.0, 40.0, 20.0)
         assert a.pages[0].list.shown().anchor == row
     }
-    // Who stands at the newest end stays there.
+    // Who stands at the start, where the newest are, stays there.
     does(mut a, .Part(.Albums))
     a.fit(900.0, 412.0, 30.0, 0.0)
-    assert a.row_at(a.above(.Library) + a.room(.Library) - 1.0) == .Some(a.pages[0].rows.len() - 1)
+    assert a.pages[0].list.offset() == 0
 }
 
 /// An app with twenty-one playlists, at the newest.
@@ -204,15 +204,20 @@ fn many_lists(width: f32, height: f32) -> App fails { std.json.Bad } {
     a
 }
 
-test "what was written down stands from the newest end, however late it comes" {
+test "covers run from the top, the newest first, however late what was written down comes" {
     let a = many_lists(412.0, 900.0)?
-    assert a.row_at(a.above(.Library) + a.room(.Library) - 1.0) == .Some(a.pages[0].rows.len() - 1)
+    assert a.pages[0].list.offset() == 0 && a.pages[0].tiles[0] == .List(0) && a.pages[0].tiles[20] == .List(20)
+    let b = holding(made(4, 1))?
+    does(mut b, .Part(.Albums))
+    assert b.albums[0].added == 3 && b.pages[0].tiles[0] == .Album(0)
 }
 
 test "the keyboard does not move the page a name is typed over, and going it puts all right" {
     let a = many_lists(412.0, 900.0)?
+    let _ = a.scroll(-200.0)
     let before = a.pages[0].list.offset()
-    does(mut a, .Tile(tile_of(a, .New)))
+    does(mut a, .Do(.New))
+    assert a.naming is .Some(_) && before > 0
     a.fit(412.0, 900.0, 40.0, 320.0)
     assert a.pages[0].list.offset() == before
     // Turned while typing, then given up: the keyboard goes while the menu is still coming down.
@@ -220,9 +225,8 @@ test "the keyboard does not move the page a name is typed over, and going it put
     does(mut a, .Back)
     a.fit(900.0, 412.0, 40.0, 20.0)
     later(mut a, 320)
-    let fresh = many_lists(900.0, 412.0)?
-    assert a.pages[0].list.offset() == fresh.pages[0].list.offset()
-    assert a.row_at(a.above(.Library) + a.room(.Library) - 1.0) == .Some(a.pages[0].rows.len() - 1)
+    assert a.naming is .None && a.pages[0].list.offset() > 0
+    rows_are_found(a)
 }
 
 /// Brings every picture asked for; the number of them.
@@ -258,7 +262,7 @@ test "no more pictures are kept than there is room for, and those in view stay" 
     for _step in 0..6 {
         let _ = feed(mut a)
         assert kept_of(a, 1) <= KEPT_MIDDLE
-        let _ = a.scroll(800.0)
+        let _ = a.scroll(-800.0)
     }
 }
 
@@ -315,16 +319,45 @@ test "the page keeps its place when the card of what plays comes, and when it go
     let row = a.pages[0].list.shown().anchor
     let room = a.room(.Library)
     player_at(mut a, "phone:30", 0)
-    assert a.room(.Library) == room - CARD - CARD_LINE && a.pages[0].list.shown().anchor == row
+    assert a.room(.Library) == room - CARD && a.pages[0].list.shown().anchor == row
     player_at(mut a, "gone", 0)
     assert a.room(.Library) == room && a.pages[0].list.shown().anchor == row
 }
 
-test "on a phone on its side the library's parts stand in the Library alone" {
-    let a = holding(made(1, 3))?
-    assert a.foot_height(.Settings) == a.foot_height(.Library)
-    a.fit(900.0, 412.0, 30.0, 0.0)
-    assert a.foot_height(.Settings) == a.foot_height(.Library) - TABS
+test "a page gone into has its own row, a place has none, and the menu repeats nothing of it" {
+    let a = holding(made(2, 3))?
+    with_list(mut a, [0, 1])
+    assert a.acts().is_empty() && a.here() == [Act.New]
+    does(mut a, .Part(.Songs))
+    assert a.acts().is_empty() && a.here() == [Act.Shuffle]
+    open_list(mut a, 0)
+    assert a.acts() == [Act.Back, .Shuffle, .Play] && a.here() == [Act.Delete, .Rename, .After]
+    does(mut a, .Part(.Albums))
+    assert a.here().is_empty()
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    assert a.acts() == [Act.Back, .Shuffle, .Play] && a.here() == [Act.AddTo, .After]
+    does(mut a, .Do(.Play))
+    assert a.wishes.contains(Wish.Start(0)) && a.queue.len() == 3 && a.pages.len() == 2
+    does(mut a, .Do(.Back))
+    assert a.pages.len() == 1
+}
+
+test "the bottom row shows where one is, and Library opens the part seen last" {
+    let a = holding(made(2, 3))?
+    assert a.spot() == .Some(.Library)
+    does(mut a, .Part(.Artists))
+    does(mut a, .Tile(tile_of(a, .Artist(0))))
+    assert a.spot() == .Some(.Library)
+    does(mut a, .Part(.Songs))
+    assert a.spot() == .Some(.Songs) && a.shelf == .Artists
+    does(mut a, .Part(.Podcasts))
+    assert a.spot() == .Some(.Library) && a.shelf == .Artists
+    does(mut a, .Do(.Search))
+    assert a.spot() == .Some(.Search)
+    does(mut a, .Do(.Settings))
+    assert a.spot() is .None
+    does(mut a, .Fold)
+    assert a.spot() == .Some(.More)
 }
 
 test "the card's Add to list puts what plays into a playlist, from the page it is on" {

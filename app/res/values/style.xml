@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#0A0A0A</color>
+    <!-- The ground of a page before anything has given it a colour. -->
+    <color name="black">#171717</color>
     <item name="screen" type="id" />
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorAccent">#E8304F</item>

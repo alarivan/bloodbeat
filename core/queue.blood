@@ -35,7 +35,13 @@ fn App.queue_tap(mut a: App, i: u64) {
         if a.paused { a.paused = false; a.wishes.push(.Toggle) }
         return
     }
-    let to = a.at + i
+    a.jump(a.at + i)
+    // What plays is on top.
+    let _ = a.pages[a.pages.len() - 1].list.scroll_to(0)
+}
+
+/// The song at this place in the queue plays from its start.
+fn App.jump(mut a: App, to: u64) {
     let .Some(song) = a.places.lookup(a.queue[to]) else { return }
     a.at = to
     a.playing = .Some(song)
@@ -49,8 +55,6 @@ fn App.queue_tap(mut a: App, i: u64) {
     a.ends()
     a.wishes.push(.Jump(to))
     a.repage(.Queue, false)
-    // What plays is on top.
-    let _ = a.pages[a.pages.len() - 1].list.scroll_to(0)
 }
 
 /// A song of the queue's page is to come right after what plays.
@@ -92,9 +96,9 @@ fn App.queue_carry(mut a: App, from: u64) -> bool {
         a.finger = .Holds { moved: true }
         a.goes.carried = .Some(a.before())
     }
-    // Past an end of the page it goes by that end; few songs stand on the foot, with room above them.
+    // Past an end of the page it goes by that end.
     let top = a.above(.Queue)
-    let y = std.num.clamp<f32>(a.y, top + a.page_gap(a.pages[n]), top + a.room(.Queue) - 1.0)
+    let y = std.num.clamp<f32>(a.y, top, top + a.room(.Queue) - 1.0)
     let last = a.pages[n].songs.len() - 1
     let to = std.num.max<u64>(if a.song_at(y) is .Some(i) { i } else { last }, 1)
     shift(mut a.pages[n].songs, from, to)

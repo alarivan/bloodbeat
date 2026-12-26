@@ -414,6 +414,11 @@ static jobject build_asset(JNIEnv *env, jobject context, BloodFontAsset *asset) 
         if (!settings) return NULL;
         (*env)->CallObjectMethod(env, builder, variation, settings);
         if (jni_clear_exc(env)) return NULL;
+        // Bloodbeat's own line, not in Blood 0.0.22: without it letters the file lacks come at weight 400 beside bold ones.
+        jmethodID set_weight;
+        if (!jni_mid(env, cls, "setWeight", "(I)Landroid/graphics/Typeface$Builder;", &set_weight)) return NULL;
+        (*env)->CallObjectMethod(env, builder, set_weight, (jint)asset->weight);
+        if (jni_clear_exc(env)) return NULL;
     }
     jobject base = (*env)->CallObjectMethod(env, builder, build);
     if (jni_clear_exc(env) || !base || !asset->italic) return base;

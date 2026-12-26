@@ -36,6 +36,10 @@ struct Phone {
     scrolled: bool = false
     /// It set something down: the glide after it moves nothing.
     still: bool = false
+    /// It came down beside the search's field, which had the keyboard: that goes when it is lifted, not under it.
+    beside: bool = false
+    /// The host was told of the letters.
+    lettered: bool = false
 }
 
 /// What Java tells. A cover: the length of its name, the name, then its pixels.
@@ -58,7 +62,7 @@ const FOLDER: i32 = 8
 const PODCASTS: i32 = 9
 /// The id of an episode that could not be deleted.
 const REFUSED: i32 = 10
-/// The owner put the keyboard away: the window kept the keys and was not turned.
+/// The keyboard was put away by hand: the window kept the keys and was not turned.
 const KEYBOARD: i32 = 11
 
 /// `Phone.java`'s commands.
@@ -88,6 +92,14 @@ const SOUND_ONLY: i32 = 15
 /// Where `BloodView`'s scrolling stands, in three bits of `mods`: the finger's from bit 16, the glide's from bit 19.
 const ENDED: u32 = 5
 const CANCELLED: u32 = 6
+
+/// The app's letters, a file with every weight in it, bound to the weights used before anything is measured. What it has no
+/// letters for, as Cyrillic, comes in the phone's own.
+fn letters(handle: u64) needs { ui.WindowHost } {
+    for (face, weight) in [(ui.FACE_REGULAR, 400u16), (ui.FACE_MEDIUM, 500), (ui.FACE_SEMIBOLD, 600), (ui.FACE_BOLD, 700)] {
+        let _ = ui.android.font(handle, face, "fonts/SchibstedGrotesk.ttf", weight, false)
+    }
+}
 
 @export("JNI_OnLoad")
 pub fn jni_on_load(vm: u64, _reserved: u64) -> i32 {
@@ -136,6 +148,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
     defer { std.hot.box_put<Phone>(handle, move p) }
     provide { ui.WindowHost, Bridge } {
         p.surface.inner.window.prefer(if reduce { .Instant } else { .Full })
+        if !p.lettered { letters(handle); p.lettered = true }
         p.app.clock = now
         let capture: u32 = 0
         let typing = false
@@ -172,9 +185,8 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 p.surface.inner.window.invalidate()
             }
             if a == KEYBOARD && p.surface.inner.window.focused() == bloodbeat.core.query_id() {
-                p.app.keyboard_gone()
-                // Gone with its field, which must not ask for the keyboard again.
-                if !p.app.searches() { p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() }) }
+                // The field must not ask for it again.
+                p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() })
                 p.surface.inner.window.invalidate()
             }
             if a == SILENT {
@@ -198,7 +210,13 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
         } else if kind == ui.android.EV_SUBMIT {
             submit(mut p, text)
         } else if kind != ui.android.EV_PINCH && kind != ui.android.EV_TEXT_SCALE {
+            if kind == ui.engine.EV_DOWN || kind == ui.engine.EV_MOVE || kind == ui.engine.EV_UP { p.app.x = a.to_f32() / 16.0 }
             let typed = p.surface.inner.window.focused() == bloodbeat.core.query_id()
+            // The keyboard goes with the finger's lift or its first scroll: the page may move then, not under the finger.
+            if p.beside && (kind == ui.engine.EV_UP || kind == ui.engine.EV_SCROLL || kind == ui.engine.EV_BLUR) {
+                p.beside = false
+                if typed { p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() }) }
+            }
             // What the menu or a held song took must not be a tap on what is under it.
             if (kind == ui.engine.EV_MOVE && p.app.moved(b.to_f32() / 16.0)) || (kind == ui.engine.EV_UP && p.app.up()) {
                 ui.android.cancel(mut p.surface.inner.window)
@@ -206,11 +224,10 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             } else {
                 ui.android.route(mut p.surface.inner.window, mut p.app, ev)
             }
-            // Whatever is touched takes the focus, and the keyboard would go with it.
-            if typed && p.app.searches() && p.surface.inner.window.focused() != bloodbeat.core.query_id() {
-                p.surface.inner.window.input(mut p.app, .Focus { id: bloodbeat.core.query_id() })
-            }
             if kind == ui.engine.EV_DOWN {
+                // Whatever is touched takes the focus, and the keyboard would go with it at once.
+                p.beside = typed && p.surface.inner.window.focused() != bloodbeat.core.query_id()
+                if p.beside { p.surface.inner.window.input(mut p.app, .Focus { id: bloodbeat.core.query_id() }) }
                 p.scrolled = false
                 p.still = false
                 if p.app.down(b.to_f32() / 16.0) { capture = ui.android.REQ_CAPTURE }
@@ -335,6 +352,8 @@ fn cover(mut p: Phone, handle: u64, data: [u8]) needs { ui.WindowHost } {
     let side: u64 = match data[4] { '0' => 144, '1' | '2' => 288, '3' => 720, _ => return }
     if data.len() != 4 + n + side * side * 4 { return }
     let key = try { std.text.from_utf8_slice(data[4..4 + n])? } catch { std.Malformed { .. } => return }
+    let address = key[1..key.len()].clone()
+    if !p.app.knows_hue(address) { p.app.tinted(address, bloodbeat.core.hue_of(data[4 + n..data.len()], side)) }
     let image = ui.WindowHost.image(handle, 0, data[4 + n..data.len()], side, side)
     if p.app.cover(key, ui.ImageId { raw: image.to_u32() }) is .Some(old) {
         let _ = ui.WindowHost.release_image(handle, old.raw.to_u64())

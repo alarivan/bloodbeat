@@ -257,7 +257,7 @@ test "the player's Shuffle and Repeat switch, they are not in its menu, and an e
     let a = playing(8, 2)?
     does(mut a, .Open)
     assert a.mixes()
-    for row in a.menu() { assert !row.contains(Act.Mix) && !row.contains(Act.Repeat) }
+    assert a.sheet_acts() == [Act.Artist, .Album]
     does(mut a, .Do(.Mix))
     assert a.order is .Some(_) && a.wishes == [Wish.Arrange(2)]
     does(mut a, .Do(.Mix))

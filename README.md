@@ -10,7 +10,8 @@ A calm music player for Android, held in one hand. No account and no ads.
 - The queue: see it, move and remove songs, shuffle, repeat, and similar songs at its end if you want them
 - Lyrics that follow the song, line by line
 - Podcasts from a folder of their own, in the order you keep them on the phone. Each goes on where you left it, and one press deletes it when you are done
-- Everything to press is within the thumb's reach; what can be done with a thing folds up from behind the song's line
+- Everything to press is within the thumb's reach. The places at the bottom slide away and come back
+- The colours are those of the cover that plays
 - Plays on with the screen off, with the lock screen's controls
 - Nothing asks "are you sure": what was done can be undone
 
@@ -39,4 +40,4 @@ An APK you built is signed with your own key, so the released app has to be unin
 
 ## Licence
 
-[MIT](LICENSE). `android/native/` and `app/java/org/bloodlang/` are copied from Blood, also [MIT](android/native/LICENSE).
+[MIT](LICENSE). `android/native/` and `app/java/org/bloodlang/` are copied from Blood, also [MIT](android/native/LICENSE). The font, Schibsted Grotesk, is under the [SIL Open Font License](app/assets/fonts/OFL.txt).

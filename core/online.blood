@@ -718,7 +718,7 @@ fn App.offer(mut a: App, move them: Vec<bloodbeat.sources.Artist>) {
     if them.is_empty() { return }
     if them.len() == 1 { return a.to_named(them[0].clone()) }
     a.picking = .Some(a.choice(move them))
-    a.fold.go(1.0, a.clock)
+    a.rise()
 }
 
 fn App.artists_of(a: App, i: u64) -> Vec<bloodbeat.sources.Artist> {
@@ -831,21 +831,42 @@ fn App.receive(mut a: App, n: u64, text: str) {
     if a.loading.lookup(q.text) == .Some(n) { a.receive_shelf(q, answer) }
 }
 
-fn App.says(a: App, p: Page) -> str {
-    if p.place is .Cast(_) || (p.place is .Library && a.part == .Podcasts) { return a.cast_says() }
+/// Why a page has nothing, in the sources' own words; `nothing` when that is all there is to say.
+fn App.trouble_on(a: App, p: Page) -> str {
     let trouble = "nothing"
     if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) { trouble = s.trouble.clone() }
     if p.place is .Search {
         for b in a.batches { if !b.trouble.is_empty() && b.trouble != "nothing" && trouble != "offline" { trouble = b.trouble.clone() } }
     }
-    match trouble {
-        "offline" => "No connection. Tap to try again"
+    trouble
+}
+
+fn App.says(a: App, p: Page) -> str {
+    if p.place is .Cast(_) || (p.place is .Library && a.part == .Podcasts) { return a.cast_says() }
+    if p.place is .List(_) { return "Add songs from the dots beside them." }
+    if p.place is .Library {
+        return if a.reading == .Waiting { "" } else if a.folder.is_empty() { "Nothing here yet. Bloodbeat only sees the folder you choose." } else if a.reading == .Busy { "Reading ${a.folder}" } else if a.phone_count == 0 { "No music in ${a.folder}" } else { "Nothing here yet" }
+    }
+    match a.trouble_on(p) {
+        "offline" => "No connection"
         "off" => "This source is off"
         "nothing" | "" => "Nothing found"
-        _ => "This did not come. Tap to try again"
+        _ => "This did not come"
     }
 }
 
+/// What a tap can do about it, in words with a sign; no words when nothing can.
+fn App.remedy(a: App, p: Page) -> (str, Sign) {
+    if p.place is .Library && a.part == .Podcasts { return if a.casts.folder.is_empty() { ("Choose a podcast folder", .Folder) } else { ("", .Folder) } }
+    if p.place is .Library {
+        if a.reading != .Done || a.phone_count > 0 { return ("", .Folder) }
+        return (if a.folder.is_empty() { "Choose your music folder" } else { "Choose another folder" }, .Folder)
+    }
+    if p.place is .Far(_) | .Search { return match a.trouble_on(p) { "off" | "nothing" | "" => ("", .Repeat), _ => ("Try again", .Repeat) } }
+    ("", .Repeat)
+}
+
+/// The button under it was pressed.
 fn App.retry(mut a: App) {
     let place = a.top_place().to_owned()
     if place is .Far(id) {
@@ -853,7 +874,7 @@ fn App.retry(mut a: App) {
         a.repage(.Far(id.clone()), false)
     } else if place is .Search {
         if !a.search_text.is_empty() { a.typing_query(); a.start_search() }
-    } else { a.wishes.push(.Ask) }
+    } else { a.wishes.push(if a.part == .Podcasts { .AskPodcasts } else { .Ask }) }
 }
 
 fn App.set_option(mut a: App, value: Setting) {
@@ -864,15 +885,11 @@ fn App.set_option(mut a: App, value: Setting) {
         .Podcasts => a.wishes.push(.AskPodcasts)
         .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep) }
         .Similar => a.act(.Continue)
-        // Its colours are tapped, not the row.
-        .Colour => {}
         .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep) }
         .TorBox | .NewAddon => {
-            a.field.size = 18.0
-            a.field.line_height = 24.0
             a.field.set("", 0, 0)
+            a.rise()
             a.naming = .Some(Naming { what: if value == .TorBox { .Key } else { .Address }, list: .None, songs: [] })
-            a.fold.go(1.0, a.clock)
         }
     }
 }
@@ -904,19 +921,21 @@ fn App.remove_addon(mut a: App, i: u64) {
     a.repage(.Settings, false)
 }
 
+/// What the held song's sheet saves: a song that is not on the phone.
 fn App.save_target(a: App) -> Option<ToSave> {
-    if a.top_place() is .Settings { return .None }
     let p = a.pages.view_of()[a.pages.len() - 1]
-    if a.held is .Some(i) {
-        let song = p.songs[i]
-        if song != GONE && !phone_id(a.tracks[song].id) && !is_cast(a.tracks[song].id) { return .Some(ToSave.Song(song)) }
-        return .None
-    }
-    if p.place is .Player | .Words && a.playing is .Some(i) && !phone_id(a.tracks[i].id) && !is_cast(a.tracks[i].id) { return .Some(ToSave.Song(i)) }
-    if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) {
-        if s.kind == "album" { return .Some(ToSave.Album(id.clone())) }
-        if s.kind == "artist" { return .Some(ToSave.Artist(id.clone())) }
-    }
+    let .Some(i) = a.held else { return .None }
+    if p.place is .Settings || i >= p.songs.len() { return .None }
+    let song = p.songs[i]
+    if song != GONE && !phone_id(a.tracks[song].id) && !is_cast(a.tracks[song].id) { .Some(ToSave.Song(song)) } else { .None }
+}
+
+/// What the page's own Save saves: an album or an artist at a source.
+fn App.page_target(a: App) -> Option<ToSave> {
+    let .Far(id) = a.pages[a.pages.len() - 1].place else { return .None }
+    let .Some(s) = a.shelves.get_view(id) else { return .None }
+    if s.kind == "album" { return .Some(ToSave.Album(id.clone())) }
+    if s.kind == "artist" { return .Some(ToSave.Artist(id.clone())) }
     .None
 }
 
@@ -933,8 +952,12 @@ fn App.save_act(a: App) -> Option<Act> {
     .Some(if a.is_saved(item) { Act.Saved } else { Act.Save })
 }
 
-fn App.save(mut a: App) {
-    let .Some(item) = a.save_target() else { return }
+fn App.save_page(a: App) -> Option<Act> {
+    let .Some(item) = a.page_target() else { return .None }
+    .Some(if a.is_saved(item) { Act.Saved } else { Act.Save })
+}
+
+fn App.save(mut a: App, item: ToSave) {
     let saved = a.is_saved(item)
     let before = SavedMusic { songs: a.kept.songs.clone(), albums: a.kept.albums.clone(), artists: a.kept.artists.clone() }
     let what = match item {

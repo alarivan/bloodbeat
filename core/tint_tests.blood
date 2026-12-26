@@ -1,0 +1,88 @@
+namespace bloodbeat.core
+
+/// A picture of one colour, `side` pixels a side.
+fn plain(r: u8, g: u8, b: u8, side: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for _i in 0..side * side { out.push(r); out.push(g); out.push(b); out.push(255) }
+    out
+}
+
+fn near(a: u32, b: u32) -> bool {
+    for shift in [16u32, 8, 0] {
+        let x = ((a >> shift) & 255).to_i64()
+        let y = ((b >> shift) & 255).to_i64()
+        if x - y > 2 || y - x > 2 { return false }
+    }
+    true
+}
+
+test "a colour comes out as the demo's own sum has it" {
+    // An orange cover, hue 30: hsl(30 46% 17%) and what is made of it.
+    let h = hue_of(plain(255, 128, 0, 48), 48)
+    assert near(h.shade(1.0, 0.17), 0x3F2B17) && near(h.shade(1.0, 0.25), 0x5D4022) && near(h.shade(1.9, 0.80), 0xF9CC9F)
+    // Blue, and a size whose fields are ten pixels wide.
+    let b = hue_of(plain(0, 0, 255, 240), 240)
+    assert near(b.shade(1.0, 0.17), 0x17173F)
+    assert near(hue_of(plain(200, 40, 60, 72), 72).shade(1.0, 0.25), 0x5D222A)
+}
+
+test "black and white, every colour alike, and what is no picture are grey" {
+    for bytes in [plain(0, 0, 0, 48), plain(255, 255, 255, 48), plain(120, 122, 121, 48)] { assert hue_of(bytes, 48) == Hue {} }
+    // Half red, half the colour across from it.
+    let both = plain(255, 0, 0, 48)
+    for i in both.len() / 8..both.len() / 4 { both[4 * i] = 0; both[4 * i + 1] = 255; both[4 * i + 2] = 255 }
+    assert hue_of(both, 48) == Hue {}
+    assert hue_of([], 144) == Hue {} && hue_of(plain(255, 0, 0, 12), 12) == Hue {}
+    assert Hue {}.shade(1.0, 0.17) == 0x2B2B2B
+}
+
+/// The contrast of two colours, as it is reckoned for reading.
+fn contrast(a: u32, b: u32) -> f32 {
+    let x = brightness(a) + 0.05
+    let y = brightness(b) + 0.05
+    if x > y { x / y } else { y / x }
+}
+
+fn brightness(rgb: u32) -> f32 {
+    let c = ui.Color.from_rgb(rgb, 1.0)
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
+test "whatever the cover, small letters can be read on what they stand on" {
+    for k in 0..24 {
+        let angle = k.to_f32() * std.f32.PI / 12.0
+        for much in [0.0f32, 0.22, 0.46] {
+            let h = Hue { x: std.f32.cos(angle) * much, y: std.f32.sin(angle) * much }
+            let page = h.page()
+            let foot = h.foot()
+            assert contrast(page.soft, page.top) >= 4.5 && contrast(page.lit, page.top) >= 4.5
+            for under in [foot.ground, foot.card, foot.menu, foot.sheet, foot.fold] { assert contrast(foot.soft, under) >= 4.5 && contrast(foot.lit, under) >= 4.5 }
+            assert contrast(foot.on_key, foot.key) >= 7.0
+        }
+    }
+}
+
+test "the foot takes the colour of what plays, a page that of its picture, and each changes over when it comes" {
+    let a = holding(made(2, 2))?
+    let red = Hue { x: 0.4 }
+    let green = Hue { y: 0.4 }
+    does(mut a, .Part(.Albums))
+    player_at(mut a, "phone:0", 0)
+    does(mut a, .Tile(tile_of(a, .Album(0))))
+    later(mut a, 0)
+    assert !a.busy() && a.foot_dye.now == Hue {} && a.page_dye.now == Hue {}
+    a.tinted("cover0", red)
+    a.tinted("cover1", green)
+    a.wishes.clear()
+    assert a.busy()
+    later(mut a, 0)
+    assert a.wishes == [Wish.Tint(red.foot().lit)]
+    later(mut a, 250)
+    assert a.foot_dye.now == Hue { x: 0.2 } && a.page_dye.now == Hue { y: 0.2 }
+    later(mut a, 250)
+    assert a.foot_dye.now == red && a.page_dye.now == green && !a.busy()
+    // A place has no picture of its own, and a page left has its colour no longer.
+    does(mut a, .Back)
+    later(mut a, 0)
+    assert a.page_dye.now == red && !a.busy()
+}

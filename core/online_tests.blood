@@ -29,17 +29,14 @@ test "the music folder is chosen in Settings" {
     assert a.folder == "Songs" && a.reading == .Busy
 }
 
-test "the colour is chosen in Settings, kept, and blood red for a library from before" {
+test "the colour chosen in 0.6 stays in what is written down, and nothing asks for it" {
     let a = App.new()
-    let _ = a.recall("{\"next\":4,\"lists\":[],\"youtube\":false}")
-    assert a.kept.accent == .Blood && a.kept.next == 4 && !a.kept.youtube
-    a.go(.Settings)
-    assert a.pages[top(a)].rows.contains(Row.Set(.Colour))
-    a.wishes.clear()
-    does(mut a, .Tint(.Blue))
-    assert a.wishes == [Wish.Keep, .Tint(Accent.Blue.shades().main)]
+    let old = "{\"next\":4,\"lists\":[],\"youtube\":false,\"accent\":\"Blue\"}"
+    assert a.recall(old) && a.kept.accent == .Blue && a.kept.next == 4 && !a.kept.youtube
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.Similar))
     let b = App.new()
-    assert b.recall(a.written()) && b.kept.accent == .Blue
+    assert a.written().contains("\"accent\":\"Blue\"") && b.recall(a.written()) && b.kept.accent == .Blue && b.kept.similar
 }
 
 test "a song's length is learnt from the player" {
@@ -96,29 +93,19 @@ fn seek(mut a: App, words: str) {
     later(mut a, 250)
 }
 
-test "the keyboard put away takes Search with it, but not while a playlist or a name is asked for" {
+test "Search stays when the keyboard goes, and what plays and the places come back under its field" {
     let a = holding([own(1, "Jóga", "Björk", 300_000)])?
-    a.keyboard_gone()
-    assert a.pages.len() == 1
+    a.fit(412.0, 900.0, 40.0, 24.0)
     does(mut a, .Do(.Search))
-    a.keyboard_gone()
-    assert a.pages.len() == 1 && a.pages[0].place is .Library
-    does(mut a, .Do(.Search))
+    a.fit(412.0, 900.0, 40.0, 320.0)
     type_in(mut a, "jog")
-    options(mut a, 0)
-    a.keyboard_gone()
-    assert a.pages.len() == 1 && a.held is .None && !a.open() && a.search_text.is_empty()
-    does(mut a, .Do(.Search))
-    type_in(mut a, "jog")
-    on_held(mut a, 0, .AddTo)
-    a.keyboard_gone()
-    assert a.top_place() is .Search && a.picking is .Some(_)
-    does(mut a, .To(tile_to(a, .New)))
-    a.keyboard_gone()
-    assert a.top_place() is .Search && a.naming is .Some(_)
-    does(mut a, .Do(.Settings))
-    a.keyboard_gone()
-    assert a.top_place() is .Settings
+    assert a.aside(.Search) && a.foot_height(.Search) == FOOT_TOP + FIELD
+    a.fit(412.0, 900.0, 40.0, 24.0)
+    assert a.top_place() is .Search && a.search_text == "jog" && a.foot_height(.Search) == FOOT_TOP + FIELD + NAV
+    does(mut a, .Song(0))
+    assert a.foot_height(.Search) == FOOT_TOP + FIELD + CARD + NAV
+    does(mut a, .Part(.Songs))
+    assert a.pages.len() == 1 && a.search_text.is_empty()
 }
 
 /// The ids of the songs of page `n`, in the page's order.
@@ -127,6 +114,13 @@ fn on_page(a: App, n: u64) -> Vec<str> {
 }
 
 fn top(a: App) -> u64 { a.pages.len() - 1 }
+
+/// The rows of the page on top, but for its head.
+fn under_head(a: App) -> Vec<Row> {
+    let rows = a.pages[top(a)].rows
+    assert rows[0] is .Head(_)
+    rows.slice(1, rows.len())
+}
 
 /// Whom a song's sound is asked of, in turn.
 fn sources_of(a: App, id: str) -> Vec<str> fails { std.json.Bad } {
@@ -179,12 +173,12 @@ test "when every source fails the page says why, and a tap asks again" {
     assert a.pages[top(a)].rows == [Row.Wait]
     fails(mut a, asked(a, "youtube", "search"), "offline")
     fails(mut a, asked(a, "eclipse", "search"), "unreadable")
-    assert a.pages[top(a)].rows == [Row.Says] && a.says(a.pages[top(a)]) == "No connection. Tap to try again" && !a.seeks
+    assert a.pages[top(a)].rows == [Row.Says, .Press] && a.says(a.pages[top(a)]) == "No connection" && !a.seeks
     does(mut a, .Ask)
     assert a.questions.len() == 2 && a.seeks && a.pages[top(a)].rows == [Row.Wait]
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found {})
     a.answered(asked(a, "eclipse", "search"), "not json")
-    assert a.says(a.pages[top(a)]) == "This did not come. Tap to try again"
+    assert a.says(a.pages[top(a)]) == "This did not come" && a.remedy(a.pages[top(a)]).0 == "Try again"
 }
 
 test "scrolled to the far end the rest is asked for, once" {
@@ -205,20 +199,17 @@ test "scrolled to the far end the rest is asked for, once" {
     assert a.questions.is_empty()
 }
 
-test "the search page stands on its field, and on the keyboard when that is up" {
+test "the search page stands on its field, and with the keyboard up on that" {
     let a = holding([own(1, "Song one", "A", 1000), own(2, "Song two", "A", 1000)])?
     settled(mut a, false, "", [])
     does(mut a, .Do(.Search))
     seek(mut a, "song")
     let last = a.pages[top(a)].rows.len() - 1
-    let foot = 900.0 - 20.0 - a.foot_height(.Search)
-    assert a.peek() == MENU && a.out() == MENU && a.full() == 2.0 * MENU && a.grabs(foot - 10.0) && !a.grabs(foot - MENU - 10.0)
-    assert a.row_at(foot - MENU - 1.0) == .Some(last) && a.row_at(foot - MENU + 1.0) is .None
-    a.fit(412.0, 900.0, 40.0, 320.0)
-    let keys = 900.0 - 320.0
-    assert a.row_at(keys - MENU - 1.0) == .Some(last) && a.row_at(keys - MENU + 1.0) is .None && a.grabs(keys - 10.0)
-    a.fit(412.0, 900.0, 40.0, 20.0)
-    assert a.row_at(foot - MENU - 1.0) == .Some(last) && a.row_at(foot - MENU + 1.0) is .None
+    for bottom in [20.0f32, 320.0, 20.0] {
+        a.fit(412.0, 900.0, 40.0, bottom)
+        let foot = 900.0 - bottom - a.foot_height(.Search)
+        assert a.row_at(foot - 1.0) == .Some(last) && a.row_at(foot + 1.0) is .None
+    }
 }
 
 test "a tap on a found song plays it alone, and play at the best plays all that were found" {
@@ -233,7 +224,7 @@ test "a tap on a found song plays it alone, and play at the best plays all that 
     assert a.queue == ["phone:1", "phone:2", "youtube:h"] && a.pages[top(a)].place is .Search
 }
 
-test "with the keyboard up a found song's menu opens under the field, and the page stays" {
+test "a found song's sheet opens over the keyboard's place, and the page stays" {
     let a = holding([])?
     a.fit(412.0, 900.0, 40.0, 20.0)
     does(mut a, .Do(.Search))
@@ -245,9 +236,8 @@ test "with the keyboard up a found song's menu opens under the field, and the pa
     while on_song(a, i) < 100.0 { i += 1 }
     let song = a.pages[top(a)].songs[i]
     options(mut a, i)
-    // The field is still there, so the keyboard is.
-    assert a.peek() == MENU && a.out() == 2.0 * MENU && a.pages[top(a)].list.offset() == up
-    assert a.held is .Some(at) && a.pages[top(a)].songs[at] == song && a.menu() == [[Act.Save, .After, .AddTo, .Artist]]
+    assert a.pages[top(a)].list.offset() == up && a.held is .Some(at) && a.pages[top(a)].songs[at] == song
+    assert a.sheet_acts() == [Act.Artist, .Save, .AddTo, .After]
     does(mut a, .Do(.After))
     later(mut a, 220)
     assert a.queue == [a.tracks[song].id.clone()] && a.pages[top(a)].place is .Search && a.held is .None
@@ -276,10 +266,10 @@ test "what is opened from search stands first among the last nine" {
     }
     assert a.kept.lately.len() == 9 && a.kept.lately[0].id == "youtube:L9" && a.kept.lately[8].id == "youtube:L1"
     does(mut a, .Wipe)
-    assert a.pages[top(a)].tiles.len() == 9 && a.wanted().contains("1https://covers/9")
+    assert a.pages[top(a)].tiles.len() == 8 && a.pages[top(a)].tiles[0] == .Late(0) && a.wanted().contains("1https://covers/9")
     a.wishes.clear()
-    does(mut a, .Tile(tile_of(a, .Late(8))))
-    assert a.kept.lately.len() == 9 && a.kept.lately[0].id == "youtube:L1" && a.wishes.contains(Wish.Keep)
+    does(mut a, .Tile(tile_of(a, .Late(7))))
+    assert a.kept.lately.len() == 9 && a.kept.lately[0].id == "youtube:L2" && a.wishes.contains(Wish.Keep)
     let b = App.new()
     assert b.recall(a.written()) && b.kept.lately.len() == 9
 }
@@ -290,15 +280,15 @@ test "an album at a source waits, says when it did not come, asks again, and the
     seek(mut a, "post")
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { albums: [bloodbeat.sources.Album { id: "youtube:P", title: "Post", artist: "Björk", cover: "https://covers/p" }] })
     does(mut a, .Tile(tile_of(a, .FarAlbum(0))))
-    assert a.pages[top(a)].rows == [Row.Head, .Wait]
+    assert under_head(a) == [Row.Wait]
     fails(mut a, asked(a, "youtube", "album"), "offline")
-    assert a.pages[top(a)].rows == [Row.Head, .Says]
+    assert under_head(a) == [Row.Says, .Press]
     does(mut a, .Ask)
     let n = asked(a, "youtube", "album")
-    assert a.pages[top(a)].rows == [Row.Head, .Wait] && a.questions.get_view(n) is .Some(q) && q.text == "youtube:P"
+    assert under_head(a) == [Row.Wait] && a.questions.get_view(n) is .Some(q) && q.text == "youtube:P"
     answer(mut a, n, bloodbeat.sources.Found { songs: [far("youtube:1", "Army of Me", "Björk", 1000), far("youtube:2", "Isobel", "Björk", 1000)] })
-    assert a.pages[top(a)].rows == [Row.Head, .Song(0), .Song(1)]
-    assert a.menu() == [[Act.Save, .After, .AddTo, .Artist], [.Search, .Settings]]
+    assert under_head(a) == [Row.Song(0), .Song(1)]
+    assert a.acts() == [Act.Back, .Save, .Shuffle, .Play] && a.here() == [Act.AddTo, .After]
     does(mut a, .Song(1))
     assert a.queue == ["youtube:1", "youtube:2"] && a.wishes.contains(Wish.Start(1))
     a.silent("youtube:2")
@@ -320,7 +310,7 @@ test "an artist at a source shows fifty songs, then albums, singles and who is a
     let p = a.pages[top(a)].rows
     assert a.pages[top(a)].songs.len() == 50 && p.len() == 57
     assert p[51] == Row.Word(.Albums) && p[53] == Row.Word(.Singles) && p[55] == Row.Word(.Similar)
-    assert a.menu() == [[Act.Songs, .Albums], [.Save, .Shuffle, .After], [.Search, .Settings]]
+    assert a.acts() == [Act.Back, .Save, .Shuffle, .Play] && a.here() == [Act.Songs, .Albums, .AddTo, .After]
 }
 
 test "the phone's music read anew keeps online songs right in pages, playlists, the queue and the foot" {
@@ -378,7 +368,7 @@ test "Save puts a song, an album and an artist in the library, and each can be u
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [song], albums: [bloodbeat.sources.Album { id: "youtube:A", title: "Venus", artist: "Björk" }], artists: [bloodbeat.sources.Artist { id: "youtube:UCv", name: "Venus" }] })
     let before = a.written()
     options(mut a, 0)
-    assert a.menu() == [[Act.Save, .After, .AddTo, .Artist]]
+    assert a.sheet_acts() == [Act.Artist, .Save, .AddTo, .After]
     a.wishes.clear()
     does(mut a, .Do(.Save))
     assert a.kept.songs.len() == 1 && a.wishes == [Wish.Keep] && a.undoable() && !a.written().contains("signed-secret")
@@ -450,7 +440,7 @@ test "an addon is kept when its address answers, can be switched off, removed an
     let _ = a.down(on_setting(a, .Addon(0)))
     later(mut a, 420)
     let _ = a.up()
-    assert a.menu() == [[Act.Remove]]
+    assert a.sheet_acts() == [Act.Remove]
     does(mut a, .Do(.Remove))
     assert a.kept.addons.is_empty() && !a.open()
     does(mut a, .Undo)
@@ -519,7 +509,7 @@ test "Deezer is asked once about an album, and what it says late comes under the
     does(mut a, .Tile(tile_of(a, .Album(0))))
     assert abouts_asked(a) == 0 && a.about_lines(a.pages[1].place) == ["Released 22 September 1997", "One Little Indian"]
     assert a.pages[1].rows[a.pages[1].rows.len() - 1] is .About(_) && a.pages[1].rows[1] == Row.Song(0)
-    assert on_song(a, 0) == a.head() + ROW / 2.0
+    assert on_song(a, 0) == a.head_tall(a.pages[1].place).to_f32() + ROW / 2.0
 }
 
 test "without a connection the album is asked about again at its next opening" {
@@ -584,7 +574,7 @@ test "songs that come above the one at the top of the screen leave it there" {
     let a = holding(had)?
     does(mut a, .Part(.Albums))
     does(mut a, .Tile(tile_of(a, .Album(0))))
-    let _ = a.pages[1].list.scroll_to(ui.engine.height_units(a.head()))
+    let _ = a.pages[1].list.scroll_to(ui.engine.height_units(a.head_tall(a.pages[1].place).to_f32()))
     let first = a.pages[1].songs[0]
     let y = on_song(a, 0)
     let songs = [listing(20 + i, "Song $i", "Björk") for i in 0..20]
@@ -622,7 +612,7 @@ test "an album at a source has his own copy in its track's place, before it answ
     song.record = "Homogenic"
     let a = holding([song])?
     a.open_shelf(Shelf { id: "youtube:H", kind: "album", name: "Homogenic", by: "Björk" })
-    assert on_page(a, 1) == ["phone:1"] && a.pages[1].rows == [Row.Head, .Song(0), .Wait]
+    assert on_page(a, 1) == ["phone:1"] && under_head(a) == [Row.Song(0), .Wait]
     answer(mut a, asked(a, "youtube", "album"), bloodbeat.sources.Found { songs: [far("youtube:1", "Hunter", "Björk", 180_000), far("youtube:2", "Jóga", "Björk", 181_000)] })
     assert on_page(a, 1) == ["youtube:1", "phone:1"]
 }

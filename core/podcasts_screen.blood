@@ -1,17 +1,21 @@
-/// How podcasts are drawn: a directory's name, its directories and its episodes.
+/// How podcasts are drawn: directories and episodes.
 namespace bloodbeat.core
 
 /// A directory: its sign, its name, and how many episodes are in it.
 fn dir_row(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
     let d = a.casts.dirs.view_of()[i]
-    let count = "${d.count} episode${if d.count == 1 { "" } else { "s" }}"
+    let says = count(d.count, "episode")
+    let wide = std.num.max<f32>(a.width - 2.0 * SIDES - COVER - 12.0, 0.0)
     v.stack_at("dir", i, ui.Box { h: .Fixed(ROW), style: look.row }) { mut v =>
-        v.row("mark", ui.Box { h: .Fixed(ROW), gap: 14.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
-            v.col("sign", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), align: .Center, justify: .Center }) { mut v => icon(mut v, .Folder, 28.0, false, look) }
-            words(mut v, d.name, count, look.title, look.soft, .None, look)
+        v.row("mark", ui.Box { h: .Fixed(ROW), gap: 12.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+            v.col("sign", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), align: .Center, justify: .Center }) { mut v => sign_in(mut v, .Folder, 26.0, look.ink.soft) }
+            v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
+                line(mut v, "name", d.name, wide, 21.0, WHITE, 16.0, ui.FACE_REGULAR)
+                line(mut v, "count", says, wide, 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR)
+            }
         }
         v.decorative()
-        v.button_box("press", "${d.name}, $count", .Fill, .Fixed(ROW), look.press, .Dir(i))
+        v.button_box("press", "${d.name}, $says", .Fill, .Fixed(ROW), look.press, .Dir(i))
     }
 }
 
@@ -22,34 +26,24 @@ fn episode_row(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
     let .Some(n) = a.episode_at(t.id) else { return }
     let e = a.casts.episodes.view_of()[n]
     let status = e.status()
-    let large = if a.playing is .Some(x) && x == song { look.lit } else { look.title }
-    let wide = std.num.max<f32>(a.width - SIDES - 48.0 - 6.0, 0.0)
-    v.row_at("episode", i, ui.Box { h: .Fixed(ROW), pad: ui.Insets { left: SIDES, top: 0.0, right: 6.0, bottom: 0.0 }, style: look.row }) { mut v =>
+    let lit = a.playing is .Some(x) && x == song
+    let wide = std.num.max<f32>(a.width - SIDES - COVER - 24.0 - 48.0 - 4.0, 0.0)
+    v.row_at("episode", i, ui.Box { h: .Fixed(ROW), pad: ui.Insets { left: 0.0, top: 0.0, right: 4.0, bottom: 0.0 }, style: look.row }) { mut v =>
         v.stack("main", ui.Box { w: .Fill, h: .Fixed(ROW) }) { mut v =>
-            v.col("words", ui.Box { gap: 3.0, pad: ui.Insets { left: 0.0, top: 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                v.text_box("title", t.title, .Fill, .Fixed(21.0), large)
-                v.text_box("status", status, .Fill, .Fixed(17.0), look.soft)
-                if e.at > 0 && e.ms > 0 { lit_line(mut v, wide * std.num.min<f32>(e.at.to_f32() / e.ms.to_f32(), 1.0), 2.0, false, look) }
+            v.row("mark", ui.Box { h: .Fixed(ROW), gap: 12.0, align: .Center, pad: ui.Insets { left: SIDES, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.stack("sign", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v => blank(mut v, if lit { .Bars } else { .Podcast }, COVER, look) }
+                v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
+                    line(mut v, "title", t.title, wide, 21.0, if lit { look.ink.lit } else { WHITE }, 16.0, ui.FACE_REGULAR)
+                    line(mut v, "status", status, wide, 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR)
+                    if e.at > 0 && e.ms > 0 {
+                        let rail = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, 0.17)) })
+                        v.stack("far", ui.Box { h: .Fixed(3.0), style: rail }) { mut v => lit_line(mut v, wide * std.num.min<f32>(e.at.to_f32() / e.ms.to_f32(), 1.0), 3.0, false, WHITE) }
+                    }
+                }
             }
             v.decorative()
             v.button_box("press", if status.is_empty() { t.title.clone() } else { "${t.title}, $status" }, .Fill, .Fixed(ROW), look.press, .Song(i))
         }
-        v.stack("bin", ui.Box { w: .Fixed(48.0), h: .Fixed(ROW) }) { mut v =>
-            v.col("mark", ui.Box { pad: ui.Insets.xy(13.0, (ROW - 22.0) / 2.0) }) { mut v => sign_in(mut v, .Bin, 22.0, SOFT) }
-            v.button_box("press", "Delete ${t.title}", .Fixed(48.0), .Fixed(ROW), look.press, .Erase(i))
-        }
-    }
-}
-
-/// Which directory the page is of, a row high over what is in it.
-fn cast_head(a: App, mut v: ui.View<Msg>, dir: str, look: Look) {
-    let name = if dir.is_empty() { a.casts.folder.clone() } else {
-        let found = ""
-        for d in a.casts.dirs { if d.id == dir { found = d.name.clone() } }
-        found
-    }
-    v.row("cast-head", ui.Box { h: .Fixed(ROW), align: .Center, pad: ui.Insets.xy(SIDES, 0.0), style: look.row }) { mut v =>
-        let large = ink(mut v, TEXT, 22.0, ui.FACE_LIGHT, .Left)
-        v.text_box("name", name, .Fill, .Fixed(30.0), large)
+        sign_button(mut v, "bin", .Bin, 48.0, ROW, 22.0, look.ink.soft, .Erase(i), "Delete ${t.title}", look)
     }
 }

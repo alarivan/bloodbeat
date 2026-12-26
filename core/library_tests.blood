@@ -15,7 +15,8 @@ fn whole(a: App) {
     for q in a.pages {
         for t in q.tiles { if t is .List(at) { assert at < a.kept.lists.len() } }
     }
-    let _ = a.menu()
+    let _ = a.here()
+    if a.held is .Some(_) { let _ = a.sheet_acts() }
     assert a.out() <= a.full()
 }
 
@@ -76,7 +77,7 @@ test "playlists find their songs when the phone numbers them anew, and pass over
     assert a.wishes == [Wish.Start(1)] && a.queue == ["phone:90", "phone:92"]
     // The one that is gone can be taken out, and nothing else.
     options(mut a, 1)
-    assert a.menu() == [[Act.Remove]]
+    assert a.sheet_acts() == [Act.Remove]
     does(mut a, .Do(.Remove))
     assert ids(a, 0) == ["phone:0", "phone:2"]
     does(mut a, .Undo)
@@ -87,7 +88,7 @@ test "what was written down comes back, odd names and all" {
     let a = holding(made(1, 2))?
     for text in ["Say \"hi\" \\ bye", "Þórunn ærir öllu", "🎵 🔥"] {
         does(mut a, .Part(.Lists))
-        does(mut a, .Tile(tile_of(a, .New)))
+        does(mut a, .Do(.New))
         name(mut a, text)
     }
     does(mut a, .Do(.AddTo))
@@ -99,7 +100,7 @@ test "what was written down comes back, odd names and all" {
 
 test "New in the library opens the playlist, and New from a song adds it and stays" {
     let a = holding(made(2, 3))?
-    does(mut a, .Tile(tile_of(a, .New)))
+    does(mut a, .Do(.New))
     name(mut a, "")
     name(mut a, "   ")
     assert a.naming is .Some(_) && a.kept.lists.is_empty() && a.wishes.is_empty()
@@ -172,7 +173,7 @@ test "an undo takes away neither a playlist made since nor what is held or picke
     open_list(mut a, 0)
     on_held(mut a, 0, .Remove)
     does(mut a, .Part(.Lists))
-    does(mut a, .Tile(tile_of(a, .New)))
+    does(mut a, .Do(.New))
     name(mut a, "New")
     does(mut a, .Undo)
     assert a.kept.lists.len() == 2 && a.kept.lists[0].name == "New"
@@ -200,11 +201,11 @@ test "an undo takes away neither a playlist made since nor what is held or picke
 
 test "a playlist made after an undo never gets the id of one there is" {
     let a = holding(made(1, 2))?
-    does(mut a, .Tile(tile_of(a, .New)))
+    does(mut a, .Do(.New))
     name(mut a, "One")
     does(mut a, .Do(.Delete))
     does(mut a, .Undo)
-    does(mut a, .Tile(tile_of(a, .New)))
+    does(mut a, .Do(.New))
     name(mut a, "Two")
     assert a.kept.lists.len() == 2 && a.kept.lists[0].id != a.kept.lists[1].id
 }

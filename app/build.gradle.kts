@@ -24,6 +24,7 @@ android {
         manifest.srcFile("AndroidManifest.xml")
         java.srcDirs("java")
         res.srcDirs("res")
+        assets.srcDirs("assets")
         jniLibs.srcDirs("build/blood")
     }
     if (!signing.isEmpty) signingConfigs.create("release") {
@@ -39,6 +40,8 @@ android {
             signingConfig = signingConfigs.getByName(if (signing.isEmpty) "debug" else "release")
         }
     }
+    // Android maps the letters from the app itself, which it cannot from a packed file.
+    androidResources { noCompress += "ttf" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 

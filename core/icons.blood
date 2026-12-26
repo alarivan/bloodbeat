@@ -1,176 +1,223 @@
-/// The signs the app speaks with instead of words: thin lines in a square of 24, as `design/prototype.html` draws them.
+/// The signs, in a square of 24: strokes with round ends, those that start or stop something filled. Where a word stands
+/// beside one it says the same.
 namespace bloodbeat.core
 
 @derive(Copy, Eq)
-enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Undo, Search, Settings, Wipe, Phone, Speaker, Queue, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Headphones }
+enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Saved, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Search, Library, Settings, Menu, Wipe, Phone, Speaker, Queue, Words, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Film, Headphones, Key, Plug, Bars }
 
-/// Draws `sign`, `size` dp a side; `faint` where it has nothing to do.
-fn icon(mut v: ui.View<Msg>, sign: Sign, size: f32, faint: bool, look: Look) {
-    sign_in(mut v, sign, size, if faint { look.accent.faint } else { look.accent.main })
-}
+/// Draws `sign`, `size` dp a side.
+fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) { sign_as(mut v, sign, size, rgb, false) }
 
-fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) {
+/// `solid`: filled where it can be, for the place one is at.
+fn sign_as(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32, solid: bool) {
     let k = size / 24.0
-    let pen = ui.canvas.StrokeStyle { width: 1.4 * k, ink: ui.Color.from_rgb(rgb, 1.0), caps: ui.CAP_ROUND }
+    let pen = ui.canvas.StrokeStyle { width: 2.1 * k, ink: ui.Color.from_rgb(rgb, 1.0), caps: ui.CAP_ROUND }
     v.canvas_static("sign", ui.Size { w: size, h: size }) { mut c =>
         match sign {
-            // A quaver: its head, stem and flag.
             .Song => {
-                circle(mut c, 9.0, 17.5, 3.0, k, pen)
-                path(mut c, [12.0, 17.5, 12.0, 4.0], k, pen)
-                c.quad_bezier(at(12.0, 4.0, k), at(12.5, 8.0, k), at(17.5, 9.5, k), pen)
+                if solid { disc(mut c, 8.5, 17.5, 3.0, k, pen) } else { circle(mut c, 8.5, 17.5, 3.0, k, pen) }
+                path(mut c, [11.5, 17.5, 11.5, 4.5], k, pen)
+                c.cubic_bezier(at(11.5, 4.5, k), at(12.0, 7.5, k), at(17.5, 7.0, k), at(17.5, 11.0, k), pen)
             }
-            .Dots => for y in [5.5f32, 12.0, 18.5] { circle(mut c, 12.0, y, 0.7, k, pen) }
-            .Play => path(mut c, [8.0, 5.0, 19.0, 12.0, 8.0, 19.0, 8.0, 5.0], k, pen)
+            .Dots => {
+                disc(mut c, 12.0, 5.5, 1.4, k, pen)
+                disc(mut c, 12.0, 12.0, 1.4, k, pen)
+                disc(mut c, 12.0, 18.5, 1.4, k, pen)
+            }
+            .Play => {
+                path(mut c, [8.0, 5.0, 19.0, 12.0, 8.0, 19.0, 8.0, 5.0], k, pen)
+                c.tri_solid(at(8.0, 5.0, k), at(19.0, 12.0, k), at(8.0, 19.0, k), pen.ink, 0)
+            }
             .Pause => {
-                path(mut c, [8.5, 5.0, 8.5, 19.0], k, pen)
-                path(mut c, [15.5, 5.0, 15.5, 19.0], k, pen)
+                path(mut c, [8.5, 6.0, 8.5, 18.0], k, ui.canvas.StrokeStyle { width: 3.6 * k, ..pen })
+                path(mut c, [15.5, 6.0, 15.5, 18.0], k, ui.canvas.StrokeStyle { width: 3.6 * k, ..pen })
             }
             .Next => {
-                path(mut c, [6.0, 5.5, 15.0, 12.0, 6.0, 18.5, 6.0, 5.5], k, pen)
-                path(mut c, [18.0, 5.5, 18.0, 18.5], k, pen)
+                path(mut c, [5.5, 6.0, 15.0, 12.0, 5.5, 18.0, 5.5, 6.0], k, pen)
+                c.tri_solid(at(5.5, 6.0, k), at(15.0, 12.0, k), at(5.5, 18.0, k), pen.ink, 0)
+                path(mut c, [18.5, 6.0, 18.5, 18.0], k, ui.canvas.StrokeStyle { width: 2.2 * k, ..pen })
             }
             .Previous => {
-                path(mut c, [18.0, 5.5, 9.0, 12.0, 18.0, 18.5, 18.0, 5.5], k, pen)
-                path(mut c, [6.0, 5.5, 6.0, 18.5], k, pen)
+                path(mut c, [18.5, 6.0, 9.0, 12.0, 18.5, 18.0, 18.5, 6.0], k, pen)
+                c.tri_solid(at(18.5, 6.0, k), at(9.0, 12.0, k), at(18.5, 18.0, k), pen.ink, 0)
+                path(mut c, [5.5, 6.0, 5.5, 18.0], k, ui.canvas.StrokeStyle { width: 2.2 * k, ..pen })
             }
             .Back => path(mut c, [14.5, 5.0, 7.5, 12.0, 14.5, 19.0], k, pen)
-            .Up => path(mut c, [5.0, 15.0, 12.0, 8.5, 19.0, 15.0], k, pen)
-            .Down => path(mut c, [5.0, 9.0, 12.0, 15.5, 19.0, 9.0], k, pen)
-            .Tick => path(mut c, [5.0, 12.5, 10.0, 17.5, 19.5, 7.0], k, pen)
+            .Up => path(mut c, [5.5, 15.0, 12.0, 8.5, 18.5, 15.0], k, pen)
+            .Down => path(mut c, [5.5, 9.0, 12.0, 15.5, 18.5, 9.0], k, pen)
+            .Tick => path(mut c, [5.0, 12.5, 9.5, 17.0, 19.0, 7.5], k, pen)
+            .Saved => path(mut c, [4.5, 12.5, 9.5, 17.5, 20.0, 7.0], k, ui.canvas.StrokeStyle { width: 2.4 * k, ..pen })
             .Plus => {
                 path(mut c, [12.0, 5.0, 12.0, 19.0], k, pen)
                 path(mut c, [5.0, 12.0, 19.0, 12.0], k, pen)
             }
-            .Queue => {
-                path(mut c, [4.0, 7.0, 20.0, 7.0], k, pen)
+            .Lists => {
+                round_box(mut c, 4.0, 9.5, 16.0, 10.5, 2.0, k, pen)
+                path(mut c, [6.0, 6.5, 18.0, 6.5], k, pen)
+                path(mut c, [8.0, 3.5, 16.0, 3.5], k, pen)
+            }
+            .AddTo => {
+                path(mut c, [4.0, 6.5, 16.0, 6.5], k, pen)
+                path(mut c, [4.0, 11.5, 12.0, 11.5], k, pen)
+                path(mut c, [4.0, 16.5, 10.0, 16.5], k, pen)
+                path(mut c, [17.0, 11.5, 17.0, 19.5], k, pen)
+                path(mut c, [13.0, 15.5, 21.0, 15.5], k, pen)
+            }
+            .Disc => {
+                circle(mut c, 12.0, 12.0, 8.5, k, pen)
+                circle(mut c, 12.0, 12.0, 2.5, k, pen)
+            }
+            .Person => {
+                circle(mut c, 12.0, 8.5, 4.0, k, pen)
+                c.cubic_bezier(at(4.5, 20.0, k), at(5.0, 16.0, k), at(8.0, 14.0, k), at(12.0, 14.0, k), pen)
+                c.cubic_bezier(at(12.0, 14.0, k), at(16.0, 14.0, k), at(19.0, 16.0, k), at(19.5, 20.0, k), pen)
+            }
+            .Shuffle => {
+                path(mut c, [3.5, 7.0, 6.5, 7.0], k, pen)
+                c.cubic_bezier(at(6.5, 7.0, k), at(11.5, 7.0, k), at(12.0, 17.0, k), at(17.0, 17.0, k), pen)
+                path(mut c, [17.0, 17.0, 20.5, 17.0], k, pen)
+                path(mut c, [3.5, 17.0, 6.5, 17.0], k, pen)
+                c.cubic_bezier(at(6.5, 17.0, k), at(8.5, 17.0, k), at(9.7, 15.5, k), at(10.7, 13.7, k), pen)
+                c.cubic_bezier(at(13.3, 10.3, k), at(14.3, 8.5, k), at(15.3, 7.0, k), at(17.0, 7.0, k), pen)
+                path(mut c, [17.0, 7.0, 20.5, 7.0], k, pen)
+                path(mut c, [18.0, 4.5, 20.5, 7.0, 18.0, 9.5], k, pen)
+                path(mut c, [18.0, 14.5, 20.5, 17.0, 18.0, 19.5], k, pen)
+            }
+            .After => {
+                path(mut c, [4.0, 17.5, 20.0, 17.5], k, pen)
+                path(mut c, [4.0, 12.5, 9.0, 12.5], k, pen)
+                path(mut c, [4.0, 7.5, 9.0, 7.5], k, pen)
+                path(mut c, [12.5, 5.0, 18.5, 9.0, 12.5, 13.0, 12.5, 5.0], k, pen)
+                c.tri_solid(at(12.5, 5.0, k), at(18.5, 9.0, k), at(12.5, 13.0, k), pen.ink, 0)
+            }
+            .Minus => path(mut c, [5.0, 12.0, 19.0, 12.0], k, pen)
+            .Rename => path(mut c, [5.0, 19.0, 6.0, 15.0, 16.5, 4.5, 19.5, 7.5, 9.0, 18.0, 5.0, 19.0], k, pen)
+            .Bin => {
+                path(mut c, [4.5, 7.0, 19.5, 7.0], k, pen)
+                path(mut c, [9.5, 7.0, 9.5, 4.5, 14.5, 4.5, 14.5, 7.0], k, pen)
+                path(mut c, [6.5, 7.0, 7.5, 20.0, 16.5, 20.0, 17.5, 7.0], k, pen)
+                path(mut c, [10.3, 11.0, 10.3, 16.5], k, pen)
+                path(mut c, [13.7, 11.0, 13.7, 16.5], k, pen)
+            }
+            .Search => {
+                if solid { disc(mut c, 11.0, 11.0, 6.5, k, pen) } else { circle(mut c, 11.0, 11.0, 6.5, k, pen) }
+                path(mut c, [16.0, 16.0, 20.5, 20.5], k, pen)
+            }
+            .Library => {
+                path(mut c, [5.0, 4.0, 5.0, 20.0], k, pen)
+                path(mut c, [10.0, 4.0, 10.0, 20.0], k, pen)
+                path(mut c, [14.5, 4.8, 19.5, 19.2], k, pen)
+            }
+            .Settings => {
+                path(mut c, [4.0, 7.0, 13.0, 7.0], k, pen)
+                path(mut c, [19.0, 7.0, 20.0, 7.0], k, pen)
+                path(mut c, [4.0, 17.0, 5.0, 17.0], k, pen)
+                path(mut c, [11.0, 17.0, 20.0, 17.0], k, pen)
+                circle(mut c, 16.0, 7.0, 2.7, k, pen)
+                circle(mut c, 8.0, 17.0, 2.7, k, pen)
+            }
+            .Menu => {
+                path(mut c, [4.0, 6.0, 20.0, 6.0], k, pen)
                 path(mut c, [4.0, 12.0, 20.0, 12.0], k, pen)
-                path(mut c, [4.0, 17.0, 13.0, 17.0], k, pen)
+                path(mut c, [4.0, 18.0, 20.0, 18.0], k, pen)
+            }
+            .Wipe => {
+                path(mut c, [6.0, 6.0, 18.0, 18.0], k, pen)
+                path(mut c, [18.0, 6.0, 6.0, 18.0], k, pen)
+            }
+            .Phone => {
+                round_box(mut c, 7.0, 3.0, 10.0, 18.0, 2.2, k, pen)
+                path(mut c, [11.0, 17.8, 13.0, 17.8], k, pen)
+            }
+            .Speaker => {
+                round_box(mut c, 6.0, 3.0, 12.0, 18.0, 2.0, k, pen)
+                circle(mut c, 12.0, 14.0, 3.2, k, pen)
+                path(mut c, [12.0, 7.0, 12.01, 7.0], k, pen)
+            }
+            .Queue => {
+                path(mut c, [4.0, 6.5, 20.0, 6.5], k, pen)
+                path(mut c, [4.0, 12.0, 20.0, 12.0], k, pen)
+                path(mut c, [4.0, 17.5, 13.0, 17.5], k, pen)
+            }
+            .Words => {
+                path(mut c, [4.0, 6.0, 20.0, 6.0, 20.0, 16.5, 12.0, 16.5, 8.0, 20.0, 8.0, 16.5, 4.0, 16.5, 4.0, 6.0], k, pen)
+                path(mut c, [8.0, 10.0, 16.0, 10.0], k, pen)
+                path(mut c, [8.0, 13.0, 13.0, 13.0], k, pen)
             }
             .Repeat => repeat_sign(mut c, k, pen)
             .RepeatOne => {
                 repeat_sign(mut c, k, pen)
-                path(mut c, [11.2, 11.2, 12.6, 10.4, 12.6, 14.0], k, pen)
+                path(mut c, [11.0, 11.0, 12.3, 10.2, 12.3, 14.2], k, pen)
             }
-            // A lying eight, from its middle and back.
-            .Eight => for s in [1.0f32, -1.0] {
-                c.cubic_bezier(at(12.0, 12.0, k), at(12.0 - 2.0 * s, 9.0, k), at(12.0 - 3.4 * s, 8.0, k), at(12.0 - 5.0 * s, 8.0, k), pen)
-                c.cubic_bezier(at(12.0 - 5.0 * s, 8.0, k), at(12.0 - 10.3 * s, 8.0, k), at(12.0 - 10.3 * s, 16.0, k), at(12.0 - 5.0 * s, 16.0, k), pen)
-                c.cubic_bezier(at(12.0 - 5.0 * s, 16.0, k), at(12.0 - 3.4 * s, 16.0, k), at(12.0 - 2.0 * s, 15.0, k), at(12.0, 12.0, k), pen)
+            .Eight => {
+                c.cubic_bezier(at(12.0, 12.0, k), at(10.2, 9.3, k), at(8.8, 8.0, k), at(7.0, 8.0, k), pen)
+                c.arc(at(7.0, 12.0, k), 4.0 * k, -1.571, -4.712, pen)
+                c.cubic_bezier(at(7.0, 16.0, k), at(8.8, 16.0, k), at(10.2, 14.7, k), at(12.0, 12.0, k), pen)
+                c.cubic_bezier(at(12.0, 12.0, k), at(13.8, 9.3, k), at(15.2, 8.0, k), at(17.0, 8.0, k), pen)
+                c.arc(at(17.0, 12.0, k), 4.0 * k, -1.571, 1.571, pen)
+                c.cubic_bezier(at(17.0, 16.0, k), at(15.2, 16.0, k), at(13.8, 14.7, k), at(12.0, 12.0, k), pen)
             }
             .Clear => {
-                path(mut c, [4.0, 7.0, 20.0, 7.0], k, pen)
-                path(mut c, [4.0, 12.0, 12.0, 12.0], k, pen)
-                path(mut c, [4.0, 17.0, 12.0, 17.0], k, pen)
-                path(mut c, [15.5, 13.5, 20.0, 18.0], k, pen)
-                path(mut c, [20.0, 13.5, 15.5, 18.0], k, pen)
+                path(mut c, [4.0, 6.5, 20.0, 6.5], k, pen)
+                path(mut c, [4.0, 12.0, 11.0, 12.0], k, pen)
+                path(mut c, [4.0, 17.5, 11.0, 17.5], k, pen)
+                path(mut c, [15.0, 13.0, 20.0, 18.0], k, pen)
+                path(mut c, [20.0, 13.0, 15.0, 18.0], k, pen)
             }
             .Earlier => {
-                path(mut c, [11.0, 6.5, 5.5, 12.0, 11.0, 17.5], k, pen)
-                path(mut c, [18.0, 6.5, 12.5, 12.0, 18.0, 17.5], k, pen)
+                path(mut c, [12.0, 7.0, 12.0, 12.0, 9.0, 14.0], k, pen)
+                c.arc(at(11.97, 11.85, k), 8.0 * k, -2.777, 3.061, pen)
+                path(mut c, [4.0, 5.0, 4.0, 9.0, 8.0, 9.0], k, pen)
             }
             .Later => {
-                path(mut c, [13.0, 6.5, 18.5, 12.0, 13.0, 17.5], k, pen)
-                path(mut c, [6.0, 6.5, 11.5, 12.0, 6.0, 17.5], k, pen)
+                path(mut c, [12.0, 7.0, 12.0, 12.0, 15.0, 14.0], k, pen)
+                c.arc(at(12.03, 11.85, k), 8.0 * k, -0.365, -6.202, pen)
+                path(mut c, [20.0, 5.0, 20.0, 9.0, 16.0, 9.0], k, pen)
             }
-            .Lists => stack_sign(mut c, k, pen)
-            .AddTo => {
-                stack_sign(mut c, k, pen)
-                path(mut c, [12.0, 12.6, 12.0, 17.4], k, pen)
-                path(mut c, [9.6, 15.0, 14.4, 15.0], k, pen)
+            .Folder => {
+                c.arc(at(4.5, 6.5, k), 1.0 * k, 3.142, 4.712, pen)
+                path(mut c, [4.5, 5.5, 9.5, 5.5, 11.5, 8.0, 19.5, 8.0], k, pen)
+                c.arc(at(19.5, 9.0, k), 1.0 * k, -1.571, 0.000, pen)
+                path(mut c, [20.5, 9.0, 20.5, 18.0], k, pen)
+                c.arc(at(19.5, 18.0, k), 1.0 * k, 0.000, 1.571, pen)
+                path(mut c, [19.5, 19.0, 4.5, 19.0], k, pen)
+                c.arc(at(4.5, 18.0, k), 1.0 * k, 1.571, 3.142, pen)
+                path(mut c, [3.5, 18.0, 3.5, 6.5], k, pen)
             }
-            .Disc => {
-                circle(mut c, 12.0, 12.0, 8.5, k, pen)
-                circle(mut c, 12.0, 12.0, 2.2, k, pen)
-            }
-            .Person => {
-                circle(mut c, 12.0, 8.5, 3.8, k, pen)
-                c.cubic_bezier(at(5.0, 20.0, k), at(5.0, 16.0, k), at(8.0, 14.5, k), at(12.0, 14.5, k), pen)
-                c.cubic_bezier(at(12.0, 14.5, k), at(16.0, 14.5, k), at(19.0, 16.0, k), at(19.0, 20.0, k), pen)
-            }
-            .Folder => path(mut c, [3.5, 18.5, 3.5, 6.0, 9.5, 6.0, 11.5, 8.5, 20.5, 8.5, 20.5, 18.5, 3.5, 18.5], k, pen)
-            // A microphone on its stand.
             .Podcast => {
-                let half = std.f32.PI
-                c.arc(at(12.0, 7.0, k), 3.0 * k, half, 2.0 * half, pen)
-                path(mut c, [15.0, 7.0, 15.0, 11.0], k, pen)
-                c.arc(at(12.0, 11.0, k), 3.0 * k, 0.0, half, pen)
-                path(mut c, [9.0, 11.0, 9.0, 7.0], k, pen)
-                c.arc(at(12.0, 11.0, k), 6.0 * k, 0.0, half, pen)
-                path(mut c, [12.0, 17.0, 12.0, 20.5], k, pen)
-                path(mut c, [8.5, 20.5, 15.5, 20.5], k, pen)
+                round_box(mut c, 9.0, 3.5, 6.0, 11.0, 3.0, k, pen)
+                c.arc(at(12.0, 11.5, k), 6.5 * k, 3.142, 0.000, pen)
+                path(mut c, [12.0, 18.0, 12.0, 21.0], k, pen)
             }
-            // A loudspeaker: its box, the large cone under the small one.
+            .Film => {
+                round_box(mut c, 3.5, 5.5, 17.0, 13.0, 2.0, k, pen)
+                path(mut c, [10.0, 9.5, 14.5, 12.0, 10.0, 14.5, 10.0, 9.5], k, pen)
+                c.tri_solid(at(10.0, 9.5, k), at(14.5, 12.0, k), at(10.0, 14.5, k), pen.ink, 0)
+            }
             .Headphones => {
-                c.cubic_bezier(at(4.0, 15.0, k), at(4.0, 2.0, k), at(20.0, 2.0, k), at(20.0, 15.0, k), pen)
-                path(mut c, [4.0, 13.5, 8.0, 13.5, 8.0, 20.0, 4.0, 20.0, 4.0, 13.5], k, pen)
-                path(mut c, [16.0, 13.5, 20.0, 13.5, 20.0, 20.0, 16.0, 20.0, 16.0, 13.5], k, pen)
+                path(mut c, [4.5, 15.0, 4.5, 12.0], k, pen)
+                c.arc(at(12.0, 12.0, k), 7.5 * k, 3.142, 6.283, pen)
+                path(mut c, [19.5, 12.0, 19.5, 15.0], k, pen)
+                round_box(mut c, 3.5, 13.5, 4.0, 6.5, 1.7, k, pen)
+                round_box(mut c, 16.5, 13.5, 4.0, 6.5, 1.7, k, pen)
             }
-            .Speaker => {
-                path(mut c, [5.0, 3.0, 19.0, 3.0, 19.0, 21.0, 5.0, 21.0, 5.0, 3.0], k, pen)
-                circle(mut c, 12.0, 14.5, 4.0, k, pen)
-                circle(mut c, 12.0, 7.0, 1.6, k, pen)
+            .Key => {
+                circle(mut c, 8.0, 15.5, 4.0, k, pen)
+                path(mut c, [11.0, 12.5, 19.0, 4.5], k, pen)
+                path(mut c, [16.0, 7.5, 18.5, 10.0], k, pen)
             }
-            .Shuffle => {
-                path(mut c, [4.0, 7.0, 7.5, 7.0], k, pen)
-                c.cubic_bezier(at(7.5, 7.0, k), at(12.0, 7.0, k), at(12.0, 17.0, k), at(16.5, 17.0, k), pen)
-                path(mut c, [16.5, 17.0, 20.0, 17.0], k, pen)
-                path(mut c, [4.0, 17.0, 7.5, 17.0], k, pen)
-                c.cubic_bezier(at(7.5, 17.0, k), at(9.3, 17.0, k), at(10.3, 15.4, k), at(11.0, 13.6, k), pen)
-                c.cubic_bezier(at(13.0, 10.4, k), at(13.7, 8.6, k), at(14.7, 7.0, k), at(16.5, 7.0, k), pen)
-                path(mut c, [16.5, 7.0, 20.0, 7.0], k, pen)
-                path(mut c, [17.5, 4.5, 20.0, 7.0, 17.5, 9.5], k, pen)
-                path(mut c, [17.5, 14.5, 20.0, 17.0, 17.5, 19.5], k, pen)
+            .Plug => {
+                path(mut c, [9.0, 3.5, 9.0, 7.5], k, pen)
+                path(mut c, [15.0, 3.5, 15.0, 7.5], k, pen)
+                path(mut c, [6.5, 7.5, 17.5, 7.5, 17.5, 11.0], k, pen)
+                c.arc(at(12.0, 11.0, k), 5.5 * k, 0.000, 3.142, pen)
+                path(mut c, [6.5, 11.0, 6.5, 7.5], k, pen)
+                path(mut c, [12.0, 16.5, 12.0, 21.0], k, pen)
             }
-            .After => {
-                path(mut c, [4.0, 7.0, 10.5, 7.0], k, pen)
-                path(mut c, [4.0, 12.0, 20.0, 12.0], k, pen)
-                path(mut c, [4.0, 17.0, 20.0, 17.0], k, pen)
-                path(mut c, [14.5, 4.0, 19.0, 7.0, 14.5, 10.0, 14.5, 4.0], k, pen)
-            }
-            .Minus => path(mut c, [5.0, 12.0, 19.0, 12.0], k, pen)
-            .Rename => {
-                path(mut c, [5.0, 19.0, 6.0, 15.0, 15.5, 5.5, 18.5, 8.5, 9.0, 18.0, 5.0, 19.0], k, pen)
-                path(mut c, [13.5, 7.5, 16.5, 10.5], k, pen)
-            }
-            .Bin => {
-                path(mut c, [5.0, 7.0, 19.0, 7.0], k, pen)
-                path(mut c, [9.5, 7.0, 9.5, 4.5, 14.5, 4.5, 14.5, 7.0], k, pen)
-                path(mut c, [7.0, 7.0, 8.0, 19.5, 16.0, 19.5, 17.0, 7.0], k, pen)
-            }
-            .Undo => {
-                path(mut c, [9.0, 5.5, 5.0, 9.5, 9.0, 13.5], k, pen)
-                path(mut c, [5.0, 9.5, 14.5, 9.5], k, pen)
-                c.arc(at(14.5, 14.0, k), 4.5 * k, -0.5 * std.f32.PI, 0.5 * std.f32.PI, pen)
-                path(mut c, [14.5, 18.5, 10.0, 18.5], k, pen)
-            }
-            .Search => {
-                circle(mut c, 10.5, 10.5, 6.0, k, pen)
-                path(mut c, [15.0, 15.0, 20.0, 20.0], k, pen)
-            }
-            .Settings => {
-                path(mut c, [4.0, 8.0, 12.0, 8.0], k, pen)
-                path(mut c, [17.0, 8.0, 20.0, 8.0], k, pen)
-                path(mut c, [4.0, 16.0, 7.0, 16.0], k, pen)
-                path(mut c, [12.0, 16.0, 20.0, 16.0], k, pen)
-                circle(mut c, 14.5, 8.0, 2.4, k, pen)
-                circle(mut c, 9.5, 16.0, 2.4, k, pen)
-            }
-            .Wipe => {
-                path(mut c, [6.5, 6.5, 17.5, 17.5], k, pen)
-                path(mut c, [17.5, 6.5, 6.5, 17.5], k, pen)
-            }
-            .Phone => {
-                let q = std.f32.PI / 2.0
-                path(mut c, [8.5, 3.5, 15.5, 3.5], k, pen)
-                c.arc(at(15.5, 5.0, k), 1.5 * k, -q, 0.0, pen)
-                path(mut c, [17.0, 5.0, 17.0, 19.0], k, pen)
-                c.arc(at(15.5, 19.0, k), 1.5 * k, 0.0, q, pen)
-                path(mut c, [15.5, 20.5, 8.5, 20.5], k, pen)
-                c.arc(at(8.5, 19.0, k), 1.5 * k, q, 2.0 * q, pen)
-                path(mut c, [7.0, 19.0, 7.0, 5.0], k, pen)
-                c.arc(at(8.5, 5.0, k), 1.5 * k, 2.0 * q, 3.0 * q, pen)
-                path(mut c, [11.0, 17.5, 13.0, 17.5], k, pen)
+            .Bars => {
+                path(mut c, [6.0, 18.0, 6.0, 12.0], k, ui.canvas.StrokeStyle { width: 2.6 * k, ..pen })
+                path(mut c, [12.0, 18.0, 12.0, 6.0], k, ui.canvas.StrokeStyle { width: 2.6 * k, ..pen })
+                path(mut c, [18.0, 18.0, 18.0, 9.0], k, ui.canvas.StrokeStyle { width: 2.6 * k, ..pen })
             }
         }
     }
@@ -178,21 +225,14 @@ fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) {
 
 /// Two arrows going round.
 fn repeat_sign(mut c: ui.canvas.Ctx, k: f32, pen: ui.canvas.StrokeStyle) {
-    path(mut c, [5.0, 11.0, 5.0, 9.5], k, pen)
-    c.quad_bezier(at(5.0, 9.5, k), at(5.0, 7.0, k), at(7.5, 7.0, k), pen)
-    path(mut c, [7.5, 7.0, 19.0, 7.0], k, pen)
-    path(mut c, [16.5, 4.5, 19.0, 7.0, 16.5, 9.5], k, pen)
-    path(mut c, [19.0, 13.0, 19.0, 14.5], k, pen)
-    c.quad_bezier(at(19.0, 14.5, k), at(19.0, 17.0, k), at(16.5, 17.0, k), pen)
-    path(mut c, [16.5, 17.0, 5.0, 17.0], k, pen)
-    path(mut c, [7.5, 14.5, 5.0, 17.0, 7.5, 19.5], k, pen)
-}
-
-/// A stack of playlists.
-fn stack_sign(mut c: ui.canvas.Ctx, k: f32, pen: ui.canvas.StrokeStyle) {
-    path(mut c, [7.5, 4.5, 16.5, 4.5], k, pen)
-    path(mut c, [5.8, 7.5, 18.2, 7.5], k, pen)
-    path(mut c, [4.0, 10.5, 20.0, 10.5, 20.0, 19.5, 4.0, 19.5, 4.0, 10.5], k, pen)
+    path(mut c, [4.0, 11.5, 4.0, 10.0], k, pen)
+    c.arc(at(7.0, 10.0, k), 3.0 * k, 3.142, 4.712, pen)
+    path(mut c, [7.0, 7.0, 19.5, 7.0], k, pen)
+    path(mut c, [17.0, 4.5, 19.5, 7.0, 17.0, 9.5], k, pen)
+    path(mut c, [20.0, 12.5, 20.0, 14.0], k, pen)
+    c.arc(at(17.0, 14.0, k), 3.0 * k, 0.000, 1.571, pen)
+    path(mut c, [17.0, 17.0, 4.5, 17.0], k, pen)
+    path(mut c, [7.0, 19.5, 4.5, 17.0, 7.0, 14.5], k, pen)
 }
 
 /// A line through the points, given as x and y in turn.
@@ -204,6 +244,25 @@ fn path(mut c: ui.canvas.Ctx, points: [f32], k: f32, pen: ui.canvas.StrokeStyle)
 
 fn circle(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, k: f32, pen: ui.canvas.StrokeStyle) {
     c.arc(at(x, y, k), r * k, 0.0, 2.0 * std.f32.PI, pen)
+}
+
+/// A circle filled to the outer edge of its stroke: one stroke so wide that it meets itself in the middle.
+fn disc(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, k: f32, pen: ui.canvas.StrokeStyle) {
+    let whole = r * k + pen.width / 2.0
+    c.arc(at(x, y, k), whole / 2.0, 0.0, 2.0 * std.f32.PI, ui.canvas.StrokeStyle { width: whole, ..pen })
+}
+
+/// A box with round corners.
+fn round_box(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, r: f32, k: f32, pen: ui.canvas.StrokeStyle) {
+    let q = std.f32.PI / 2.0
+    path(mut c, [x + r, y, x + w - r, y], k, pen)
+    c.arc(at(x + w - r, y + r, k), r * k, -q, 0.0, pen)
+    path(mut c, [x + w, y + r, x + w, y + h - r], k, pen)
+    c.arc(at(x + w - r, y + h - r, k), r * k, 0.0, q, pen)
+    path(mut c, [x + w - r, y + h, x + r, y + h], k, pen)
+    c.arc(at(x + r, y + h - r, k), r * k, q, 2.0 * q, pen)
+    path(mut c, [x, y + h - r, x, y + r], k, pen)
+    c.arc(at(x + r, y + r, k), r * k, 2.0 * q, 3.0 * q, pen)
 }
 
 fn at(x: f32, y: f32, k: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x * k, y * k) }

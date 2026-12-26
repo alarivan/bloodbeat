@@ -68,11 +68,11 @@ fn status_of(a: App, id: str) -> str {
 test "directories come first, numbers by their worth, and each counts all below it" {
     let a = casting("")?
     assert listed(a) == ["Other/1", "Show/4", "Loose"]
-    open_row(mut a, 1)
+    open_row(mut a, 2)
     assert a.top_place() is .Cast("Show") && listed(a) == ["season 9/1", "Season 10/1", "Ep 9", "Ep 10"]
     // The same name in another directory is another file.
     does(mut a, .Back)
-    open_row(mut a, 0)
+    open_row(mut a, 1)
     assert listed(a) == ["Ep 9"] && a.tracks[a.pages[a.pages.len() - 1].songs[0]].id == "cast:Other/Ep 9"
 }
 
@@ -85,17 +85,19 @@ test "three deep is reached row by row, and a directory that goes takes its page
     assert !(a.top_place() is .Cast("Deep"))
 }
 
-test "their part stands while there are episodes, and a folder that cannot be reached is an empty list" {
+test "a podcast folder with nothing in it is an empty list, and without a folder one is asked for" {
     let casts = talks()
     casts.episodes = [e.clone() for e in casts.episodes if e.id == "cast:loose"]
     let a = casting("")?
     hears_of(mut a, casts)?
     does(mut a, .Erase(0))
-    assert a.has_podcasts() && a.part == .Podcasts && listed(a) == ["No episodes here"]
+    assert a.part == .Podcasts && listed(a) == ["No episodes here"]
     hears_of(mut a, Podcasts { folder: "Talks" })?
-    assert !a.has_podcasts() && a.part == .Lists
-    a.go(.Cast(""))
-    assert listed(a) == ["No episodes here"]
+    assert a.part == .Podcasts && listed(a) == ["No episodes here"]
+    hears_of(mut a, Podcasts {})?
+    assert a.pages[0].rows.contains(Row.Press) && a.remedy(a.pages[0]).0 == "Choose a podcast folder"
+    does(mut a, .Ask)
+    assert a.wishes.contains(Wish.AskPodcasts)
 }
 
 test "what is left, heard, or the length" {
@@ -218,8 +220,10 @@ test "an episode's picture has a place only on the player, and gives way to the 
     // As wide as tall, inside the screen, under the status bar.
     let side = at / 0x1_0000_0000 % 0x1_0000
     assert side > 200 && side <= 400 && side == at / 0x1_0000_0000_0000 && at % 0x1_0000 + side <= 400 && at / 0x1_0000 % 0x1_0000 >= 30
+    // An episode's sheet would be empty: none comes.
     does(mut a, .Fold)
-    assert a.video_at() == 0
+    assert a.video_at() == at && !a.open()
+    assert a.down(300.0) && a.moved(340.0) && a.video_at() == 0
 }
 
 test "a video episode can be heard only, and that is remembered; nothing else has the choice" {
