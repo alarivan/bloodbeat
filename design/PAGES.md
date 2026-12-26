@@ -107,8 +107,8 @@ who wrote them. What is not known is left out, never shown as empty; the page ne
 
 ## Podcasts
 From a folder of their own, chosen in Settings or on the page itself; the music never shows them. Podcasts is behind More, there before
-a folder is chosen too. The page is the folder as it is ordered on the phone: a directory's directories, then its files,
-by name. A tap plays that one episode from where it was left; at its end it stops, and no other starts. Under each name what is left, with
+a folder is chosen too. The page is the folder as it is ordered on the phone: a directory's directories, then its files, by name.
+Empty directories stay, as "0 episodes"; hidden ones are not shown. A tap plays that one episode from where it was left; at its end it stops, and no other starts. Under each name what is left, with
 a thin line; "Heard" at the end. The place is kept all the time, also when the phone kills the app.
 A bin stands where songs have their dots, on what plays and in the player: one press deletes the file from the phone, once the ten seconds of Undo
 are over (Dismiss does not save it). Deleting the one that plays stops it, and nothing else starts. Nothing is ever deleted by itself, and directories never.

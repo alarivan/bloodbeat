@@ -156,8 +156,6 @@ pub enum Wish {
     Tint(u32)
     /// Show Android's choice of speakers.
     Speaker
-    /// An episode's picture is left out, not even decoded; or comes back.
-    SoundOnly(bool)
     Toggle
     Next
     Previous
@@ -1121,7 +1119,6 @@ impl ui.App<Msg> for App {
             .AudioOnly => if a.watches() {
                 a.kept.sound_only = !a.kept.sound_only
                 a.wishes.push(.Keep)
-                a.wishes.push(.SoundOnly(a.kept.sound_only))
             }
         }
         // The keyboard comes with the field, and goes as the menu goes.

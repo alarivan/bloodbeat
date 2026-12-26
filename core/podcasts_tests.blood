@@ -88,6 +88,7 @@ test "three deep is reached row by row, and a directory that goes takes its page
 test "a podcast folder with nothing in it is an empty list, and without a folder one is asked for" {
     let casts = talks()
     casts.episodes = [e.clone() for e in casts.episodes if e.id == "cast:loose"]
+    casts.dirs = []
     let a = casting("")?
     hears_of(mut a, casts)?
     does(mut a, .Erase(0))
@@ -98,6 +99,32 @@ test "a podcast folder with nothing in it is an empty list, and without a folder
     assert a.pages[0].rows.contains(Row.Press) && a.remedy(a.pages[0]).0 == "Choose a podcast folder"
     does(mut a, .Ask)
     assert a.wishes.contains(Wish.AskPodcasts)
+}
+
+test "a directory that only became empty stays, during the Undo and after it, and can be opened and left" {
+    let a = casting("")?
+    a.go(.Cast("Other"))
+    does(mut a, .Erase(0))
+    does(mut a, .Back)
+    assert listed(a) == ["Other/0", "Show/4", "Loose"]
+    // Java has deleted the file and read the folder again.
+    let casts = talks()
+    casts.episodes = [e.clone() for e in casts.episodes if e.id != "cast:Other/Ep 9"]
+    hears_of(mut a, casts)?
+    later(mut a, 10_500)
+    assert listed(a) == ["Other/0", "Show/4", "Loose"]
+    open_row(mut a, 1)
+    assert a.top_place() is .Cast("Other") && listed(a) == ["No episodes here"]
+    does(mut a, .Back)
+    assert a.top_place() is .Library && a.part == .Podcasts
+}
+
+test "empty directories alone are shown, one in another too" {
+    let a = casting("")?
+    hears_of(mut a, Podcasts { folder: "Talks", dirs: [dir("A", "A", ""), dir("B", "B", "A")] })?
+    assert listed(a) == ["A/0"]
+    open_row(mut a, 1)
+    assert listed(a) == ["B/0"]
 }
 
 test "what is left, heard, or the length" {
@@ -238,8 +265,9 @@ test "a video episode can be heard only, and that is remembered; nothing else ha
     assert a.watches() && a.video_at() != 0
     a.wishes.clear()
     does(mut a, .AudioOnly)
-    assert a.kept.sound_only && a.video_at() == 0 && a.watches() && a.wishes == [.Keep, .SoundOnly(true)]
+    // Nowhere to show it: that is what keeps the phone from decoding it.
+    assert a.kept.sound_only && a.video_at() == 0 && a.watches() && a.wishes == [.Keep]
     let again = casting("")?
     let _ = again.recall(a.written())
-    assert again.kept.sound_only && again.wishes.contains(Wish.SoundOnly(true))
+    assert again.kept.sound_only
 }

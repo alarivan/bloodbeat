@@ -115,7 +115,6 @@ pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
 pub fn App.recall(mut a: App, data: str) -> bool {
     let kept = try { std.json.decode<Kept>(data)? } catch { std.json.Bad { .. } => return false }
     a.shut_now()
-    if kept.sound_only != a.kept.sound_only { a.wishes.push(.SoundOnly(kept.sound_only)) }
     a.kept = move kept
     // What was done before cannot be taken back over what came.
     a.undo = .None

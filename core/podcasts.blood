@@ -134,7 +134,7 @@ fn App.episode_at(a: App, id: str) -> Option<u64> {
 fn App.cast_rows(a: App, mut p: Page, dir: str) {
     let empty = true
     for i in 0..a.casts.dirs.len() {
-        if a.casts.dirs[i].within != dir || a.casts.dirs[i].count == 0 { continue }
+        if a.casts.dirs[i].within != dir { continue }
         p.rows.push(.Dir(i))
         empty = false
     }

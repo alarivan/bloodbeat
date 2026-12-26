@@ -39,7 +39,6 @@ final class Playback {
     private static DefaultMediaSourceFactory local;
     /** Kept for a player made later. */
     private static int repeating = Player.REPEAT_MODE_OFF;
-    private static boolean soundOnly;
 
     private Playback() {}
 
@@ -115,13 +114,6 @@ final class Playback {
         Util.handlePlayButtonAction(player);
     }
 
-    /** Video episodes are heard only: their pictures are not decoded. Kept for a player made later. */
-    static void soundOnly(boolean on) {
-        soundOnly = on;
-        if (player != null) player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, on).build());
-    }
-
     /** As Blood has it: 0 off, 1 all, 2 one. */
     static void repeat(int mode) {
         repeating = mode == 1 ? Player.REPEAT_MODE_ALL : mode == 2 ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF;
@@ -151,13 +143,12 @@ final class Playback {
     private static void make(Context context) {
         app = context;
         local = new DefaultMediaSourceFactory(app);
-        player = new ExoPlayer.Builder(app).setMediaSourceFactory(local).build();
+        player = new ExoPlayer.Builder(app, Eye.factory(app)).setMediaSourceFactory(local).build();
         player.setPreloadConfiguration(new ExoPlayer.PreloadConfiguration(5_000_000));
         // Makes way for calls, and stops when the headphones are pulled out.
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true);
         player.setHandleAudioBecomingNoisy(true);
         player.setWakeMode(C.WAKE_MODE_LOCAL);
-        soundOnly(soundOnly);
         // Where each episode was left, and its stop at its end.
         Podcasts.follow(player);
         player.addListener(new Player.Listener() {
