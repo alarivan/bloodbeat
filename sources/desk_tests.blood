@@ -1,0 +1,261 @@
+namespace bloodbeat.sources.desk
+
+// Made-up answers in the shapes the sources' own tests use.
+
+const SONGS: str = r#"{"contents":[{"musicResponsiveListItemRenderer":{"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Get Lucky"}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Daft Punk"},{"text":" • "},{"text":"6:10"}]}}}],"playlistItemData":{"videoId":"abc"}}}]}"#
+const VISITOR: str = r#"{"responseContext":{"visitorData":"v"}}"#
+const PLAYER: str = r#"{"playabilityStatus":{"status":"OK"},"streamingData":{"expiresInSeconds":"21540","adaptiveFormats":[{"mimeType":"audio/mp4; codecs=a","bitrate":128000,"url":"https://g.test/low"},{"mimeType":"audio/webm","bitrate":160000,"url":"https://g.test/best"}]}}"#
+
+fn asked(source: str, what: str, text: str) -> bloodbeat.sources.Question {
+    bloodbeat.sources.Question { source: source.clone(), what: what.clone(), text: text.clone() }
+}
+
+fn elsewhere(id: str, isrc: str) -> bloodbeat.sources.Song {
+    bloodbeat.sources.Song { id: id.clone(), isrc: isrc.clone(), title: "Get Lucky", artist: "Daft Punk", ms: 370000 }
+}
+
+fn about(source: str, what: str, song: bloodbeat.sources.Song) -> bloodbeat.sources.Question {
+    let q = asked(source, what, "")
+    q.song = .Some(song.clone())
+    q
+}
+
+fn addon(resources: str) -> bloodbeat.sources.eclipse.Addon fails { bloodbeat.sources.Trouble } {
+    let t = begin(asked("eclipse", "manifest", "https://x.test/manifest.json"))?
+    assert t.first().url == "https://x.test/manifest.json" && t.addon().is_none()
+    let _ = found(mut t, "{\"id\":\"com.x\",\"name\":\"X\",\"resources\":[$resources]}")?
+    let .Some(a) = t.addon() else { fail .Nothing }
+    a.clone()
+}
+
+fn at(a: bloodbeat.sources.eclipse.Addon, what: str, text: str) -> bloodbeat.sources.Question {
+    let q = asked("eclipse", what, text)
+    q.addon = .Some(a.clone())
+    q
+}
+
+fn hear(mut t: Talking, status: u64, body: str) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+    t.hear(bloodbeat.sources.Reply { status, body: body.clone() })?
+}
+
+fn sent(mut t: Talking, body: str) -> bloodbeat.sources.Request fails { bloodbeat.sources.Trouble } {
+    match hear(mut t, 200, body)? {
+        .Send(r) => r.clone(),
+        .Done(_) => fail .Unreadable,
+    }
+}
+
+fn found(mut t: Talking, body: str) -> bloodbeat.sources.Found fails { bloodbeat.sources.Trouble } {
+    match hear(mut t, 200, body)? {
+        .Send(_) => fail .Unreadable,
+        .Done(f) => f.clone(),
+    }
+}
+
+fn failed(mut t: Talking, status: u64, body: str) -> Option<bloodbeat.sources.Trouble> {
+    let got: Result<bloodbeat.sources.Turn, bloodbeat.sources.Trouble> = try hear(mut t, status, body)
+    got.err()
+}
+
+fn refused(q: bloodbeat.sources.Question) -> Option<bloodbeat.sources.Trouble> {
+    let got: Result<Talking, bloodbeat.sources.Trouble> = try begin(q)
+    got.err()
+}
+
+test "what no source has is nothing, and a missing key is said" {
+    let nothing: Option<bloodbeat.sources.Trouble> = .Some(.Nothing)
+    for q in [asked("", "search", "x"), asked("napster", "search", "x"), asked("youtube", "lyrics", "x"), asked("youtube", "stream", ""),
+        asked("eclipse", "search", "x"), asked("eclipse", "manifest", "not an address"), asked("deezer", "stream", "x"),
+        asked("lrclib", "search", "x"), asked("lrclib", "lyrics", ""), asked("torbox", "search", "x")] {
+        assert refused(q) == nothing
+    }
+    assert refused(about("torbox", "stream", elsewhere("phone:1", ""))) == .Some(bloodbeat.sources.Trouble.Key)
+    assert refused(asked("torbox", "check", "")) == .Some(bloodbeat.sources.Trouble.Key)
+    assert word(.Refused(500)) == "refused" && word(.Key) == "key"
+}
+
+test "youtube: each page goes to its own question" {
+    let t = begin(asked("youtube", "search", "daft punk"))?
+    assert t.first().body.contains("\"query\":\"daft punk\",\"params\"")
+    assert !sent(mut t, SONGS)?.body.contains("params")
+    let all = found(mut t, "{}")?
+    assert all.songs.len() == 1 && all.songs[0].id == "youtube:abc"
+    assert begin(asked("youtube", "more", "tok"))?.first().url.contains("&ctoken=tok&")
+    assert begin(asked("youtube", "album", "youtube:MPREb"))?.first().body.contains("\"browseId\":\"MPREb\"")
+    assert begin(asked("youtube", "artist", "youtube:UC1"))?.first().body.contains("\"browseId\":\"UC1\"")
+    assert begin(asked("youtube", "list", "youtube:VL1"))?.first().body.contains("\"browseId\":\"VL1\"")
+    let m = begin(about("youtube", "match", elsewhere("deezer:1", "USQX91300108")))?
+    let one = found(mut m, SONGS)?
+    assert one.songs[0].id == "youtube:abc" && one.streams.is_empty()
+}
+
+test "youtube: its own song streams at once, best first" {
+    let t = begin(about("youtube", "stream", elsewhere("youtube:zzz", "")))?
+    assert t.first().url.contains("/visitor_id")
+    assert sent(mut t, VISITOR)?.body.contains("\"videoId\":\"zzz\"")
+    let all = found(mut t, PLAYER)?
+    assert [s.url.clone() for s in all.streams] == ["https://g.test/best", "https://g.test/low"]
+}
+
+test "youtube: a song from elsewhere is found, then streamed, in one talk" {
+    let t = begin(about("youtube", "stream", elsewhere("deezer:1", "USQX91300108")))?
+    assert t.first().body.contains("USQX91300108")
+    assert sent(mut t, SONGS)?.url.contains("/visitor_id")
+    assert sent(mut t, VISITOR)?.body.contains("\"videoId\":\"abc\"")
+    assert found(mut t, PLAYER)?.streams[0].url == "https://g.test/best"
+}
+
+test "a stream with no address the phone can play is nothing" {
+    let t = begin(about("youtube", "stream", elsewhere("youtube:zzz", "")))?
+    let _ = sent(mut t, VISITOR)?
+    assert failed(mut t, 200, r#"{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/mp4","url":"ftp://g.test/a"}]}}"#) == .Some(bloodbeat.sources.Trouble.Nothing)
+    let song = elsewhere("torbox:1:2", "")
+    let q = about("torbox", "stream", song)
+    q.key = "K"
+    for body in [r#"{"success":true,"data":""}"#, r#"{"success":true,"data":"not an address"}"#] {
+        assert failed(mut begin(q)?, 200, body) == .Some(bloodbeat.sources.Trouble.Nothing)
+    }
+}
+
+test "an addon is learnt from the address the user pasted, and asked again from what is kept" {
+    let a = addon(r#""search","stream""#)?
+    assert a.id == "com.x" && a.searches && a.plays
+    let again = begin(at(a, "manifest", ""))?
+    assert again.first().url == "https://x.test/manifest.json" && again.addon().is_none()
+    let t = begin(at(a, "search", "a b"))?
+    assert t.first().url == "https://x.test/search?q=a%20b"
+    assert found(mut t, r#"{"tracks":[{"id":"1","title":"t"}]}"#)?.songs[0].id == "eclipse:com.x:1"
+    assert t.addon().is_none()
+}
+
+test "an addon's pages" {
+    let a = addon(r#""search","stream","catalog","isrc""#)?
+    a.catalogs = [bloodbeat.sources.eclipse.Row { id: "a:b", name: "Top", kind: "track" }]
+    assert begin(at(a, "album", "eclipse:com.x:al"))?.first().url == "https://x.test/album/al"
+    assert begin(at(a, "artist", "eclipse:com.x:ar"))?.first().url == "https://x.test/artist/ar"
+    assert begin(at(a, "list", "eclipse:com.x:pl"))?.first().url == "https://x.test/playlist/pl"
+    assert begin(at(a, "isrc", "USQX91300108"))?.first().url == "https://x.test/resolve-isrc?isrc=USQX91300108"
+    let t = begin(at(a, "catalog", "a:b"))?
+    assert t.first().url == "https://x.test/catalog/a%3Ab?skip=0"
+    let body = """
+        {"items":[${std.text.join([r#"{"id":"1","title":"t"}"# for _ in 0..100], ",")}]}
+        """
+    let page = found(mut t, body)?
+    assert page.songs.len() == 100 && page.more == "100:a:b"
+    assert begin(at(a, "more", page.more))?.first().url == "https://x.test/catalog/a%3Ab?skip=100"
+    assert refused(at(a, "more", "100")) == .Some(bloodbeat.sources.Trouble.Nothing)
+    assert refused(at(a, "resolve", "")) == .Some(bloodbeat.sources.Trouble.Nothing)
+}
+
+test "an addon streams its own song at once" {
+    let a = addon(r#""search","stream","resolve""#)?
+    let t = begin(about_at(a, "stream", elsewhere("eclipse:com.x:7", "")))?
+    assert t.first().url == "https://x.test/stream/7"
+    assert found(mut t, r#"{"url":"https://c.test/7.mp3"}"#)?.streams[0].url == "https://c.test/7.mp3"
+}
+
+fn about_at(a: bloodbeat.sources.eclipse.Addon, what: str, song: bloodbeat.sources.Song) -> bloodbeat.sources.Question {
+    let q = about("eclipse", what, song)
+    q.addon = .Some(a.clone())
+    q
+}
+
+test "an addon that resolves finds another's song, then streams it" {
+    let a = addon(r#""stream","resolve","isrc""#)?
+    let t = begin(about_at(a, "stream", elsewhere("deezer:1", "USQX91300108")))?
+    assert t.first().url.starts_with("https://x.test/resolve?isrc=USQX91300108&title=Get%20Lucky")
+    assert sent(mut t, r#"{"item":{"id":"r1","title":"Get Lucky","artist":"Daft Punk"}}"#)?.url == "https://x.test/stream/r1"
+    assert found(mut t, r#"{"url":"https://c.test/r1.mp3"}"#)?.streams[0].url == "https://c.test/r1.mp3"
+    let none = begin(about_at(a, "stream", elsewhere("deezer:1", "")))?
+    assert failed(mut none, 200, r#"{"item":null}"#) == .Some(bloodbeat.sources.Trouble.Nothing)
+}
+
+test "without resolve the ISRC finds it, and with neither there is nothing to ask" {
+    let a = addon(r#""stream","isrc""#)?
+    let t = begin(about_at(a, "stream", elsewhere("youtube:v", "USQX91300108")))?
+    assert t.first().url == "https://x.test/resolve-isrc?isrc=USQX91300108"
+    assert sent(mut t, r#"{"trackId":"i1"}"#)?.url == "https://x.test/stream/i1"
+    assert found(mut t, r#"{"url":"https://c.test/i1.mp3"}"#)?.streams.len() == 1
+    let nothing: Option<bloodbeat.sources.Trouble> = .Some(.Nothing)
+    assert refused(about_at(a, "stream", elsewhere("youtube:v", ""))) == nothing
+    let plain = addon(r#""search","stream""#)?
+    assert refused(about_at(plain, "stream", elsewhere("youtube:v", "USQX91300108"))) == nothing
+}
+
+test "deezer, and MusicBrainz when it has no such thing or the id is its own" {
+    assert begin(asked("deezer", "search", "a b"))?.first().url == "https://api.deezer.com/search/track?limit=25&q=a%20b"
+    assert begin(asked("deezer", "artist", "deezer:27"))?.first().url == "https://api.deezer.com/artist/27"
+    assert begin(asked("deezer", "album", "deezer:302127"))?.first().url == "https://api.deezer.com/album/302127"
+    assert begin(asked("deezer", "artist", "musicbrainz:056e"))?.first().url == "https://musicbrainz.org/ws/2/artist/056e?fmt=json"
+    assert begin(asked("deezer", "album", "musicbrainz:4811"))?.first().url.starts_with("https://musicbrainz.org/ws/2/release?release-group=4811")
+    assert begin(asked("deezer", "named", "Daft Punk"))?.first().url == "https://api.deezer.com/search/artist?limit=5&q=Daft%20Punk"
+    let t = begin(asked("deezer", "isrc", "GBDUW0000053"))?
+    assert t.first().url == "https://api.deezer.com/track/isrc:GBDUW0000053"
+    assert sent(mut t, r#"{"error":{"type":"DataException","message":"no data","code":800}}"#)?.url.contains("recording?query=isrc:GBDUW0000053")
+    let all = found(mut t, r#"{"recordings":[{"id":"60fa","title":"One More Time"}]}"#)?
+    assert all.songs[0].id == "musicbrainz:60fa" && all.songs[0].isrc == "GBDUW0000053"
+}
+
+test "lyrics" {
+    let t = begin(about("lrclib", "lyrics", elsewhere("phone:1", "")))?
+    assert t.first().url.starts_with("https://lrclib.net/api/search?track_name=Get%20Lucky")
+    let all = found(mut t, r#"[{"trackName":"Get Lucky","artistName":"Daft Punk","duration":370,"plainLyrics":"salt"}]"#)?
+    assert all.lyrics.is_some()
+}
+
+test "torbox: the key checked, and a song found among the account's files and linked" {
+    let c = asked("torbox", "check", "")
+    c.key = "K"
+    let check = begin(c)?
+    assert check.first().headers[0].value == "Bearer K"
+    assert found(mut check, r#"{"success":true,"data":{"plan":2}}"#)?.streams.is_empty()
+
+    let q = about("torbox", "stream", elsewhere("deezer:1", ""))
+    q.key = "K"
+    let t = begin(q)?
+    assert t.first().url == "https://api.torbox.app/v1/api/torrents/mylist" && t.first().headers[0].value == "Bearer K"
+    let link = sent(mut t, r#"{"success":true,"data":[{"id":7,"name":"Daft Punk - Random Access Memories","download_finished":true,"download_present":true,"files":[{"id":3,"name":"08 - Get Lucky.flac","size":10,"mimetype":"audio/flac"}]}]}"#)?
+    assert link.url.contains("/torrents/requestdl?token=K&torrent_id=7&file_id=3")
+    let all = found(mut t, r#"{"success":true,"data":"https://t.test/file"}"#)?
+    assert all.streams[0].url == "https://t.test/file" && all.streams[0].mime == "audio/flac"
+}
+
+test "the key goes nowhere else" {
+    let q = asked("youtube", "search", "x")
+    q.key = "SECRET"
+    let y = begin(q)?
+    assert !std.json.encode(y.first()).contains("SECRET")
+    let a = addon(r#""search""#)?
+    let e = at(a, "search", "x")
+    e.key = "SECRET"
+    assert !std.json.encode(begin(e)?.first()).contains("SECRET")
+}
+
+test "a question, an order and an answer survive being written down" {
+    let a = addon(r#""search","stream","resolve""#)?
+    let q = about_at(a, "stream", elsewhere("deezer:1", "USQX91300108"))
+    q.key = "K"
+    let back = std.json.decode<bloodbeat.sources.Question>(std.json.encode(q))?
+    assert back.source == "eclipse" && back.what == "stream" && back.key == "K"
+    assert std.json.encode(back) == std.json.encode(q)
+    assert begin(back)?.first().url == begin(q)?.first().url
+
+    let order = bloodbeat.sources.Order { song: elsewhere("deezer:1", ""), ask: [back] }
+    let again = std.json.decode<bloodbeat.sources.Order>(std.json.encode(order))?
+    assert again.ask.len() == 1 && std.json.encode(again) == std.json.encode(order)
+
+    let answer = bloodbeat.sources.Answer {
+        found: bloodbeat.sources.Found {
+            albums: [bloodbeat.sources.Album { id: "deezer:1", title: "t", artist: "a", kind: .Single }],
+            streams: [bloodbeat.sources.Stream { url: "https://c.test/a", headers: [bloodbeat.sources.Header { name: "User-Agent", value: "b" }] }],
+            lyrics: .Some(bloodbeat.sources.Lyrics { lines: [bloodbeat.sources.Line { ms: 1, text: "salt" }] }),
+        },
+        addon: .Some(a.clone()),
+        trouble: "",
+    }
+    let read = std.json.decode<bloodbeat.sources.Answer>(std.json.encode(answer))?
+    assert std.json.encode(read) == std.json.encode(answer)
+    assert read.found.albums[0].kind == .Single && read.found.streams[0].headers[0].value == "b"
+    let .Some(kept) = read.addon else { return assert false }
+    assert kept.base == "https://x.test" && kept.resolves
+}

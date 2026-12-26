@@ -6,18 +6,21 @@ length beside the id. A cover is an address, on the phone or the web.
 
 ## In the app
 - The phone's own music (MediaStore).
-
-## Built and tested by themselves (`sources/`), not yet joined to the app
+- **YouTube Music** (`youtube.blood`): search, albums, artists, playlists, streams, and finding a song known from elsewhere.
+  It is asked as its website: a request with Android's own name gets a page without the songs' lengths.
 - **Eclipse addons** (`eclipse.blood`), all of the protocol: manifest, search, stream, album, artist, playlist, resolve-isrc,
   resolve and catalog. An addon is added by its address in Settings. Playlist, resolve-isrc, resolve and catalog were only
-  seen in the documentation, the rest at a real addon.
-- **YouTube Music** (`youtube.blood`): search, albums, artists, playlists, streams, and finding a song known from elsewhere.
+  seen in the documentation, the rest at a real addon. No page shows a catalog yet, and HLS and DASH streams do not play.
+- **TorBox** (`torbox.blood`): plays what is in the owner's account. It has no search any more, so it finds nothing new by
+  itself; where torrents would come from is not decided. Only the refusal of a wrong key was seen live: no key yet.
+
+`desk.blood` takes each question to its source.
+
+## Built and tested by themselves (`sources/`), not yet joined to the app
 - **Deezer** (`deezer.blood`): artists, albums and ISRCs; **MusicBrainz** (`musicbrainz.blood`) when Deezer has none.
 - **LRCLIB** (`lrclib.blood`): lyrics, line by line.
-- **TorBox** (`torbox.blood`): plays what is in the owner's account. It has no search any more, so it finds nothing new by
-  itself; where torrents would come from is not decided. Never tried live: no key yet.
 
-## Joining them asks of the phone
+## What they ask of the phone
 - Sending a `Request` as it is, `HEAD` too, and giving the `Reply`; the stream's headers when playing; covers from the web.
 - Never writing a TorBox address to a log: its key is in it.
 - One request a second to MusicBrainz, and `Retry-After` for LRCLIB, whose `User-Agent` also wants an address to write to.

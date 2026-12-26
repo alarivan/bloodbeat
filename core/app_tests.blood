@@ -35,8 +35,7 @@ fn later(mut a: App, ms: u64) {
 /// Where row `r` of the page on top begins on the screen.
 fn row_top(a: App, r: u64) -> f32 {
     let p = a.pages.view_of()[a.pages.len() - 1]
-    let gap = if p.place is .Library { std.num.max<f32>(a.room(p.place) - a.filled(p), 0.0) } else { 0.0 }
-    let y = a.above(p.place) + gap - ui.engine.points(p.list.offset())
+    let y = a.above(p.place) + a.page_gap(p) - ui.engine.points(p.list.offset())
     for i in 0..r { y += a.tall(p.rows[i]) }
     y
 }

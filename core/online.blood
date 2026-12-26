@@ -1,0 +1,595 @@
+/// Search, pages from a source, and where sound is asked for.
+namespace bloodbeat.core
+
+const TYPE_NS: u64 = 250_000_000
+const NEAR_MS: u64 = 5000
+
+/// One source's search results, in the order the sources were asked.
+struct SearchBatch {
+    n: u64
+    found: bloodbeat.sources.Found = bloodbeat.sources.Found {}
+    more: str = ""
+    trouble: str = ""
+    source: str
+    addon: Option<bloodbeat.sources.eclipse.Addon> = .None
+}
+
+struct SavedMusic {
+    songs: Vec<bloodbeat.sources.Song>
+    albums: Vec<bloodbeat.sources.Album>
+    artists: Vec<bloodbeat.sources.Artist>
+}
+
+enum ToSave { Song(u64), Album(str), Artist(str) }
+
+fn phone_id(id: str) -> bool { id.starts_with("phone:") }
+
+fn album_shelf(x: bloodbeat.sources.Album) -> Shelf {
+    Shelf { id: x.id.clone(), kind: "album", name: x.title.clone(), by: x.artist.clone(), by_id: x.artist_id.clone(), cover: x.cover.clone(), year: x.year }
+}
+
+fn artist_shelf(x: bloodbeat.sources.Artist) -> Shelf { Shelf { id: x.id.clone(), kind: "artist", name: x.name.clone(), cover: x.cover.clone() } }
+
+fn list_shelf(x: bloodbeat.sources.List) -> Shelf { Shelf { id: x.id.clone(), kind: "list", name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() } }
+
+fn App.top_place(a: App) -> view Place from { a } { a.pages[a.pages.len() - 1].place }
+
+fn App.enabled_addon(a: App, id: str) -> Option<bloodbeat.sources.eclipse.Addon> {
+    let .Some((addon, _)) = bloodbeat.sources.eclipse.parts(id) else { return .None }
+    for x in a.kept.addons { if x.on && x.addon.id == addon { return .Some(x.addon.clone()) } }
+    .None
+}
+
+/// A number retired by a dead screen cannot meet the question of a new one.
+fn App.question(mut a: App, move q: bloodbeat.sources.Question) -> u64 {
+    let n = std.num.max<u64>(a.asked_last + 1, a.clock)
+    a.asked_last = n
+    a.questions.insert(n, move q)
+    a.wishes.push(.Find(n))
+    n
+}
+
+fn App.for_source(a: App, what: str, id: str) -> Option<bloodbeat.sources.Question> {
+    if id.starts_with("youtube:") && a.kept.youtube {
+        return .Some(bloodbeat.sources.Question { source: "youtube", what: what.clone(), text: id.clone() })
+    }
+    if a.enabled_addon(id) is .Some(addon) {
+        return .Some(bloodbeat.sources.Question { source: "eclipse", what: what.clone(), text: id.clone(), addon: .Some(addon.clone()) })
+    }
+    .None
+}
+
+fn hears(a: App, q: bloodbeat.sources.Question) -> bool {
+    if q.source == "youtube" { return a.kept.youtube }
+    if q.source == "eclipse" && q.what != "manifest" && q.addon is .Some(addon) {
+        for x in a.kept.addons { if x.on && x.addon.id == addon.id { return true } }
+        return false
+    }
+    true
+}
+
+fn App.orders(a: App, id: str) -> str {
+    if phone_id(id) { return id.clone() }
+    let song = if a.places.lookup(id) is .Some(i) { a.tracks.view_of()[i].clone() } else { bloodbeat.sources.Song { id: id.clone(), title: "", artist: "" } }
+    let all: Vec<bloodbeat.sources.Question> = []
+    if id.starts_with("torbox:") && !a.kept.torbox.is_empty() {
+        all.push(bloodbeat.sources.Question { source: "torbox", what: "stream", song: .Some(song.clone()), key: a.kept.torbox.clone() })
+    } else if a.for_source("stream", id) is .Some(q) {
+        q.song = .Some(song.clone())
+        all.push(move q)
+    }
+    // Elsewhere only a recording known by its names is looked for: never another one in its place.
+    if !song.title.is_empty() && !song.artist.is_empty() {
+        if a.kept.youtube && !id.starts_with("youtube:") { all.push(bloodbeat.sources.Question { source: "youtube", what: "stream", song: .Some(song.clone()) }) }
+        if !a.kept.torbox.is_empty() && !id.starts_with("torbox:") {
+            all.push(bloodbeat.sources.Question { source: "torbox", what: "stream", song: .Some(song.clone()), key: a.kept.torbox.clone() })
+        }
+    }
+    std.json.encode(bloodbeat.sources.Order { song: move song, ask: move all })
+}
+
+/// Punctuation separates search words; marks do not make a different word.
+fn sound_word(text: str) -> str {
+    let out = ""
+    let gap = false
+    for c in text.chars() {
+        if (c >= 0x0300 && c <= 0x036F) || c == 0x2019 || c == 39 { continue }
+        let lo = std.text.fold_char(c)
+        let ch: u32 = match lo {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a'
+            'ç' | 'ć' | 'č' => 'c'
+            'ð' | 'ď' | 'đ' => 'd'
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => 'e'
+            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' | 'ı' => 'i'
+            'ł' => 'l'
+            'ñ' | 'ń' | 'ň' => 'n'
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => 'o'
+            'ř' => 'r'
+            'ś' | 'š' | 'ş' => 's'
+            'ť' => 't'
+            'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' => 'u'
+            'ý' | 'ÿ' => 'y'
+            'ź' | 'ż' | 'ž' => 'z'
+            _ => lo
+        }
+        if !std.text.is_alphanumeric(c) { gap = true; continue }
+        if gap && !out.is_empty() { out.push(" ") }
+        gap = false
+        match ch {
+            'æ' => out.push("ae")
+            'œ' => out.push("oe")
+            'ß' => out.push("ss")
+            'þ' => out.push("th")
+            _ => out.push(std.text.from_scalar(ch))
+        }
+    }
+    out
+}
+
+fn word_fit(hay: str, words: [str]) -> bool {
+    for word in words { if !hay.contains(word) { return false } }
+    true
+}
+
+fn artist_fit(name: str, query: str, words: [str]) -> u64 {
+    let folded = sound_word(name)
+    if folded == query { return 4 }
+    if folded.starts_with(query) { return 3 }
+    if !word_fit(folded, words) { return 0 }
+    let theirs = folded.split(" ")
+    for w in words {
+        let prefix = false
+        for t in theirs { if t.starts_with(w) { prefix = true; break } }
+        if !prefix { return 1 }
+    }
+    2
+}
+
+fn App.own_hits(a: App, words: [str]) -> bloodbeat.sources.Found {
+    let found = bloodbeat.sources.Found {}
+    for i in a.in_library {
+        if word_fit(a.search_words[i], words) { found.songs.push(a.tracks.view_of()[i].clone()) }
+    }
+    for x in a.kept.albums {
+        if word_fit(sound_word("${x.title} ${x.artist}"), words) { found.albums.push(x.clone()) }
+    }
+    for x in a.albums {
+        if x.id.is_empty() || a.kept.albums.any({ y => y.id == x.id }) || !word_fit(sound_word("${x.title} ${x.artist}"), words) { continue }
+        found.albums.push(bloodbeat.sources.Album { id: x.id.clone(), title: x.title.clone(), artist: x.artist.clone(), cover: x.cover.clone(), year: x.year })
+    }
+    for x in a.kept.artists { if word_fit(sound_word(x.name), words) { found.artists.push(x.clone()) } }
+    for x in a.artists {
+        if word_fit(sound_word(x.name), words) {
+            // Phone artists have no source id; their names open the local page.
+            found.artists.push(bloodbeat.sources.Artist { id: "", name: x.name.clone(), cover: a.albums[x.albums[0]].cover.clone() })
+        }
+    }
+    found
+}
+
+fn App.clear_search(mut a: App) {
+    for batch in a.batches { let _ = a.questions.remove(batch.n) }
+    a.batches.clear()
+    a.type_at = .None
+    a.seeks = false
+    a.hits = bloodbeat.sources.Found {}
+}
+
+fn App.typing_query(mut a: App) {
+    a.clear_search()
+    a.search_text = a.query.value.trim()
+    if !a.search_text.is_empty() {
+        a.type_at = .Some(a.clock + TYPE_NS)
+        a.merge_hits()
+    }
+    a.repage(.Search, true)
+}
+
+fn App.start_search(mut a: App) {
+    a.type_at = .None
+    if a.kept.youtube {
+        let n = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: a.search_text.clone() })
+        a.batches.push(SearchBatch { n, source: "youtube" })
+    }
+    let addons = [s.addon.clone() for s in a.kept.addons if s.on && s.addon.searches]
+    for addon in addons {
+        let n = a.question(bloodbeat.sources.Question { source: "eclipse", what: "search", text: a.search_text.clone(), addon: .Some(addon.clone()) })
+        a.batches.push(SearchBatch { n, source: "eclipse", addon: .Some(addon.clone()) })
+    }
+    a.seeks = !a.batches.is_empty()
+    a.repage(.Search, false)
+}
+
+fn App.end_of_search(mut a: App, dy: f32) -> bool {
+    if !(a.top_place() is .Search) || dy >= 0.0 || a.seeks || a.type_at is .Some(_) { return false }
+    if a.pages[a.pages.len() - 1].list.offset() > 0 { return false }
+    for i in 0..a.batches.len() {
+        let batch = a.batches.view_of()[i]
+        if batch.more.is_empty() { continue }
+        let q = bloodbeat.sources.Question { source: batch.source.clone(), what: "more", text: batch.more.clone(), addon: batch.addon.clone() }
+        a.batches[i].more = ""
+        if !hears(a, q) { continue }
+        let n = a.question(move q)
+        a.batches[i].n = n
+        a.seeks = true
+        return true
+    }
+    false
+}
+
+/// Accept another page without reordering what this source has already found.
+fn append_hits(mut to: bloodbeat.sources.Found, from: bloodbeat.sources.Found) {
+    for x in from.songs { to.songs.push(x.clone()) }
+    for x in from.albums { to.albums.push(x.clone()) }
+    for x in from.artists { to.artists.push(x.clone()) }
+    for x in from.lists { to.lists.push(x.clone()) }
+}
+
+/// Equal recording numbers win; otherwise the names and length must agree.
+fn recordings(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {
+    if !a.isrc.is_empty() && !b.isrc.is_empty() { return a.isrc == b.isrc }
+    a.ms == 0 || b.ms == 0 || std.num.max<u64>(a.ms, b.ms) - std.num.min<u64>(a.ms, b.ms) <= NEAR_MS
+}
+
+fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut ids: Set<str>, mut codes: Set<str>, mut names: Map<str, Vec<u64>>, songs: Vec<bloodbeat.sources.Song>) {
+    for s in songs {
+        if s.id.is_empty() || !ids.insert(s.id.clone()) || (!s.isrc.is_empty() && codes.contains(s.isrc)) { continue }
+        let name = name_key(sound_word(s.title), sound_word(s.artist))
+        let same = false
+        if names.get_view(name) is .Some(at) {
+            for k in 0..at.len() { if recordings(s, out.view_of()[at[k]]) { same = true; break } }
+        }
+        if same { continue }
+        if !s.isrc.is_empty() { let _ = codes.insert(s.isrc.clone()) }
+        let at = names.remove(name) ?? []
+        at.push(out.len())
+        names.insert(move name, move at)
+        out.push(s.clone())
+    }
+}
+
+fn App.merge_hits(mut a: App) {
+    let query = sound_word(a.search_text)
+    let words = query.split(" ")
+    // Signs alone would be in every name.
+    let own = if query.is_empty() { bloodbeat.sources.Found {} } else { a.own_hits(words) }
+    let out = bloodbeat.sources.Found {}
+    let ids: Set<str> = Set.new()
+    let codes: Set<str> = Set.new()
+    let names: Map<str, Vec<u64>> = Map.new()
+    merge_songs(mut out.songs, mut ids, mut codes, mut names, own.songs)
+    out.albums = own.albums.clone()
+    out.artists = own.artists.clone()
+    for batch in a.batches {
+        if !batch.more.is_empty() && out.more.is_empty() { out.more = batch.more.clone() }
+        merge_songs(mut out.songs, mut ids, mut codes, mut names, batch.found.songs)
+        for x in batch.found.albums { if !out.albums.any({ y => y.id == x.id }) { out.albums.push(x.clone()) } }
+        for x in batch.found.artists { if !out.artists.any({ y => y.id == x.id }) { out.artists.push(x.clone()) } }
+        for x in batch.found.lists { if !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
+    }
+    let best: u64 = 0
+    let score: u64 = 0
+    for i in 0..out.artists.len() {
+        let rank = artist_fit(out.artists[i].name, query, words)
+        if rank > score { best = i; score = rank }
+    }
+    if score == 0 { out.artists.clear() } else if best != 0 { out.artists.swap(0, best) }
+    a.hits = move out
+}
+
+fn App.receive_search(mut a: App, i: u64, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
+    if hears(a, q) {
+        a.batches[i].trouble = answer.trouble.clone()
+        if answer.trouble.is_empty() {
+            for song in answer.found.songs { let _ = a.meet(song) }
+            if answer.found.more != q.text || q.what != "more" { a.batches[i].more = answer.found.more.clone() }
+            append_hits(mut a.batches[i].found, answer.found)
+        }
+    }
+    a.batches[i].n = 0
+    a.seeks = a.batches.any({ b => b.n != 0 })
+    a.merge_hits()
+    a.repage(.Search, false)
+}
+
+fn App.shelf_for(a: App, id: str) -> Option<Shelf> {
+    let had = a.shelves.get_cloned(id)
+    if had.is_some() { return had }
+    for x in a.kept.albums { if x.id == id { return .Some(album_shelf(x)) } }
+    for x in a.kept.artists { if x.id == id { return .Some(artist_shelf(x)) } }
+    for x in a.kept.lately {
+        if x.id == id { return .Some(Shelf { id: id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }) }
+    }
+    .None
+}
+
+fn App.open_shelf(mut a: App, move s: Shelf) {
+    let id = s.id.clone()
+    if !a.shelves.contains(id) { a.shelves.insert(id.clone(), move s) }
+    a.go(.Far(id))
+}
+
+fn App.ask_shelf(mut a: App, id: str) {
+    if a.loading.contains(id) { return }
+    let .Some(s) = a.shelves.remove(id) else { return }
+    if a.for_source(s.kind, id) is .Some(q) {
+        s.waits = true
+        s.trouble = ""
+        let n = a.question(move q)
+        a.loading.insert(id.clone(), n)
+    } else {
+        s.waits = false
+        s.trouble = "off"
+    }
+    a.shelves.insert(id.clone(), move s)
+}
+
+fn prefer(before: str, after: str) -> str { if after.is_empty() { before.clone() } else { after.clone() } }
+
+fn App.receive_shelf(mut a: App, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
+    let id = q.text
+    let _ = a.loading.remove(id)
+    let .Some(s) = a.shelves.remove(id) else { return }
+    s.waits = false
+    s.trouble = if hears(a, q) { answer.trouble.clone() } else { "off" }
+    if s.trouble.is_empty() {
+        let f = answer.found
+        let seen: Set<str> = Set.new()
+        s.songs.clear()
+        let most = if s.kind == "artist" { std.num.min<u64>(f.songs.len(), 50) } else { f.songs.len() }
+        for i in 0..most {
+            let song = f.songs.view_of()[i]
+            if song.id.is_empty() || !seen.insert(song.id.clone()) { continue }
+            let _ = a.meet(song)
+            s.songs.push(song.id.clone())
+        }
+        if s.kind == "album" {
+            for x in f.albums {
+                if x.id != id { continue }
+                s.name = prefer(s.name, x.title)
+                s.by = prefer(s.by, x.artist)
+                s.by_id = prefer(s.by_id, x.artist_id)
+                s.cover = prefer(s.cover, x.cover)
+                if x.year > 0 { s.year = x.year }
+                break
+            }
+        } else if s.kind == "artist" {
+            s.albums = f.albums.clone()
+            s.alike.clear()
+            for x in f.artists {
+                if x.id == id {
+                    s.name = prefer(s.name, x.name)
+                    s.cover = prefer(s.cover, x.cover)
+                } else { s.alike.push(x.clone()) }
+            }
+        } else {
+            for x in f.lists {
+                if x.id != id { continue }
+                s.name = prefer(s.name, x.name)
+                s.by = prefer(s.by, x.by)
+                s.cover = prefer(s.cover, x.cover)
+                break
+            }
+        }
+        if s.songs.is_empty() && s.albums.is_empty() && s.alike.is_empty() { s.trouble = "nothing" }
+    }
+    a.shelves.insert(id.clone(), move s)
+    a.repage(.Far(id.clone()), false)
+}
+
+fn App.remember(mut a: App, s: Shelf) {
+    if !(a.top_place() is .Search) { return }
+    if !a.kept.lately.is_empty() && a.kept.lately[0].id == s.id && a.kept.lately[0].kind == s.kind && (s.id != "" || a.kept.lately[0].name == s.name) { return }
+    let last = Late { kind: s.kind.clone(), id: s.id.clone(), name: s.name.clone(), by: s.by.clone(), cover: s.cover.clone() }
+    let all: Vec<Late> = [last]
+    for x in a.kept.lately {
+        if x.kind == s.kind && x.id == s.id && (!s.id.is_empty() || x.name == s.name) { continue }
+        all.push(x.clone())
+        if all.len() == 9 { break }
+    }
+    a.kept.lately = move all
+    a.wishes.push(.Keep)
+}
+
+fn App.follow(mut a: App, move s: Shelf) {
+    a.remember(s)
+    let here = s.id.is_empty() || phone_id(s.id) || a.albums.any({ x => x.id == s.id && !online_id(x.id) })
+    if here {
+        if s.kind == "album" { a.go(.Album(s.id.clone())) }
+        if s.kind == "artist" { a.go(.Artist(s.name.clone())) }
+    } else { a.open_shelf(move s) }
+}
+
+fn online_id(id: str) -> bool { id.contains(":") && !phone_id(id) }
+
+fn App.to_artist(mut a: App) {
+    let songs = a.meant()
+    a.shut_now()
+    if songs.is_empty() { return }
+    let t = a.tracks.view_of()[songs[0]]
+    let name = t.artist.clone()
+    if phone_id(t.id) { return a.go(.Artist(name)) }
+    if !t.artist_id.is_empty() {
+        let s = Shelf { id: t.artist_id.clone(), kind: "artist", name }
+        return a.open_shelf(move s)
+    }
+    if name.is_empty() { return }
+    if a.kept.youtube {
+        let n = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: name.clone() })
+        if a.artist_question is .Some(old) { let _ = a.questions.remove(old) }
+        a.artist_question = .Some(n)
+    } else if a.artists.any({ x => x.name == name }) { a.go(.Artist(name)) }
+    else { a.done("No page for $name", .None, .None) }
+}
+
+fn App.receive(mut a: App, n: u64, text: str) {
+    let .Some(q) = a.questions.remove(n) else { return }
+    let answer = try { std.json.decode<bloodbeat.sources.Answer>(text)? } catch { std.json.Bad { .. } => bloodbeat.sources.Answer { trouble: "unreadable" } }
+    for i in 0..a.batches.len() {
+        if a.batches[i].n == n { return a.receive_search(i, q, answer) }
+    }
+    if a.artist_question == .Some(n) {
+        a.artist_question = .None
+        if hears(a, q) && answer.trouble.is_empty() && !answer.found.artists.is_empty() { a.open_shelf(artist_shelf(answer.found.artists[0])) }
+        else { a.done("No page for ${q.text}", .None, .None) }
+        return
+    }
+    if q.what == "check" && a.key_question == .Some(n) {
+        a.key_question = .None
+        if answer.trouble.is_empty() || answer.trouble == "offline" {
+            a.kept.torbox = q.key.clone()
+            a.wishes.push(.Keep)
+        } else { a.done("That key does not work", .None, .None) }
+        return
+    }
+    if q.what == "manifest" {
+        if answer.trouble.is_empty() && answer.addon is .Some(addon) {
+            // Added again it takes the new address, where some keep the key.
+            let at = a.kept.addons.len()
+            for i in 0..a.kept.addons.len() { if a.kept.addons[i].addon.id == addon.id { at = i } }
+            if at < a.kept.addons.len() { a.kept.addons[at] = Source { addon: addon.clone() } } else { a.kept.addons.push(Source { addon: addon.clone() }) }
+            a.wishes.push(.Keep)
+            a.repage(.Settings, false)
+        } else { a.done("No addon there", .None, .None) }
+        return
+    }
+    if a.loading.lookup(q.text) == .Some(n) { a.receive_shelf(q, answer) }
+}
+
+fn App.says(a: App, p: Page) -> str {
+    let trouble = "nothing"
+    if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) { trouble = s.trouble.clone() }
+    if p.place is .Search {
+        for b in a.batches { if !b.trouble.is_empty() && b.trouble != "nothing" && trouble != "offline" { trouble = b.trouble.clone() } }
+    }
+    match trouble {
+        "offline" => "No connection. Tap to try again"
+        "off" => "This source is off"
+        "nothing" | "" => "Nothing found"
+        _ => "This did not come. Tap to try again"
+    }
+}
+
+fn App.retry(mut a: App) {
+    let place = a.top_place().to_owned()
+    if place is .Far(id) {
+        a.ask_shelf(id)
+        a.repage(.Far(id.clone()), false)
+    } else if place is .Search {
+        if !a.search_text.is_empty() { a.typing_query(); a.start_search() }
+    } else { a.wishes.push(.Ask) }
+}
+
+fn App.set_option(mut a: App, value: Setting) {
+    if !(a.top_place() is .Settings) { return }
+    if a.open() { return a.shut() }
+    match value {
+        .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep) }
+        .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep) }
+        .TorBox | .NewAddon => {
+            a.field.size = 18.0
+            a.field.line_height = 24.0
+            a.field.set("", 0, 0)
+            a.naming = .Some(Naming { what: if value == .TorBox { .Key } else { .Address }, list: .None, songs: [] })
+            a.fold.go(1.0, a.clock)
+        }
+    }
+}
+
+fn App.submit_source(mut a: App, what: Typing, text: str) {
+    if what == .Key {
+        if a.key_question is .Some(n) { let _ = a.questions.remove(n); a.key_question = .None }
+        if text.is_empty() {
+            if !a.kept.torbox.is_empty() { a.kept.torbox = ""; a.wishes.push(.Keep) }
+        } else {
+            let n = a.question(bloodbeat.sources.Question { source: "torbox", what: "check", key: text.clone() })
+            a.key_question = .Some(n)
+        }
+    } else {
+        let address = if text.contains("://") { text.clone() } else { "https://$text" }
+        if bloodbeat.sources.eclipse.addon(address) is .Some(addon) {
+            let _ = a.question(bloodbeat.sources.Question { source: "eclipse", what: "manifest", text: address.clone(), addon: .Some(addon.clone()) })
+        } else { a.done("No addon there", .None, .None) }
+    }
+    a.shut_now()
+}
+
+fn App.remove_addon(mut a: App, i: u64) {
+    let gone = a.kept.addons.remove(i) catch { std.NotFound { .. } => return }
+    a.undo = .Some(Undo { says: "Removed ${gone.addon.name}", addon: .Some((i, move gone)), until: a.clock + UNDO_NS })
+    a.shut_now()
+    a.wishes.push(.Keep)
+    a.repage(.Settings, false)
+}
+
+fn App.save_target(a: App) -> Option<ToSave> {
+    if a.top_place() is .Settings { return .None }
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    if a.held is .Some(i) {
+        let song = p.songs[i]
+        if song != GONE && !phone_id(a.tracks[song].id) { return .Some(ToSave.Song(song)) }
+        return .None
+    }
+    if p.place is .Player && a.playing is .Some(i) && !phone_id(a.tracks[i].id) { return .Some(ToSave.Song(i)) }
+    if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) {
+        if s.kind == "album" { return .Some(ToSave.Album(id.clone())) }
+        if s.kind == "artist" { return .Some(ToSave.Artist(id.clone())) }
+    }
+    .None
+}
+
+fn App.is_saved(a: App, item: ToSave) -> bool {
+    match item {
+        .Song(i) => a.kept.songs.any({ x => x.id == a.tracks[i].id })
+        .Album(id) => a.kept.albums.any({ x => x.id == id })
+        .Artist(id) => a.kept.artists.any({ x => x.id == id })
+    }
+}
+
+fn App.save_act(a: App) -> Option<Act> {
+    let .Some(item) = a.save_target() else { return .None }
+    .Some(if a.is_saved(item) { Act.Saved } else { Act.Save })
+}
+
+fn App.save(mut a: App) {
+    let .Some(item) = a.save_target() else { return }
+    let saved = a.is_saved(item)
+    let before = SavedMusic { songs: a.kept.songs.clone(), albums: a.kept.albums.clone(), artists: a.kept.artists.clone() }
+    match item {
+        .Song(i) => {
+            let song = a.tracks.view_of()[i].clone()
+            if saved { a.kept.songs.retain({ x => x.id != song.id }) } else {
+                // The address of its sound does not hold and may carry a key: it is asked for again.
+                song.url = ""
+                to_front(mut a.kept.songs, move song)
+            }
+        }
+        .Album(id) => {
+            if saved { a.kept.albums.retain({ x => x.id != id }) }
+            else if a.shelves.get_view(id) is .Some(s) {
+                to_front(mut a.kept.albums, bloodbeat.sources.Album { id: id.clone(), title: s.name.clone(), artist: s.by.clone(), artist_id: s.by_id.clone(), cover: s.cover.clone(), year: s.year })
+            }
+        }
+        .Artist(id) => {
+            if saved { a.kept.artists.retain({ x => x.id != id }) }
+            else if a.shelves.get_view(id) is .Some(s) {
+                to_front(mut a.kept.artists, bloodbeat.sources.Artist { id: id.clone(), name: s.name.clone(), cover: s.cover.clone() })
+            }
+        }
+    }
+    a.undo = .Some(Undo { says: if saved { "Taken out" } else { "Saved" }, saved: .Some(move before), until: a.clock + UNDO_NS })
+    a.wishes.push(.Keep)
+    a.shut_now()
+    a.library_changed()
+}
+
+fn to_front<T>(mut all: Vec<T>, move x: T) {
+    all.push(move x)
+    let last = all.len() - 1
+    shift(mut all, last, 0)
+}
+
+fn App.undoable(a: App) -> bool {
+    if a.undo is .Some(u) { return u.lists.is_some() || u.added.is_some() || u.saved.is_some() || u.addon.is_some() }
+    false
+}

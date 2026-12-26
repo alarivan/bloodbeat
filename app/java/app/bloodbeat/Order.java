@@ -1,0 +1,48 @@
+package app.bloodbeat;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.util.Map;
+
+/** The song and what can be asked for it. Nothing is asked until the player opens the song. */
+record Order(JSONObject song, JSONArray questions) {
+    record Stream(String url, Map<String, String> headers, String source, long holds) {}
+    record Result(Stream stream, boolean offline) {}
+
+    interface Ask {
+        JSONObject answer(JSONObject question) throws IOException;
+    }
+
+    static Order read(String line) throws JSONException {
+        JSONObject order = new JSONObject(line);
+        return new Order(order.getJSONObject("song"), order.getJSONArray("ask"));
+    }
+
+    /** Offline when every question found no net: one source out of reach is not that. */
+    Result resolve(Ask ask) throws IOException {
+        boolean offline = questions.length() > 0;
+        for (int i = 0; i < questions.length(); i++) {
+            JSONObject question = questions.optJSONObject(i);
+            if (question == null) continue;
+            JSONObject answer = ask.answer(question);
+            offline &= answer.optString("trouble").equals("offline");
+            JSONObject found = answer.optJSONObject("found");
+            JSONArray streams = found == null ? null : found.optJSONArray("streams");
+            for (int j = 0; streams != null && j < streams.length(); j++) {
+                JSONObject stream = streams.optJSONObject(j);
+                if (stream == null) continue;
+                try {
+                    String url = stream.getString("url");
+                    Http.address(url);
+                    return new Result(new Stream(url, Http.headers(stream), question.optString("source"), stream.optLong("holds")), false);
+                } catch (IOException | JSONException | IllegalArgumentException e) {
+                    // Not an address the player can open.
+                }
+            }
+        }
+        return new Result(null, offline);
+    }
+}

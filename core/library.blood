@@ -84,13 +84,20 @@ pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
     let tracks = std.json.decode<Vec<bloodbeat.sources.Song>>(data)?
     a.shut_now()
     let was: Option<str> = if a.playing is .Some(i) { .Some(a.tracks[i].id.clone()) } else { .None }
-    a.tracks = move tracks
+    let old = std.mem.take(mut a.tracks)
+    let phone = a.phone_count
+    a.places = Map.with_capacity(tracks.len() + old.len() - phone)
+    a.search_words.clear()
+    a.isrcs = Map.new()
+    a.names = Map.new()
+    for t in tracks { if phone_id(t.id) { let _ = a.meet(t) } }
+    a.phone_count = a.tracks.len()
+    for i in phone..old.len() { let _ = a.meet(old.view_of()[i]) }
     a.read = data.clone()
     a.reading = .Done
-    a.gather()
     a.playing = if was is .Some(id) { a.places.lookup(id) } else { .None }
     a.unplayed()
-    a.lay()
+    a.library_changed()
     true
 }
 
@@ -101,31 +108,78 @@ pub fn App.recall(mut a: App, data: str) -> bool {
     a.kept = move kept
     // What was done before cannot be taken back over what came.
     a.undo = .None
-    a.lay()
+    a.library_changed()
     true
 }
 
 pub fn App.written(a: App) -> str { std.json.encode<Kept>(a.kept) }
 
-/// Finds the albums and artists among the songs, those with the newest song first.
-fn App.gather(mut a: App) {
-    a.places = Map.new()
-    a.isrcs = Map.new()
-    a.names = Map.new()
-    let albums: Vec<Album> = []
-    let which: Map<str, u64> = Map.new()
-    for i in 0..a.tracks.len() {
-        let t = a.tracks.view_of()[i]
-        a.places.insert(t.id.clone(), i)
+/// A track's place stays put until the phone's music is read anew.
+fn App.meet(mut a: App, t: bloodbeat.sources.Song) -> u64 {
+    if t.id.is_empty() { return GONE }
+    if a.places.lookup(t.id) is .Some(i) {
+        if !phone_id(t.id) { enrich(mut a.tracks[i], t) }
+        return i
+    }
+    let i = a.tracks.len()
+    a.places.insert(t.id.clone(), i)
+    if phone_id(t.id) {
         if !t.isrc.is_empty() && !a.isrcs.contains(t.isrc) { a.isrcs.insert(t.isrc.clone(), i) }
         let name = name_key(t.title, t.artist)
         if !a.names.contains(name) { a.names.insert(move name, i) }
-        if which.lookup(t.album) is .Some(at) {
+    }
+    a.search_words.push(sound_word("${t.title} ${t.artist} ${t.record}"))
+    a.tracks.push(t.clone())
+    i
+}
+
+fn enrich(mut old: bloodbeat.sources.Song, got: bloodbeat.sources.Song) {
+    if old.isrc.is_empty() { old.isrc = got.isrc.clone() }
+    if old.title.is_empty() { old.title = got.title.clone() }
+    if old.artist.is_empty() { old.artist = got.artist.clone() }
+    if old.artist_id.is_empty() { old.artist_id = got.artist_id.clone() }
+    if old.album.is_empty() { old.album = got.album.clone() }
+    if old.record.is_empty() { old.record = got.record.clone() }
+    if old.cover.is_empty() { old.cover = got.cover.clone() }
+    if old.number == 0 { old.number = got.number }
+    if old.year == 0 { old.year = got.year }
+    if old.ms == 0 { old.ms = got.ms }
+    if !got.url.is_empty() { old.url = got.url.clone() }
+}
+
+/// Bring back songs that had been written down, then lay out the library and any open pages.
+fn App.library_changed(mut a: App) {
+    let kept = a.kept.songs.clone()
+    for t in kept { if !phone_id(t.id) { let _ = a.meet(t) } }
+    let entries: Vec<Entry> = []
+    for l in a.kept.lists {
+        for e in l.songs { if !phone_id(e.id) && !a.places.contains(e.id) { entries.push(e.clone()) } }
+    }
+    for e in entries {
+        let _ = a.meet(bloodbeat.sources.Song { id: e.id.clone(), title: e.title.clone(), artist: e.artist.clone(), isrc: e.isrc.clone(), artist_id: e.artist_id.clone(), album: e.album.clone(), record: e.record.clone(), cover: e.cover.clone(), ms: e.ms })
+    }
+    a.gather()
+    if !a.search_text.is_empty() { a.merge_hits() }
+    a.lay()
+}
+
+/// Finds the albums and artists among the phone's and saved songs, newest first.
+fn App.gather(mut a: App) {
+    a.in_library = [a.places.lookup(t.id) ?? GONE for t in a.kept.songs if !phone_id(t.id)]
+    a.in_library.retain({ i => i != GONE })
+    for i in 0..a.phone_count { a.in_library.push(i) }
+    let albums: Vec<Album> = []
+    let which: Map<str, u64> = Map.new()
+    for i in a.in_library {
+        let t = a.tracks.view_of()[i]
+        let key = if t.album.is_empty() { "loose:${t.artist}" } else { t.album.clone() }
+        let when = if i < a.phone_count { t.added } else { std.u64.MAX }
+        if which.lookup(key) is .Some(at) {
             albums[at].songs.push(i)
-            if t.added > albums[at].added { albums[at].added = t.added }
+            if when > albums[at].added { albums[at].added = when }
         } else {
-            which.insert(t.album.clone(), albums.len())
-            albums.push(Album { id: t.album.clone(), title: t.record.clone(), artist: t.artist.clone(), cover: t.cover.clone(), year: t.year, added: t.added, songs: [i] })
+            which.insert(move key, albums.len())
+            albums.push(Album { id: t.album.clone(), title: t.record.clone(), artist: t.artist.clone(), cover: t.cover.clone(), year: t.year, added: when, songs: [i] })
         }
     }
     let tracks = a.tracks.view_of()
@@ -153,6 +207,7 @@ fn App.gather(mut a: App) {
 
 /// Where a playlist's song is among the tracks, `GONE` when it is not.
 fn App.find(a: App, e: Entry) -> u64 {
+    if !phone_id(e.id) { return a.places.lookup(e.id) ?? GONE }
     let tracks = a.tracks.view_of()
     if a.places.lookup(e.id) is .Some(i) && tracks[i].title == e.title && tracks[i].artist == e.artist { return i }
     if !e.isrc.is_empty() && a.isrcs.lookup(e.isrc) is .Some(i) { return i }

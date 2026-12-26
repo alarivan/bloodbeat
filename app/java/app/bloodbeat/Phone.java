@@ -7,12 +7,14 @@ import android.view.HapticFeedbackConstants;
 
 import org.bloodlang.ui.BloodView;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 
 /** Between Blood and the rest: what it asks comes in here on its own thread, what it is told goes out from here. */
 final class Phone {
     /** What Blood is told, as in {@code exports.blood}. */
-    static final int COVER = 1, MUSIC = 2, NOW = 3, KEPT = 4;
+    static final int COVER = 1, MUSIC = 2, NOW = 3, KEPT = 4, FOUND = 5, SILENT = 6, QUEUED = 7;
     /** What it asks. */
     private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7;
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -66,6 +68,16 @@ final class Phone {
 
     static void keep(byte[] json) {
         Kept.write(app, json);
+    }
+
+    static void find(long n, byte[] question) {
+        BloodView to = view;
+        if (to == null) return;
+        Talks.ask(question).thenAccept(answer -> {
+            if (view != to) return;
+            byte[] wire = Talks.bytes(answer);
+            to.postEvent(FOUND, ByteBuffer.allocate(8 + wire.length).order(ByteOrder.LITTLE_ENDIAN).putLong(n).put(wire).array());
+        });
     }
 
     static void command(int what, long value) {

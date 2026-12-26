@@ -52,7 +52,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         // Not before it is attached: Blood is not there to be told.
-        if (allowed()) screen.post(this::read);
+        screen.post(allowed() ? this::read : Playback::shown);
     }
 
     private boolean allowed() {

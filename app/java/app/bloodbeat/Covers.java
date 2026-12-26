@@ -3,20 +3,38 @@ package app.bloodbeat;
 import android.content.ContentUris;
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.provider.MediaStore;
+import android.graphics.ColorSpace;
+import android.graphics.ImageDecoder;
+import android.graphics.Rect;
 import android.net.Uri;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.util.Size;
 
+import androidx.media3.common.util.BitmapLoader;
+import androidx.media3.common.util.Util;
+
+import com.google.common.util.concurrent.ListenableFuture;
+import com.google.common.util.concurrent.ListeningExecutorService;
+import com.google.common.util.concurrent.MoreExecutors;
+
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.ExecutorService;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.concurrent.Executors;
 
 /** Reads the covers Blood asks for, on threads of its own. An album without one stays blank. */
 final class Covers {
-    private static final ExecutorService threads = Executors.newFixedThreadPool(2);
+    private static final ListeningExecutorService threads = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2));
+    private static final long DISK_BYTES = 100L * 1024 * 1024;
 
     private Covers() {}
 
@@ -30,7 +48,7 @@ final class Covers {
             char kind = key.charAt(0);
             int side = kind == '0' ? 144 : kind == '3' ? 720 : 288;
             try {
-                Bitmap found = context.getContentResolver().loadThumbnail(Uri.parse(key.substring(1)), new Size(side, side), null);
+                Bitmap found = load(context, Uri.parse(key.substring(1)), side);
                 int edge = Math.min(found.getWidth(), found.getHeight());
                 Bitmap square = Bitmap.createBitmap(found, (found.getWidth() - edge) / 2, (found.getHeight() - edge) / 2, edge, edge);
                 Bitmap fit = Bitmap.createScaledBitmap(square, side, side, true).copy(Bitmap.Config.ARGB_8888, false);
@@ -43,6 +61,101 @@ final class Covers {
                 // No cover.
             }
         });
+    }
+
+    /** The session reads the same cache rather than downloading a cover a second time. */
+    static BitmapLoader forSession(Context context) {
+        Context app = context.getApplicationContext();
+        return new BitmapLoader() {
+            @Override public boolean supportsMimeType(String mimeType) { return Util.isBitmapFactorySupportedMimeType(mimeType); }
+
+            @Override public ListenableFuture<Bitmap> decodeBitmap(byte[] data) {
+                return threads.submit(() -> decode(data, 288));
+            }
+
+            @Override public ListenableFuture<Bitmap> loadBitmap(Uri uri) {
+                return threads.submit(() -> load(app, uri, 288));
+            }
+        };
+    }
+
+    private static Bitmap load(Context app, Uri uri, int side) throws IOException {
+        if ("content".equals(uri.getScheme())) return app.getContentResolver().loadThumbnail(uri, new Size(side, side), null);
+        // Plain http too: an addon on a home network has its covers there.
+        if (!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme())) throw new IOException("No cover");
+        File file = new File(new File(app.getCacheDir(), "covers"), name(uri.toString()));
+        byte[] cached = read(file);
+        if (cached != null) return decode(cached, side);
+        byte[] fresh = Http.image(uri.toString());
+        Bitmap result = decode(fresh, side);
+        write(file, fresh);
+        return result;
+    }
+
+    private static Bitmap decode(byte[] data, int side) throws IOException {
+        if (data.length == 0) throw new IOException("No cover");
+        try {
+            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data)), (decoder, info, source) -> {
+                Size size = info.getSize();
+                double scale = Math.min(1.0, (double) side / Math.min(size.getWidth(), size.getHeight()));
+                int w = Math.max(1, (int) Math.round(size.getWidth() * scale));
+                int h = Math.max(1, (int) Math.round(size.getHeight() * scale));
+                int edge = Math.min(w, h), x = (w - edge) / 2, y = (h - edge) / 2;
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+                decoder.setTargetSize(w, h);
+                decoder.setCrop(new Rect(x, y, x + edge, y + edge));
+            });
+        } catch (IOException | IllegalArgumentException e) {
+            throw new IOException("No cover");
+        }
+    }
+
+    private static String name(String url) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
+            return Base64.encodeToString(digest, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+        } catch (NoSuchAlgorithmException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static synchronized byte[] read(File file) {
+        if (!file.isFile()) return null;
+        try {
+            byte[] bytes = Files.readAllBytes(file.toPath());
+            file.setLastModified(System.currentTimeMillis());
+            return bytes;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static synchronized void write(File file, byte[] bytes) {
+        File dir = file.getParentFile();
+        File temp = null;
+        try {
+            Files.createDirectories(dir.toPath());
+            temp = File.createTempFile("cover", ".new", dir);
+            Files.write(temp.toPath(), bytes);
+            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            File[] files = dir.listFiles(File::isFile);
+            if (files == null) return;
+            long total = 0;
+            for (File f : files) total += f.length();
+            if (total > DISK_BYTES) {
+                Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+                for (File f : files) {
+                    long size = f.length();
+                    if (f.delete()) total -= size;
+                    if (total <= DISK_BYTES) break;
+                }
+            }
+        } catch (IOException e) {
+            // The picture can still be shown when the cache cannot be written.
+        } finally {
+            if (temp != null) temp.delete();
+        }
     }
 
     /** Cut to a circle with a soft edge; the alpha is straight, and nothing is left outside. */

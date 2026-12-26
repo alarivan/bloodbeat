@@ -43,49 +43,72 @@ pub enum Act { Lists, Albums, Artists, Songs, Library, Shuffle, After, AddTo, Ar
 /// The menu's rows, from the top.
 fn App.menu(a: App) -> Vec<Vec<Act>> {
     let p = a.pages.view_of()[a.pages.len() - 1]
+    // On Settings what is held is an addon.
+    if p.place is .Settings && a.held is .Some(_) { return [[Act.Remove]] }
     // The song whose artist the menu would lead to.
     let of = if a.held is .Some(at) { p.songs[at] } else if p.place is .Player { a.playing ?? GONE } else if p.songs.is_empty() { GONE } else { p.songs[0] }
     let artist = of != GONE && !a.tracks.view_of()[of].artist.is_empty()
+    let row: Vec<Act> = []
+    if a.save_act() is .Some(save) { row.push(save) }
     if a.held is .Some(_) {
         // A song that is gone can only be taken out.
-        let row: Vec<Act> = if of == GONE { [] } else { [Act.After, .AddTo] }
-        if artist && !(p.place is .Artist(_)) { row.push(.Artist) }
+        if of != GONE {
+            row.push(.After)
+            row.push(.AddTo)
+            if artist && !a.artist_page(p.place) { row.push(.Artist) }
+        }
         if p.place is .List(_) { row.push(.Remove) }
         return [row]
     }
+    let parts: Vec<Vec<Act>> = []
     match p.place {
-        .Search => []
-        .Settings => []
-        .Far(_) => []
-        .Library => [[Act.Lists, .Albums, .Artists, .Songs]]
+        .Library => parts.push([Act.Lists, .Albums, .Artists, .Songs])
         .Album(_) => {
-            let row: Vec<Act> = [Act.After, .AddTo]
+            row.push(.After)
+            row.push(.AddTo)
             if artist { row.push(.Artist) }
-            row.push(.Library)
-            [row]
         }
-        .Artist(_) => [[Act.Songs, .Albums], [Act.Shuffle, .After, .Library]]
-        .List(_) => [[Act.Shuffle, .After, .Rename, .Delete, .Library]]
+        .Artist(_) => {
+            parts.push([Act.Songs, .Albums])
+            row.push(.Shuffle)
+            row.push(.After)
+        }
+        .List(_) => for act in [Act.Shuffle, .After, .Rename, .Delete] { row.push(act) }
         .Player => {
-            let row: Vec<Act> = [Act.AddTo]
+            row.push(.AddTo)
             if artist { row.push(.Artist) }
-            row.push(.Library)
-            [row]
         }
+        .Far(_) => {
+            if a.artist_page(p.place) {
+                parts.push([Act.Songs, .Albums])
+                if !p.songs.is_empty() { row.push(.Shuffle); row.push(.After) }
+            } else if !p.songs.is_empty() {
+                if !a.album_page(p.place) { row.push(.Shuffle) }
+                row.push(.After)
+                row.push(.AddTo)
+                if a.album_page(p.place) && artist { row.push(.Artist) }
+            }
+        }
+        .Search | .Settings => {}
     }
+    if !row.is_empty() { parts.push(move row) }
+    parts.push([Act.Search, .Library, .Settings])
+    parts
 }
 
 /// The height of the open menu, without its shade.
 fn App.full(a: App) -> f32 {
     if a.naming is .Some(_) { return MENU }
     if a.picking is .Some(p) { return a.picks_room(p) }
-    MENU * a.menu().len().to_f32()
+    // The search's field is a row of it too.
+    let field = if a.top_place() is .Search { a.peek() } else { 0.0 }
+    MENU * a.menu().len().to_f32() + field
 }
 
-/// What of it always stands out: the library's parts.
+/// What of it always stands out: the library's parts, or the search's field.
 fn App.peek(a: App) -> f32 {
     let bare = a.held is .None && a.picking is .None && a.naming is .None
-    if bare && a.pages[a.pages.len() - 1].place is .Library { MENU } else { 0.0 }
+    if bare && a.top_place() is .Library | .Search { MENU } else { 0.0 }
 }
 
 /// How much of it is out now.
@@ -124,9 +147,9 @@ fn App.let_go(mut a: App) {
 /// Whether a finger here takes hold of the menu.
 pub fn App.grabs(a: App, y: f32) -> bool {
     if a.naming is .Some(_) || a.picking is .Some(_) || a.full() <= a.peek() { return false }
-    let foot = a.height - a.bottom - FOOT
+    let foot = a.height - a.bottom - a.foot_height(a.top_place())
     // The player's line is for moving in the song.
-    let line = a.pages[a.pages.len() - 1].place is .Player && y >= foot && y < foot + LINE
+    let line = a.top_place() is .Player && y >= foot && y < foot + LINE
     y >= foot - a.out() && !line
 }
 

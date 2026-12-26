@@ -1,22 +1,232 @@
 /// Where every question is asked, whichever source it is for.
 namespace bloodbeat.sources.desk
 
-/// A question being asked.
-pub struct Talking { question: bloodbeat.sources.Question }
+/// A question being asked: the source's own talk, and what is to be done with its answer.
+pub enum Talking {
+    Youtube(bloodbeat.sources.youtube.Ask)
+    YoutubeSound(bloodbeat.sources.youtube.Ask)
+    /// Looking for the YouTube song of one from elsewhere, to stream it.
+    Match(bloodbeat.sources.youtube.Ask)
+    Manifest(bloodbeat.sources.eclipse.Manifest)
+    Learnt(bloodbeat.sources.eclipse.Addon)
+    Eclipse(bloodbeat.sources.eclipse.Ask)
+    EclipseSound(bloodbeat.sources.eclipse.Ask)
+    /// Looking for the addon's own song of one from elsewhere, to stream it.
+    Own { talk: bloodbeat.sources.eclipse.Ask, addon: bloodbeat.sources.eclipse.Addon }
+    Row { talk: bloodbeat.sources.eclipse.Ask, row: str }
+    Search(bloodbeat.sources.deezer.Search)
+    Profile(bloodbeat.sources.deezer.Profile)
+    Tracks(bloodbeat.sources.deezer.Tracks)
+    BrainzProfile(bloodbeat.sources.musicbrainz.Profile)
+    BrainzAlbum(bloodbeat.sources.musicbrainz.One)
+    Known(bloodbeat.sources.musicbrainz.Known)
+    Lyrics(bloodbeat.sources.lrclib.Ask)
+    Check(bloodbeat.sources.torbox.Check)
+    TorboxSound(bloodbeat.sources.torbox.Play)
+    Spent
+}
 
 /// Begins to ask. Fails at once when the source has no such question.
 pub fn begin(question: bloodbeat.sources.Question) -> Talking fails { bloodbeat.sources.Trouble } {
-    if question.source.is_empty() { fail .Nothing }
-    Talking { question: question.clone() }
+    match question.source {
+        "youtube" => youtube(question)?,
+        "eclipse" => eclipse(question)?,
+        "deezer" => deezer(question)?,
+        "lrclib" => {
+            if question.what != "lyrics" { fail .Nothing }
+            let .Some(song) = question.song else { fail .Nothing }
+            .Lyrics(bloodbeat.sources.lrclib.lyrics(song))
+        }
+        "torbox" => torbox(question)?,
+        _ => fail .Nothing,
+    }
+}
+
+fn youtube(q: bloodbeat.sources.Question) -> Talking fails { bloodbeat.sources.Trouble } {
+    match q.what {
+        "search" => .Youtube(bloodbeat.sources.youtube.search(q.text)),
+        "more" => .Youtube(bloodbeat.sources.youtube.more(q.text)),
+        "album" => .Youtube(bloodbeat.sources.youtube.album(q.text)),
+        "artist" => .Youtube(bloodbeat.sources.youtube.artist(q.text)),
+        "list" => .Youtube(bloodbeat.sources.youtube.list(q.text)),
+        "match" => {
+            let .Some(song) = q.song else { fail .Nothing }
+            .Youtube(bloodbeat.sources.youtube.r#match(song))
+        }
+        "stream" => {
+            let .Some(song) = q.song else { fail .Nothing }
+            if song.id.starts_with("youtube:") { .YoutubeSound(bloodbeat.sources.youtube.stream(song)) } else { .Match(bloodbeat.sources.youtube.r#match(song)) }
+        }
+        _ => fail .Nothing,
+    }
+}
+
+fn eclipse(q: bloodbeat.sources.Question) -> Talking fails { bloodbeat.sources.Trouble } {
+    if q.what == "manifest" {
+        let known = if q.addon.is_some() { q.addon.clone() } else { bloodbeat.sources.eclipse.addon(q.text) }
+        let .Some(addon) = known else { fail .Nothing }
+        return .Manifest(addon.manifest())
+    }
+    let .Some(addon) = q.addon.clone() else { fail .Nothing }
+    match q.what {
+        "search" => .Eclipse(addon.search(q.text)?),
+        "album" => .Eclipse(addon.album(q.text)?),
+        "artist" => .Eclipse(addon.artist(q.text)?),
+        "list" => .Eclipse(addon.list(q.text)?),
+        "isrc" => .Eclipse(addon.isrc(q.text)?),
+        "resolve" => {
+            let .Some(song) = q.song else { fail .Nothing }
+            .Eclipse(addon.resolve(song)?)
+        }
+        "catalog" => .Row { talk: addon.catalog(q.text, "")?, row: q.text.clone() },
+        "more" => {
+            // As `Row` names the rest: how far it got, then the row.
+            let colon = q.text.find(":") catch { std.NotFound { .. } => fail .Nothing }
+            let row = q.text[(colon + 1)..q.text.len()].clone()
+            .Row { talk: addon.catalog(row, q.text[0..colon].clone())?, row }
+        }
+        "stream" => {
+            let .Some(song) = q.song else { fail .Nothing }
+            if bloodbeat.sources.eclipse.parts(song.id) is .Some((of, _)) && of == addon.id {
+                .EclipseSound(addon.stream(song)?)
+            } else if addon.resolves {
+                .Own { talk: addon.resolve(song)?, addon }
+            } else {
+                // Fails with `Nothing` when the addon has no lookup or the song no ISRC.
+                .Own { talk: addon.isrc(song.isrc)?, addon }
+            }
+        }
+        _ => fail .Nothing,
+    }
+}
+
+/// Deezer's questions; an id that came from MusicBrainz goes back to it.
+fn deezer(q: bloodbeat.sources.Question) -> Talking fails { bloodbeat.sources.Trouble } {
+    let brainz = q.text.starts_with("musicbrainz:")
+    match q.what {
+        "search" => .Search(bloodbeat.sources.deezer.search(q.text)),
+        "artist" => if brainz { .BrainzProfile(bloodbeat.sources.musicbrainz.artist(q.text)) } else { .Profile(bloodbeat.sources.deezer.artist(q.text)) },
+        "album" => if brainz { .BrainzAlbum(bloodbeat.sources.musicbrainz.album(q.text)) } else { .Tracks(bloodbeat.sources.deezer.album(q.text)) },
+        "isrc" => .Known(bloodbeat.sources.musicbrainz.known(q.text)),
+        "named" => .Known(bloodbeat.sources.musicbrainz.known_artist(q.text)),
+        _ => fail .Nothing,
+    }
+}
+
+fn torbox(q: bloodbeat.sources.Question) -> Talking fails { bloodbeat.sources.Trouble } {
+    if q.what != "check" && q.what != "stream" { fail .Nothing }
+    if q.key.is_empty() { fail .Key }
+    if q.what == "check" { return .Check(bloodbeat.sources.torbox.check(q.key)) }
+    let .Some(song) = q.song else { fail .Nothing }
+    .TorboxSound(bloodbeat.sources.torbox.stream(q.key, song))
 }
 
 impl bloodbeat.sources.Talk for Talking {
-    fn first(_t: Talking) -> bloodbeat.sources.Request { bloodbeat.sources.Request { url: "" } }
-    fn hear(mut _t: Talking, _reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } { fail .Nothing }
+    fn first(t: Talking) -> bloodbeat.sources.Request {
+        match t {
+            .Youtube(a) => a.first(),
+            .YoutubeSound(a) => a.first(),
+            .Match(a) => a.first(),
+            .Manifest(a) => a.first(),
+            .Eclipse(a) => a.first(),
+            .EclipseSound(a) => a.first(),
+            .Own { talk, .. } => talk.first(),
+            .Row { talk, .. } => talk.first(),
+            .Search(a) => a.first(),
+            .Profile(a) => a.first(),
+            .Tracks(a) => a.first(),
+            .BrainzProfile(a) => a.first(),
+            .BrainzAlbum(a) => a.first(),
+            .Known(a) => a.first(),
+            .Lyrics(a) => a.first(),
+            .Check(a) => a.first(),
+            .TorboxSound(a) => a.first(),
+            // Done: there is nothing more to send.
+            .Learnt(_) | .Spent => bloodbeat.sources.Request { url: "" },
+        }
+    }
+
+    fn hear(mut t: Talking, reply: bloodbeat.sources.Reply) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+        match std.mem.replace(mut t, .Spent) {
+            .Youtube(a) => told(mut t, move a, reply) { move a => .Youtube(move a) }?,
+            .YoutubeSound(a) => playable(told(mut t, move a, reply) { move a => .YoutubeSound(move a) }?)?,
+            .Match(a) => {
+                match a.hear(reply)? {
+                    .Send(request) => {
+                        t = .Match(move a)
+                        .Send(move request)
+                    }
+                    .Done(found) => {
+                        if found.songs.is_empty() { fail .Nothing }
+                        t = .YoutubeSound(bloodbeat.sources.youtube.stream(found.songs[0]))
+                        .Send(t.first())
+                    }
+                }
+            }
+            .Manifest(a) => {
+                let turn = a.hear(reply)?
+                t = .Learnt(a.addon.clone())
+                turn
+            }
+            .Eclipse(a) => told(mut t, move a, reply) { move a => .Eclipse(move a) }?,
+            .EclipseSound(a) => playable(told(mut t, move a, reply) { move a => .EclipseSound(move a) }?)?,
+            // An addon's lookup is one request.
+            .Own { talk, addon } => {
+                let .Done(found) = talk.hear(reply)? else { fail .Unreadable }
+                if found.songs.is_empty() { fail .Nothing }
+                t = .EclipseSound(addon.stream(found.songs[0])?)
+                .Send(t.first())
+            }
+            // A row is one request too. Its rest needs the row's name, so `more` carries both.
+            .Row { talk, row } => {
+                let .Done(found) = talk.hear(reply)? else { fail .Unreadable }
+                if !found.more.is_empty() { found.more = "${found.more}:$row" }
+                .Done(move found)
+            }
+            .Search(a) => told(mut t, move a, reply) { move a => .Search(move a) }?,
+            .Profile(a) => told(mut t, move a, reply) { move a => .Profile(move a) }?,
+            .Tracks(a) => told(mut t, move a, reply) { move a => .Tracks(move a) }?,
+            .BrainzProfile(a) => told(mut t, move a, reply) { move a => .BrainzProfile(move a) }?,
+            .BrainzAlbum(a) => told(mut t, move a, reply) { move a => .BrainzAlbum(move a) }?,
+            .Known(a) => told(mut t, move a, reply) { move a => .Known(move a) }?,
+            .Lyrics(a) => told(mut t, move a, reply) { move a => .Lyrics(move a) }?,
+            .Check(a) => told(mut t, move a, reply) { move a => .Check(move a) }?,
+            .TorboxSound(a) => playable(told(mut t, move a, reply) { move a => .TorboxSound(move a) }?)?,
+            .Learnt(_) | .Spent => fail .Nothing,
+        }
+    }
+}
+
+/// Lets a source's talk hear the reply, and puts it back.
+fn told<S: bloodbeat.sources.Talk>(mut t: Talking, move talk: S, reply: bloodbeat.sources.Reply, back: (move S) -> Talking) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+    let turn = bloodbeat.sources.Talk.hear(mut talk, reply)?
+    t = back(move talk)
+    turn
+}
+
+/// Only an address the phone can play is a stream; without one the caller goes on to its next question.
+fn playable(move turn: bloodbeat.sources.Turn) -> bloodbeat.sources.Turn fails { bloodbeat.sources.Trouble } {
+    match move turn {
+        .Send(request) => .Send(move request),
+        .Done(found) => {
+            found.streams.retain { s => web(s.url) }
+            if found.streams.is_empty() { fail .Nothing }
+            .Done(move found)
+        }
+    }
+}
+
+fn web(url: str) -> bool {
+    let at = url.find("://") catch { std.NotFound { .. } => return false }
+    let scheme = std.text.ascii_lower_str(url[0..at].clone())
+    (scheme == "http" || scheme == "https") && at + 3 < url.len()
 }
 
 /// What `manifest` found, once it is done.
-pub fn Talking.addon(_t: Talking) -> Option<bloodbeat.sources.eclipse.Addon> { .None }
+pub fn Talking.addon(t: Talking) -> Option<bloodbeat.sources.eclipse.Addon> {
+    if t is .Learnt(addon) { return .Some(addon.clone()) }
+    .None
+}
 
 /// A trouble's word in an `Answer`.
 pub fn word(t: bloodbeat.sources.Trouble) -> str {

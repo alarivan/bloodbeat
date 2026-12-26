@@ -7,6 +7,8 @@
 namespace bloodbeat.sources.youtube
 
 const WEB: str = "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20260218.03.00\",\"hl\":\"en\",\"gl\":\"US\"}}"
+/// Android's own name gets a page for phones, which leaves out the lengths.
+const BROWSER: str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 const AGENT: str = "com.google.visionos.youtube/1.04 (RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)"
 /// The search's chips.
 const SONGS: str = "EgWKAQIIAWoMEA4QChADEAQQCRAF"
@@ -77,7 +79,13 @@ fn post(url: str, body: str) -> bloodbeat.sources.Request {
 }
 
 fn web(endpoint: str, fields: str) -> bloodbeat.sources.Request {
-    post("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", "$WEB,$fields}")
+    web_post("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false", "$WEB,$fields}")
+}
+
+fn web_post(url: str, body: str) -> bloodbeat.sources.Request {
+    let r = post(url, body)
+    r.headers.push(bloodbeat.sources.Header { name: "User-Agent", value: BROWSER })
+    r
 }
 
 fn found_by(text: str, chip: str) -> bloodbeat.sources.Request {
@@ -88,7 +96,7 @@ fn Ask.request(t: Ask) -> bloodbeat.sources.Request {
     match t.step {
         .Songs => found_by(t.key, SONGS),
         .Rest => web("search", "\"query\":${std.json.encode(t.key)}"),
-        .More => post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false&ctoken=${t.key}&continuation=${t.key}&type=next", "$WEB}"),
+        .More => web_post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false&ctoken=${t.key}&continuation=${t.key}&type=next", "$WEB}"),
         .Album | .Artist | .Top | .List => web("browse", "\"browseId\":${std.json.encode(t.key)}"),
         .ListMore => web("browse", "\"continuation\":${std.json.encode(t.key)}"),
         .Visitor => vision_post("https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false", "${vision("")}}"),

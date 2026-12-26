@@ -1,11 +1,19 @@
 // What Blood asks of Java (`app.bloodbeat.Phone`). Called on the thread that draws, which is Java's own.
 #include <jni.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
+extern int32_t blood_thread_enter(void);
+extern int32_t blood_last_trap_code(void);
+extern uint64_t bloodbeat_talk_open(const uint8_t *, size_t);
+extern uint64_t bloodbeat_talk_says(uint64_t, uint8_t *, size_t);
+extern void bloodbeat_talk_hear(uint64_t, uint32_t, const uint8_t *, size_t);
+extern void bloodbeat_talk_close(uint64_t);
+
 static JavaVM *java;
 static jclass phone;
-static jmethodID cover, start, add, drop, keep, command;
+static jmethodID cover, start, add, drop, keep, find, command;
 
 static JNIEnv *here(void) {
     JNIEnv *env = NULL;
@@ -13,18 +21,79 @@ static JNIEnv *here(void) {
 }
 
 // Blood goes on to call again, so nothing may stay thrown.
-static void settle(JNIEnv *env) {
-    if (!(*env)->ExceptionCheck(env)) return;
-    (*env)->ExceptionDescribe(env);
+static bool settle(JNIEnv *env) {
+    if (!(*env)->ExceptionCheck(env)) return false;
     (*env)->ExceptionClear(env);
+    return true;
 }
 
 // Blood's bytes as a Java array, or NULL.
 static jbyteArray array(JNIEnv *env, const uint8_t *from, size_t count) {
-    jbyteArray all = env ? (*env)->NewByteArray(env, (jsize)count) : NULL;
-    if (all) (*env)->SetByteArrayRegion(env, all, 0, (jsize)count, (const jbyte *)from);
-    else if (env) settle(env);
-    return all;
+    if (!env || count > INT32_MAX) return NULL;
+    jbyteArray all = (*env)->NewByteArray(env, (jsize)count);
+    if (all && count) (*env)->SetByteArrayRegion(env, all, 0, (jsize)count, (const jbyte *)from);
+    if (!settle(env)) return all;
+    if (all) (*env)->DeleteLocalRef(env, all);
+    return NULL;
+}
+
+// Only the talk executor uses these entry points; it owns every handle it opens.
+static jlong talk_open(JNIEnv *env, jclass type, jbyteArray question) {
+    (void)type;
+    static _Thread_local bool entered;
+    if (!entered) {
+        if (blood_thread_enter() != 0) return 0;
+        entered = true;
+    }
+    jbyte *bytes = (*env)->GetByteArrayElements(env, question, NULL);
+    if (!bytes) return 0;
+    jlong handle = (jlong)bloodbeat_talk_open((const uint8_t *)bytes, (size_t)(*env)->GetArrayLength(env, question));
+    (*env)->ReleaseByteArrayElements(env, question, bytes, JNI_ABORT);
+    return handle;
+}
+
+static jbyteArray talk_says(JNIEnv *env, jclass type, jlong handle) {
+    (void)type;
+    uint64_t count = bloodbeat_talk_says((uint64_t)handle, NULL, 0);
+    if (!count || count > INT32_MAX) return NULL;
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)count);
+    if (!out) return NULL;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, out, NULL);
+    if (!bytes) return NULL;
+    bool fit = bloodbeat_talk_says((uint64_t)handle, (uint8_t *)bytes, (size_t)count) == count;
+    (*env)->ReleaseByteArrayElements(env, out, bytes, fit ? 0 : JNI_ABORT);
+    return fit ? out : NULL;
+}
+
+static jboolean talk_hear(JNIEnv *env, jclass type, jlong handle, jint status, jbyteArray body) {
+    (void)type;
+    size_t count = (size_t)(*env)->GetArrayLength(env, body);
+    jbyte *bytes = count ? (*env)->GetByteArrayElements(env, body, NULL) : NULL;
+    if (count && !bytes) return JNI_FALSE;
+    bloodbeat_talk_hear((uint64_t)handle, (uint32_t)status, (const uint8_t *)bytes, count);
+    bool ok = blood_last_trap_code() == 0;
+    if (bytes) (*env)->ReleaseByteArrayElements(env, body, bytes, JNI_ABORT);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+static void talk_close(JNIEnv *env, jclass type, jlong handle) {
+    (void)env;
+    (void)type;
+    bloodbeat_talk_close((uint64_t)handle);
+}
+
+static bool register_talks(JNIEnv *env) {
+    jclass type = (*env)->FindClass(env, "app/bloodbeat/Talks");
+    if (settle(env) || !type) return false;
+    const JNINativeMethod methods[] = {
+        {"open", "([B)J", (void *)talk_open},
+        {"says", "(J)[B", (void *)talk_says},
+        {"hear", "(JI[B)Z", (void *)talk_hear},
+        {"close", "(J)V", (void *)talk_close},
+    };
+    int result = (*env)->RegisterNatives(env, type, methods, sizeof(methods) / sizeof(methods[0]));
+    (*env)->DeleteLocalRef(env, type);
+    return !settle(env) && result == JNI_OK;
 }
 
 int32_t bloodbeat_load(uint64_t vm) {
@@ -32,15 +101,22 @@ int32_t bloodbeat_load(uint64_t vm) {
     JNIEnv *env = here();
     if (!env) return JNI_ERR;
     jclass found = (*env)->FindClass(env, "app/bloodbeat/Phone");
-    if (!found) return JNI_ERR;
+    if (settle(env) || !found) return JNI_ERR;
     phone = (*env)->NewGlobalRef(env, found);
-    cover = (*env)->GetStaticMethodID(env, found, "cover", "([B)V");
-    start = (*env)->GetStaticMethodID(env, found, "start", "([BI)V");
-    add = (*env)->GetStaticMethodID(env, found, "add", "([BI)V");
-    drop = (*env)->GetStaticMethodID(env, found, "drop", "(II)V");
-    keep = (*env)->GetStaticMethodID(env, found, "keep", "([B)V");
-    command = (*env)->GetStaticMethodID(env, found, "command", "(IJ)V");
-    return phone && cover && start && add && drop && keep && command ? JNI_VERSION_1_6 : JNI_ERR;
+    if (settle(env) || !phone) return JNI_ERR;
+#define METHOD(name, sig) \
+    name = (*env)->GetStaticMethodID(env, found, #name, sig); \
+    if (settle(env) || !name) return JNI_ERR
+    METHOD(cover, "([B)V");
+    METHOD(start, "([BI)V");
+    METHOD(add, "([BI)V");
+    METHOD(drop, "(II)V");
+    METHOD(keep, "([B)V");
+    METHOD(find, "(J[B)V");
+    METHOD(command, "(IJ)V");
+#undef METHOD
+    (*env)->DeleteLocalRef(env, found);
+    return register_talks(env) ? JNI_VERSION_1_6 : JNI_ERR;
 }
 
 static void hand(jmethodID to, const uint8_t *from, size_t count) {
@@ -64,6 +140,15 @@ static void hand_at(jmethodID to, const uint8_t *from, size_t count, uint64_t at
 void bloodbeat_cover(const uint8_t *key, size_t count) { hand(cover, key, count); }
 
 void bloodbeat_keep(const uint8_t *json, size_t count) { hand(keep, json, count); }
+
+void bloodbeat_find(uint64_t n, const uint8_t *question, size_t count) {
+    JNIEnv *env = here();
+    jbyteArray all = array(env, question, count);
+    if (!all) return;
+    (*env)->CallStaticVoidMethod(env, phone, find, (jlong)n, all);
+    settle(env);
+    (*env)->DeleteLocalRef(env, all);
+}
 
 void bloodbeat_start(const uint8_t *ids, size_t count, uint64_t at) { hand_at(start, ids, count, at); }
 

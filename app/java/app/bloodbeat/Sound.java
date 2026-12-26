@@ -1,0 +1,259 @@
+package app.bloodbeat;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Uri;
+
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.datasource.HttpUtil;
+import androidx.media3.datasource.TransferListener;
+import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.ContentMetadata;
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
+import androidx.media3.datasource.cache.SimpleCache;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Opens online songs by asking for the address they have now, not the one they had when queued. No error from here
+ * carries an address or a header: the player logs what it is thrown, and some addresses hold a key.
+ */
+final class Sound {
+    private static final long CACHE_BYTES = 512L * 1024 * 1024;
+    private static SimpleCache cache;
+
+    private record Lease(Order.Stream stream, long until) {}
+    private static final Map<String, Lease> addresses = new LinkedHashMap<>(16, 0.75f, true);
+    private static final DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(Http.CONNECT).setReadTimeoutMs(Http.READ);
+    private static final DefaultLoadErrorHandlingPolicy policy = new DefaultLoadErrorHandlingPolicy() {
+        @Override public long getRetryDelayMsFor(LoadErrorInfo e) {
+            boolean useless = e.exception instanceof Changed || e.exception instanceof Failure f && f.noStream;
+            return useless ? C.TIME_UNSET : super.getRetryDelayMsFor(e);
+        }
+    };
+
+    private Sound() {}
+
+    static final class Failure extends IOException {
+        final boolean offline, noStream;
+
+        Failure(boolean offline, boolean noStream) {
+            super(offline ? "No network for audio" : noStream ? "No stream for song" : "Audio could not be opened");
+            this.offline = offline;
+            this.noStream = noStream;
+        }
+    }
+
+    /** The address now gives another file than the one kept in part: it is to be fetched from the start. */
+    static final class Changed extends IOException {
+        Changed() {
+            super("Audio changed");
+        }
+    }
+
+    static boolean online(MediaItem item) {
+        return item != null && item.localConfiguration != null && "bloodbeat".equals(item.localConfiguration.uri.getScheme());
+    }
+
+    static boolean disconnected(Context app) {
+        return app.getSystemService(ConnectivityManager.class).getActiveNetwork() == null;
+    }
+
+    static MediaSource source(Context app, Order order) {
+        JSONObject song = order.song();
+        String id = song.optString("id");
+        Uri uri = new Uri.Builder().scheme("bloodbeat").opaquePart(id).build();
+        MediaMetadata.Builder metadata = new MediaMetadata.Builder().setTitle(song.optString("title")).setArtist(song.optString("artist"));
+        String cover = song.optString("cover");
+        if (!cover.isEmpty()) metadata.setArtworkUri(Uri.parse(cover));
+        MediaItem item = new MediaItem.Builder().setUri(uri).setMediaId(id).setCustomCacheKey(id).setTag(song)
+                .setMediaMetadata(metadata.build()).build();
+        DataSource.Factory cached = () -> new CacheDataSource.Factory().setCache(cache(app))
+                .setUpstreamDataSourceFactory(() -> new Opening(app, order, id, uri))
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource();
+        return new ProgressiveMediaSource.Factory(cached).setLoadErrorHandlingPolicy(policy).createMediaSource(item);
+    }
+
+    private static synchronized SimpleCache cache(Context app) {
+        if (cache == null) cache = new SimpleCache(new File(app.getCacheDir(), "sound"), new LeastRecentlyUsedCacheEvictor(CACHE_BYTES),
+                new StandaloneDatabaseProvider(app));
+        return cache;
+    }
+
+    private static JSONObject ask(JSONObject question) throws IOException {
+        var answer = Talks.ask(Talks.bytes(question));
+        try {
+            return answer.get();
+        } catch (InterruptedException e) {
+            answer.cancel(false);
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException();
+        } catch (ExecutionException e) {
+            throw new Failure(false, true);
+        }
+    }
+
+    private static Order.Stream address(Order order, String id) throws IOException {
+        synchronized (addresses) {
+            Lease old = addresses.get(id);
+            if (old != null && old.until - System.nanoTime() > 0) return old.stream;
+            addresses.remove(id);
+        }
+        Order.Result result = order.resolve(Sound::ask);
+        Order.Stream stream = result.stream();
+        if (stream == null) throw new Failure(result.offline(), true);
+        long holds = stream.holds();
+        // An addon that says nothing may give an address good only once; others are trusted for a few minutes.
+        if (holds == 0 && !stream.source().equals("eclipse")) holds = 300;
+        if (holds > 1) {
+            long use = Math.min(holds - Math.min(30, Math.max(1, holds / 10)), 86400L);
+            synchronized (addresses) {
+                addresses.put(id, new Lease(stream, System.nanoTime() + TimeUnit.SECONDS.toNanos(use)));
+                if (addresses.size() > 128) addresses.remove(addresses.keySet().iterator().next());
+            }
+        }
+        return stream;
+    }
+
+    /** One opening of a song's sound, at the address it has now. */
+    private static final class Opening implements DataSource {
+        /** YouTube sends a range over 8 MB at a trickle. */
+        private static final long PIECE = 8 << 20;
+        private final Context app;
+        private final Order order;
+        private final String id;
+        private final Uri uri;
+        private final DefaultHttpDataSource from = http.createDataSource();
+        private DataSpec wanted;
+        private Order.Stream using;
+        private boolean pieces;
+        /** In pieces only: how much came, and how much is left of this request and of all that was asked. */
+        private long done, piece, left;
+
+        Opening(Context app, Order order, String id, Uri uri) {
+            this.app = app;
+            this.order = order;
+            this.id = id;
+            this.uri = uri;
+        }
+
+        @Override public long open(DataSpec spec) throws IOException {
+            wanted = spec;
+            done = 0;
+            long length = connect();
+            if (!pieces) return length;
+            long total = total();
+            if (total == C.LENGTH_UNSET) throw new Failure(false, false);
+            left = total - spec.position;
+            if (spec.length != C.LENGTH_UNSET) left = Math.min(left, spec.length);
+            piece = Math.min(PIECE, left);
+            return left;
+        }
+
+        /** A 403 can mean an old address: the same bytes are asked for once more, at a fresh one. */
+        private long connect() throws IOException {
+            try {
+                return request();
+            } catch (HttpDataSource.InvalidResponseCodeException e) {
+                if (e.responseCode != 403) throw new Failure(false, false);
+                synchronized (addresses) {
+                    Lease old = addresses.get(id);
+                    if (old != null && old.stream == using) addresses.remove(id);
+                }
+                from.close();
+                try {
+                    return request();
+                } catch (HttpDataSource.InvalidResponseCodeException again) {
+                    throw new Failure(false, false);
+                }
+            }
+        }
+
+        private long request() throws IOException {
+            using = address(order, id);
+            pieces = using.source().equals("youtube");
+            long length = wanted.length == C.LENGTH_UNSET ? C.LENGTH_UNSET : wanted.length - done;
+            if (pieces) length = length == C.LENGTH_UNSET ? PIECE : Math.min(length, PIECE);
+            long got;
+            try {
+                DataSpec spec = wanted.buildUpon().setUri(Uri.parse(using.url())).setPosition(wanted.position + done)
+                        .setLength(length).build().withAdditionalHeaders(using.headers());
+                got = from.open(spec);
+            } catch (HttpDataSource.InvalidResponseCodeException e) {
+                throw e;
+            } catch (IOException | IllegalArgumentException e) {
+                // No answer at all: most likely there is no net.
+                throw new Failure(true, false);
+            }
+            long total = total();
+            long had = ContentMetadata.getContentLength(cache(app).getContentMetadata(id));
+            if (had != C.LENGTH_UNSET && total != C.LENGTH_UNSET && had != total) {
+                cache(app).removeResource(id);
+                throw new Changed();
+            }
+            return got;
+        }
+
+        /** The whole file's size, as a ranged answer says it. */
+        private long total() {
+            List<String> range = from.getResponseHeaders().get("Content-Range");
+            return range == null ? C.LENGTH_UNSET : HttpUtil.getDocumentSize(range.get(0));
+        }
+
+        @Override public int read(byte[] bytes, int at, int length) throws IOException {
+            if (pieces) {
+                if (left == 0) return C.RESULT_END_OF_INPUT;
+                if (piece == 0) {
+                    close();
+                    connect();
+                    piece = Math.min(PIECE, left);
+                }
+                length = (int) Math.min(length, piece);
+            }
+            int got;
+            try {
+                got = from.read(bytes, at, length);
+            } catch (IOException e) {
+                throw new Failure(true, false);
+            }
+            if (pieces && got != C.RESULT_END_OF_INPUT) {
+                done += got;
+                piece -= got;
+                left -= got;
+            }
+            return got;
+        }
+
+        @Override public void close() throws IOException {
+            try {
+                from.close();
+            } catch (IOException e) {
+                throw new Failure(true, false);
+            }
+        }
+
+        @Override public Uri getUri() { return uri; }
+        @Override public Map<String, List<String>> getResponseHeaders() { return from.getResponseHeaders(); }
+        @Override public void addTransferListener(TransferListener listener) { from.addTransferListener(listener); }
+    }
+}

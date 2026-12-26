@@ -193,7 +193,7 @@ test "a pulled menu goes to the nearer end, a flicked one the way it was flicked
     let a = on_album(3)?
     flick(mut a, 30.0, 300, 0)
     assert a.out() == 0.0
-    flick(mut a, 50.0, 300, 0)
+    flick(mut a, 80.0, 300, 0)
     assert a.out() == a.full()
     flick(mut a, -30.0, 50, 0)
     assert a.out() == 0.0
@@ -211,14 +211,18 @@ test "a pulled menu goes to the nearer end, a flicked one the way it was flicked
     assert !a.up()
 }
 
-test "in the library with nothing held there is nothing to fold" {
+test "every page has Search, Library and Settings in a row of their own, which the arrow of the library opens" {
     let a = holding(made(1, 5))?
-    does(mut a, .Do(.Songs))
-    assert !a.grabs(800.0)
+    assert a.menu() == [[Act.Lists, .Albums, .Artists, .Songs], [.Search, .Library, .Settings]] && a.out() == a.peek()
     does(mut a, .Fold)
-    assert !a.deep() && a.out() == a.full()
-    does(mut a, .Song(1))
-    assert a.wishes == [Wish.Start(1)]
+    later(mut a, 320)
+    assert a.out() == a.full() && a.full() == 2.0 * MENU
+    for act in [Act.Search, .Settings] {
+        does(mut a, .Do(act))
+        assert a.menu() == [[Act.Search, .Library, .Settings]] && !a.open()
+    }
+    does(mut a, .Do(.Library))
+    assert a.pages.len() == 1 && a.pages[0].place is .Library
 }
 
 test "back shuts the menu first, then leaves the page, and the page takes nothing with it" {
@@ -263,10 +267,10 @@ test "a held song's menu fits the page it is on" {
     // The album nobody is named for goes to nobody.
     does(mut a, .Do(.Albums))
     does(mut a, .Tile(tile_of(a, .Album(0))))
-    assert a.menu() == [[Act.After, .AddTo, .Library]]
+    assert a.menu() == [[Act.After, .AddTo], [.Search, .Library, .Settings]]
     does(mut a, .Do(.Library))
     does(mut a, .Tile(tile_of(a, .Album(1))))
-    assert a.menu() == [[Act.After, .AddTo, .Artist, .Library]]
+    assert a.menu() == [[Act.After, .AddTo, .Artist], [.Search, .Library, .Settings]]
     does(mut a, .Do(.Artist))
     assert a.pages[a.pages.len() - 1].place is .Artist(_)
     assert menu_on(mut a, 0) == [[Act.After, .AddTo]]

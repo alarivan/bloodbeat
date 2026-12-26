@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 
 import androidx.media3.common.Player;
+import androidx.media3.session.CacheBitmapLoader;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 
@@ -21,7 +22,8 @@ public final class Session extends MediaSessionService {
         // A process started anew has no music to go on with.
         if (Playback.player() == null) return;
         PendingIntent back = PendingIntent.getActivity(this, 0, getPackageManager().getLaunchIntentForPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE);
-        session = new MediaSession.Builder(this, Playback.player()).setSessionActivity(back).build();
+        session = new MediaSession.Builder(this, Playback.player()).setSessionActivity(back)
+                .setBitmapLoader(new CacheBitmapLoader(Covers.forSession(this))).build();
         addSession(session);
     }
 

@@ -3,11 +3,13 @@
 A calm music player for Android, held in one hand. No account and no ads.
 
 - The phone's own music: playlists, albums, artists and songs
+- Music from YouTube Music and [Eclipse addons](https://eclipsemusic.app/docs), searched together with your own
+- Songs, albums and artists from elsewhere can be saved, and put in playlists beside the phone's
 - Everything to press is within the thumb's reach; what can be done with a thing folds up from behind the song's line
 - Plays on with the screen off, with the lock screen's controls
 - Nothing asks "are you sure": what was done can be undone
 
-Being built: music from YouTube Music and [Eclipse addons](https://eclipsemusic.app/docs), and lyrics to sing along to.
+Being built: the queue, and lyrics to sing along to.
 
 What the app knows, decides and draws is written in [Blood](https://blood-lang.org) (`core/`, and `sources/` for where music comes from). A thin layer of Java (`app/`) plays it on Android. How each page is meant is in [design/PAGES.md](design/PAGES.md).
 

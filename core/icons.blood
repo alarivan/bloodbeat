@@ -2,12 +2,16 @@
 namespace bloodbeat.core
 
 @derive(Copy, Eq)
-enum Sign { Song, Play, Pause, Next, Previous, Back, Up, Down, Tick, Plus, Lists, AddTo, Disc, Person, Lib, Shuffle, After, Minus, Rename, Bin, Undo }
+enum Sign { Song, Play, Pause, Next, Previous, Back, Up, Down, Tick, Plus, Lists, AddTo, Disc, Person, Lib, Shuffle, After, Minus, Rename, Bin, Undo, Search, Settings, Wipe, Phone }
 
 /// Draws `sign`, `size` dp a side; `faint` where it has nothing to do.
 fn icon(mut v: ui.View<Msg>, sign: Sign, size: f32, faint: bool) {
+    sign_in(mut v, sign, size, if faint { FAINT } else { RED })
+}
+
+fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) {
     let k = size / 24.0
-    let pen = ui.canvas.StrokeStyle { width: 1.4 * k, ink: ui.Color.from_rgb(if faint { FAINT } else { RED }, 1.0), caps: ui.CAP_ROUND }
+    let pen = ui.canvas.StrokeStyle { width: 1.4 * k, ink: ui.Color.from_rgb(rgb, 1.0), caps: ui.CAP_ROUND }
     v.canvas_static("sign", ui.Size { w: size, h: size }) { mut c =>
         match sign {
             // A quaver: its head, stem and flag.
@@ -89,6 +93,34 @@ fn icon(mut v: ui.View<Msg>, sign: Sign, size: f32, faint: bool) {
                 path(mut c, [5.0, 9.5, 14.5, 9.5], k, pen)
                 c.arc(at(14.5, 14.0, k), 4.5 * k, -0.5 * std.f32.PI, 0.5 * std.f32.PI, pen)
                 path(mut c, [14.5, 18.5, 10.0, 18.5], k, pen)
+            }
+            .Search => {
+                circle(mut c, 10.5, 10.5, 6.0, k, pen)
+                path(mut c, [15.0, 15.0, 20.0, 20.0], k, pen)
+            }
+            .Settings => {
+                path(mut c, [4.0, 8.0, 12.0, 8.0], k, pen)
+                path(mut c, [17.0, 8.0, 20.0, 8.0], k, pen)
+                path(mut c, [4.0, 16.0, 7.0, 16.0], k, pen)
+                path(mut c, [12.0, 16.0, 20.0, 16.0], k, pen)
+                circle(mut c, 14.5, 8.0, 2.4, k, pen)
+                circle(mut c, 9.5, 16.0, 2.4, k, pen)
+            }
+            .Wipe => {
+                path(mut c, [6.5, 6.5, 17.5, 17.5], k, pen)
+                path(mut c, [17.5, 6.5, 6.5, 17.5], k, pen)
+            }
+            .Phone => {
+                let q = std.f32.PI / 2.0
+                path(mut c, [8.5, 3.5, 15.5, 3.5], k, pen)
+                c.arc(at(15.5, 5.0, k), 1.5 * k, -q, 0.0, pen)
+                path(mut c, [17.0, 5.0, 17.0, 19.0], k, pen)
+                c.arc(at(15.5, 19.0, k), 1.5 * k, 0.0, q, pen)
+                path(mut c, [15.5, 20.5, 8.5, 20.5], k, pen)
+                c.arc(at(8.5, 19.0, k), 1.5 * k, q, 2.0 * q, pen)
+                path(mut c, [7.0, 19.0, 7.0, 5.0], k, pen)
+                c.arc(at(8.5, 5.0, k), 1.5 * k, 2.0 * q, 3.0 * q, pen)
+                path(mut c, [11.0, 17.5, 13.0, 17.5], k, pen)
             }
         }
     }
