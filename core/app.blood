@@ -1,71 +1,187 @@
 /// What Bloodbeat knows, decides and shows. No platform code, so `blood test` runs on this machine.
 namespace bloodbeat.core
 
-/// Heights of the parts of the screen, in dp.
-const HEAD: f32 = 96.0
+/// Heights of the parts of the screen, in dp. The foot: the song's line, its names, the buttons.
 const ROW: f32 = 64.0
-const STRIP: f32 = 72.0
+const LINE: f32 = 24.0
+const NAMES: f32 = 20.0
+const BUTTONS: f32 = 88.0
+const FOOT: f32 = LINE + NAMES + BUTTONS
 
 pub const COVER: f32 = 48.0
 
-/// Covers kept uploaded. The renderer holds 16 MiB of pictures; one of 144 x 144 pixels takes 83 kB.
-const KEPT: u64 = 160
+/// Covers kept uploaded. The renderer holds 16 MiB of pictures; one of 144 x 144 pixels takes 83 kB, the large one 2 MB.
+const KEPT: u64 = 128
+
+/// Set in an album's number where its large cover is meant, the player's.
+pub const LARGE: u64 = 1 << 63
 
 @derive(Copy, Eq)
 pub enum Msg {
     Play(u64)
     Pause
+    Next
+    Previous
+    /// The player, over the page it was opened from.
+    Open
+    Back
+    /// Where in the song the finger is on its line, 0 to 1, and whether it was lifted.
+    Seek { to: f32, done: bool }
+    /// The finger was taken from the line by something else.
+    Unseek
+    Ask
 }
 
+/// What the phone is to do, oldest first.
+@derive(Copy, Eq, Show)
+pub enum Wish {
+    /// Play the queue from this place in it.
+    Start(u64)
+    Toggle
+    Next
+    Previous
+    /// To this many milliseconds into the song.
+    Seek(u64)
+    /// Ask for the leave to read the phone's music.
+    Ask
+}
+
+@derive(Copy, Eq)
+pub enum Page { Songs, Player }
+
+/// Whether the phone's music was read.
+@derive(Copy, Eq)
+pub enum Reading { Waiting, Denied, Done }
+
+@derive(std.Json)
 pub struct Track {
+    pub id: u64
     pub title: str
     pub artist: str
     /// Whose cover it has.
     pub album: u64
 }
 
+/// What the phone's player says of itself.
+@derive(Copy)
+pub struct Now {
+    pub id: u64
+    pub ms: u64
+    /// 0 until it is known.
+    pub length: u64
+    pub on: bool
+    /// Nothing comes after this song.
+    pub last: bool
+}
+
 pub struct App {
+    page: Page = .Songs
+    reading: Reading = .Waiting
     tracks: Vec<Track> = []
     list: ui.VList
-    /// What the system bars cover, and the screen's height.
+    /// What the system bars cover, and the screen's size.
     top: f32 = 0.0
     bottom: f32 = 0.0
+    width: f32 = 0.0
     height: f32 = 0.0
+    /// The song in the foot, by its place in `tracks`.
     playing: Option<u64> = .None
+    /// The songs to play, by their ids, as the phone was given them.
+    pub queue: Vec<u64> = []
+    ms: u64 = 0
+    length: u64 = 0
     paused: bool = false
+    last: bool = false
+    /// Where a finger holds the song's line, 0 to 1.
+    finger: Option<f32> = .None
+    pub wishes: Vec<Wish> = []
     covers: Map<u64, ui.ImageId> = Map.new()
     /// The albums in `covers`, the one longest out of sight first.
     seen: Vec<u64> = []
     asked: Set<u64> = Set.new()
+    /// The player's cover, and whose it is.
+    large: Option<(u64, ui.ImageId)> = .None
 }
 
-pub fn App.of(move tracks: Vec<Track>) -> App {
-    let heights: Vec<i64> = [ui.engine.height_units(ROW) for _t in tracks]
-    let heads: Vec<bool> = [false for _t in tracks]
-    let n = tracks.len()
-    App { tracks: move tracks, list: ui.VList.from(n, 0, heights, heads, 0.0, 2.0 * ROW) }
+fn rows(n: u64) -> ui.VList {
+    ui.VList.from(n, 0, [ui.engine.height_units(ROW) for _i in 0..n], [false for _i in 0..n], 0.0, 2.0 * ROW)
 }
 
-/// The screen's height, or what its system bars cover, changed.
-pub fn App.fit(mut a: App, height: f32, top: f32, bottom: f32) {
+pub fn App.new() -> App { App { list: rows(0) } }
+
+/// The phone's music came, as `Music.java` lists it.
+pub fn App.music(mut a: App, data: str) fails { std.json.Bad } {
+    a.tracks = std.json.decode<Vec<Track>>(data)?
+    a.reading = .Done
+    a.list = rows(a.tracks.len())
+    a.playing = .None
+    a.fit(a.width, a.height, a.top, a.bottom)
+}
+
+pub fn App.denied(mut a: App) { if a.reading == .Waiting { a.reading = .Denied } }
+
+/// The screen's size, or what its system bars cover, changed.
+pub fn App.fit(mut a: App, width: f32, height: f32, top: f32, bottom: f32) {
+    a.width = width
     a.height = height
     a.top = top
     a.bottom = bottom
-    let foot = if a.playing is .Some(_) { STRIP } else { 0.0 }
-    a.list.view = ui.engine.height_units(std.num.max<f32>(height - top - HEAD - foot - bottom, 0.0))
+    a.list.view = ui.engine.height_units(a.room())
     // The end of the list may have been in view.
     let _ = a.list.scroll_by(0.0)
 }
 
-/// Moves the list up by `dy`; false when it cannot go further.
-pub fn App.scroll(mut a: App, dy: f32) -> bool { a.list.scroll_by(dy) }
+/// The height between the status bar and the foot.
+fn App.room(a: App) -> f32 {
+    let foot = if a.playing is .Some(_) { FOOT } else { 0.0 }
+    std.num.max<f32>(a.height - a.top - foot - a.bottom, 0.0)
+}
 
-/// The albums in view, the playing one too, whose covers have to be fetched, each named once until it came.
+/// Moves the list up by `dy`; false when it cannot go further.
+pub fn App.scroll(mut a: App, dy: f32) -> bool { a.page == .Songs && a.list.scroll_by(dy) }
+
+/// A screen reader turns the list by what is in view.
+pub fn App.turn(mut a: App, on: bool) -> bool { a.scroll(if on { a.room() } else { -a.room() }) }
+
+/// Whether going back stays in the app.
+pub fn App.deep(a: App) -> bool { a.page != .Songs }
+
+/// The player moved on, or was paused from outside. True when the screen has to be drawn anew.
+pub fn App.now(mut a: App, now: Now) -> bool {
+    let was = a.playing
+    if was is .Some(i) && a.tracks[i].id == now.id {} else {
+        a.playing = .None
+        for i in 0..a.tracks.len() { if a.tracks[i].id == now.id { a.playing = .Some(i); break } }
+        a.finger = .None
+    }
+    // A player may count past the length its file claims.
+    a.ms = if now.length > 0 { std.num.min<u64>(now.ms, now.length) } else { now.ms }
+    a.length = now.length
+    a.paused = !now.on
+    a.last = now.last
+    if was.is_some() != a.playing.is_some() { a.fit(a.width, a.height, a.top, a.bottom) }
+    if a.playing.is_none() { a.page = .Songs }
+    true
+}
+
+/// How far the song is, 0 to 1; where the finger is while it holds the line.
+fn App.part(a: App) -> f32 {
+    if a.finger is .Some(at) { return at }
+    if a.length == 0 { return 0.0 }
+    std.num.min<f32>(a.ms.to_f32() / a.length.to_f32(), 1.0)
+}
+
+/// The albums in view, the playing one too (its large cover for the player), whose covers have to be fetched, each named once until it came.
 pub fn App.wanted(mut a: App) -> Vec<u64> {
     let out: Vec<u64> = []
     let at = a.list.shown()
     let rows = [i for i in at.first..at.end]
-    if a.playing is .Some(i) { rows.push(i) }
+    if a.playing is .Some(i) {
+        rows.push(i)
+        let large = a.tracks[i].album | LARGE
+        let has = a.large is .Some(l) && l.0 == large
+        if a.page == .Player && !has && a.asked.insert(large) { out.push(large) }
+    }
     for i in rows {
         let album = a.tracks[i].album
         if a.covers.contains(album) {
@@ -81,6 +197,11 @@ pub fn App.cover(mut a: App, album: u64, image: ui.ImageId) -> Option<ui.ImageId
     let _ = a.asked.remove(album)
     // The renderer had no room: asked for again when next in view.
     if image.is_none() { return .None }
+    if album & LARGE != 0 {
+        let before = a.large
+        a.large = .Some((album, image))
+        return if before is .Some(l) { .Some(l.1) } else { .None }
+    }
     let old = a.covers.remove(album)
     a.covers.insert(album, image)
     a.seen.retain({ x => x != album })
@@ -96,10 +217,32 @@ impl ui.App<Msg> for App {
 
     fn on(mut a: App, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
         match msg {
-            .Play(i) => { a.playing = .Some(i); a.paused = false }
-            .Pause => a.paused = !a.paused
+            .Play(i) => {
+                a.queue = [t.id for t in a.tracks]
+                a.playing = .Some(i)
+                a.paused = false
+                a.ms = 0
+                a.length = 0
+                a.page = .Player
+                a.wishes.push(.Start(i))
+                // The foot takes room from the list as it appears.
+                a.fit(a.width, a.height, a.top, a.bottom)
+            }
+            .Pause => { a.paused = !a.paused; a.wishes.push(.Toggle) }
+            .Next => a.wishes.push(.Next)
+            .Previous => a.wishes.push(.Previous)
+            .Open => a.page = .Player
+            .Back => a.page = .Songs
+            .Seek { to, done } => {
+                a.finger = .Some(to)
+                if done {
+                    a.finger = .None
+                    a.ms = (to * a.length.to_f32()).to_u64()
+                    a.wishes.push(.Seek(a.ms))
+                }
+            }
+            .Unseek => a.finger = .None
+            .Ask => a.wishes.push(.Ask)
         }
-        // The strip takes room from the list as it appears.
-        a.fit(a.height, a.top, a.bottom)
     }
 }

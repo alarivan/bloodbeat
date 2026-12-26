@@ -1,8 +1,10 @@
-/// The screen: the songs, and the one playing at the foot.
+/// The screen: a page, and under it the foot with the song playing.
 namespace bloodbeat.core
 
 const BLACK: u32 = 0x0A0A0A
 const RED: u32 = 0xE8304F
+const FAINT: u32 = 0x5D333A
+const TRACE: u32 = 0x3A2A2E
 const TEXT: u32 = 0xE6E1E2
 const SOFT: u32 = 0x9A8F91
 const BLANK: u32 = 0x1C1718
@@ -16,15 +18,18 @@ struct Look {
     row: ui.StyleId
     blank: ui.StyleId
     clip: ui.StyleId
+    /// A button's name is spoken, not shown.
+    button: ui.StyleId
 }
 
 fn ink(mut v: ui.View<Msg>, rgb: u32, size: f32, face: u8) -> ui.StyleId {
-    v.style(ui.Style { color: .Some(ui.Color.from_rgb(rgb, 1.0)), font: ui.Font.sized(size, face) })
+    v.style(ui.Style { color: fill(rgb), font: ui.Font.sized(size, face) })
 }
 
 fn fill(rgb: u32) -> Option<ui.Color> { .Some(ui.Color.from_rgb(rgb, 1.0)) }
 
 fn screen(a: App, mut v: ui.View<Msg>) {
+    let clear = Option<ui.Color>.Some(ui.Color.clear())
     let look = Look {
         title: ink(mut v, TEXT, 16.0, ui.FACE_REGULAR)
         lit: ink(mut v, RED, 16.0, ui.FACE_REGULAR)
@@ -32,18 +37,39 @@ fn screen(a: App, mut v: ui.View<Msg>) {
         row: v.style(ui.Style { pressed_bg: fill(PRESSED) })
         blank: v.style(ui.Style { bg: fill(BLANK), radius: 4.0 })
         clip: v.style(ui.Style { clip_children: true })
+        button: v.style(ui.Style { bg: clear, pressed_bg: .Some(ui.Color.from_rgb(RED, 0.13)), color: clear, corners: .Circle })
     }
     let page = v.style(ui.Style { bg: fill(BLACK) })
-    let edges = ui.Insets { left: 0.0, top: a.top, right: 0.0, bottom: a.bottom }
-    v.col("page", ui.Box { h: .Fill, style: page, pad: edges }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed(HEAD), align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
-            icon(mut v, .Song, 36.0)
+    if a.deep() { v.key(.Escape, ui.Mods {}, .Back) }
+    v.col("page", ui.Box { h: .Fill, style: page, pad: ui.Insets { left: 0.0, top: a.top, right: 0.0, bottom: a.bottom } }) { mut v =>
+        match a.page {
+            .Songs => songs(a, mut v, look)
+            .Player => player(a, mut v, look)
         }
+        if a.playing is .Some(i) { foot(a, mut v, i, look) }
+    }
+}
+
+fn songs(a: App, mut v: ui.View<Msg>, look: Look) {
+    if a.tracks.is_empty() { return empty(a, mut v, look) }
+    // Few songs stand on the foot.
+    let all = ROW * a.tracks.len().to_f32()
+    if all < a.room() { v.spacer("above", .Fill, .Fill) }
+    v.list("tracks", ui.Box { h: if all < a.room() { .Fixed(all) } else { .Fill } }, a.list.shown()) { mut v =>
         let at = a.list.shown()
-        v.list("tracks", ui.Box { h: .Fill }, at) { mut v =>
-            for i in at.first..at.end { line(a, mut v, i, look) }
-        }
-        if a.playing is .Some(i) { strip(a, mut v, i, look) }
+        for i in at.first..at.end { line(a, mut v, i, look) }
+    }
+}
+
+/// No songs: why, and what a tap does about it, at the thumb.
+fn empty(a: App, mut v: ui.View<Msg>, look: Look) {
+    v.spacer("above", .Fill, .Fill)
+    if a.reading == .Waiting { return }
+    let says = if a.reading == .Denied { "Let Bloodbeat read your music" } else { "No music on this phone" }
+    v.col("empty", ui.Box { h: .Fixed(160.0), gap: 14.0, align: .Center, style: look.row }) { mut v =>
+        v.on_click(.Ask)
+        icon(mut v, .Song, 36.0, false)
+        v.text_box("says", says, .Hug, .Fixed(21.0), look.title)
     }
 }
 
@@ -52,28 +78,113 @@ fn line(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
     let place = ui.Box { h: .Fixed(ROW), gap: 14.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0), style: look.row }
     v.row_ix(i, place) { mut v =>
         v.on_click(.Play(i))
-        song(a, mut v, i, if lit { look.lit } else { look.title }, look)
+        let t = a.tracks.view_of()[i]
+        cover(a, mut v, t.album, COVER, look)
+        v.col("words", ui.Box { gap: 3.0, style: look.clip }) { mut v =>
+            v.text_box("title", t.title, .Fill, .Fixed(21.0), if lit { look.lit } else { look.title })
+            if !t.artist.is_empty() { v.text_box("artist", t.artist, .Fill, .Fixed(17.0), look.soft) }
+        }
     }
 }
 
-/// Its cover, and its title over its artist.
-fn song(a: App, mut v: ui.View<Msg>, i: u64, title: ui.StyleId, look: Look) {
-    let t = a.tracks.view_of()[i]
-    if a.covers.get_view(t.album) is .Some(image) {
-        v.image("cover", ui.Size { w: COVER, h: COVER }, image)
+fn cover(a: App, mut v: ui.View<Msg>, album: u64, side: f32, look: Look) {
+    if a.covers.get_view(album) is .Some(image) {
+        v.image("cover", ui.Size { w: side, h: side }, image)
     } else {
-        v.rect("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.blank })
-    }
-    v.col("words", ui.Box { gap: 3.0, style: look.clip }) { mut v =>
-        v.text_box("title", t.title, .Fill, .Fixed(21.0), title)
-        v.text_box("artist", t.artist, .Fill, .Fixed(17.0), look.soft)
+        v.rect("cover", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.blank })
     }
 }
 
-fn strip(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
-    v.row("strip", ui.Box { h: .Fixed(STRIP), gap: 14.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0), style: look.row }) { mut v =>
-        v.on_click(.Pause)
-        song(a, mut v, i, look.title, look)
-        icon(mut v, if a.paused { .Play } else { .Pause }, 28.0)
+/// The cover from edge to edge, the song and its artist under it.
+fn player(a: App, mut v: ui.View<Msg>, look: Look) {
+    let .Some(i) = a.playing else { return }
+    let t = a.tracks.view_of()[i]
+    let title = ink(mut v, TEXT, 26.0, ui.FACE_LIGHT)
+    let artist = ink(mut v, SOFT, 16.0, ui.FACE_REGULAR)
+    // On a low screen the cover gives way to the words.
+    let side = std.num.max<f32>(std.num.min<f32>(a.width, a.room() - 110.0), 0.0)
+    v.spacer("above", .Fill, .Fill)
+    v.row("cover", ui.Box { h: .Fixed(side), justify: .Center }) { mut v =>
+        if a.large is .Some(l) && l.0 == t.album | LARGE { v.image("large", ui.Size { w: side, h: side }, l.1) }
+        else { cover(a, mut v, t.album, side, look) }
     }
+    v.col("words", ui.Box { h: .Fixed(110.0), gap: 4.0, pad: ui.Insets { left: 20.0, top: 20.0, right: 20.0, bottom: 0.0 }, style: look.clip }) { mut v =>
+        v.text_box("title", t.title, .Fill, .Fixed(34.0), title)
+        v.text_box("artist", t.artist, .Fill, .Fixed(22.0), artist)
+    }
+    v.spacer("under", .Fill, .Fill)
+}
+
+/// The song's line, its names (its times in the player), and the buttons. Previous and next never change sides.
+fn foot(a: App, mut v: ui.View<Msg>, i: u64, look: Look) {
+    let t = a.tracks.view_of()[i]
+    let open = a.page == .Player
+    v.col("foot", ui.Box { h: .Fixed(FOOT) }) { mut v =>
+        track(a, mut v, open)
+        v.row("names", ui.Box { h: .Fixed(NAMES), gap: 20.0, pad: ui.Insets.xy(24.0, 0.0), style: look.clip }) { mut v =>
+            let right = v.style(ui.Style { color: fill(SOFT), font: ui.Font.sized(13.0, ui.FACE_REGULAR), text_align: .Some(.Right) })
+            if open {
+                let at = (a.part() * a.length.to_f32()).to_u64()
+                v.text_box("at", clock(if a.finger is .Some(_) { at } else { a.ms }), .Fill, .Fixed(18.0), look.soft)
+                v.text_box("of", clock(a.length), .Fill, .Fixed(18.0), right)
+            } else {
+                v.text_box("title", t.title, .Fill, .Fixed(18.0), look.soft)
+                v.text_box("artist", t.artist, .Fill, .Fixed(18.0), right)
+            }
+        }
+        v.row("buttons", ui.Box { h: .Fixed(BUTTONS), align: .Center, pad: ui.Insets.xy(32.0, 0.0) }) { mut v =>
+            if open { button(mut v, "Back", .Back, 30.0, false, .Back, look) } else { v.spacer("back", .Fixed(56.0), .Fixed(56.0)) }
+            v.spacer("a", .Fixed(5.0), .Fixed(1.0))
+            if open { button(mut v, "Previous", .Previous, 28.0, false, .Previous, look) } else { v.spacer("previous", .Fixed(56.0), .Fixed(56.0)) }
+            v.spacer("b", .Fill, .Fixed(1.0))
+            if a.paused { button(mut v, "Play", .Play, 40.0, false, .Pause, look) } else { button(mut v, "Pause", .Pause, 40.0, false, .Pause, look) }
+            v.spacer("c", .Fill, .Fixed(1.0))
+            button(mut v, "Next", .Next, 28.0, a.last, .Next, look)
+            v.spacer("d", .Fixed(5.0), .Fixed(1.0))
+            if open { v.spacer("now", .Fixed(56.0), .Fixed(56.0)) } else {
+                v.stack("now", ui.Box { w: .Fixed(56.0), h: .Fixed(56.0) }) { mut v =>
+                    v.col("mark", ui.Box { pad: ui.Insets.xy(11.0, 11.0) }) { mut v => cover(a, mut v, t.album, 34.0, look) }
+                    v.button_box("press", "Player", .Fixed(56.0), .Fixed(56.0), look.button, .Open)
+                }
+            }
+        }
+    }
+}
+
+/// How far the song is; in the player a finger moves it.
+fn track(a: App, mut v: ui.View<Msg>, open: bool) {
+    let whole = std.num.max<f32>(a.width - 48.0, 0.0)
+    let done = v.style(ui.Style { bg: fill(RED) })
+    let trace = v.style(ui.Style { bg: fill(TRACE) })
+    let dot = v.style(ui.Style { bg: fill(RED), corners: .Circle })
+    let at = whole * a.part()
+    v.stack("line", ui.Box { h: .Fixed(LINE), pad: ui.Insets.xy(24.0, 0.0) }) { mut v =>
+        v.col("trace", ui.Box { pad: ui.Insets { left: 0.0, top: 11.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("all", ui.Box { h: .Fixed(1.5), style: trace }) }
+        v.col("done", ui.Box { pad: ui.Insets { left: 0.0, top: 11.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("part", ui.Box { w: .Fixed(at), h: .Fixed(2.0), style: done }) }
+        if open {
+            let left = std.num.max<f32>(at - 5.0, 0.0)
+            v.col("dot", ui.Box { pad: ui.Insets { left, top: 7.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("dot", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: dot }) }
+            v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
+                if e.kind == .Cancel { return .Some(.Unseek) }
+                let to = std.num.clamp<f32>((e.x - e.rect.x - 24.0) / whole, 0.0, 1.0)
+                .Some(.Seek { to, done: e.kind == .End })
+            })
+        }
+    }
+}
+
+/// A sign to tap, 56 dp a side, with its name for screen readers.
+fn button(mut v: ui.View<Msg>, name: str, sign: Sign, size: f32, faint: bool, msg: Msg, look: Look) {
+    let edge = (56.0 - size) / 2.0
+    v.stack(name, ui.Box { w: .Fixed(56.0), h: .Fixed(56.0) }) { mut v =>
+        v.col("mark", ui.Box { pad: ui.Insets.xy(edge, edge) }) { mut v => icon(mut v, sign, size, faint) }
+        v.button_box("press", name, .Fixed(56.0), .Fixed(56.0), look.button, msg)
+    }
+}
+
+/// Minutes and seconds.
+fn clock(ms: u64) -> str {
+    let s = ms / 1000
+    let rest = s % 60
+    if rest < 10 { "${s / 60}:0$rest" } else { "${s / 60}:$rest" }
 }

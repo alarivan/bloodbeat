@@ -6,6 +6,10 @@ extern service Bridge {
     fn load(vm: u64) -> i32 = "bloodbeat_load";
     /// Asks for an album's cover, which comes back as a `COVER` event.
     fn cover(album: u64) = "bloodbeat_cover";
+    /// Plays these songs, from the one at `at`.
+    fn start(ids: [u64], at: u64) = "bloodbeat_start";
+    /// One of `Playback.java`'s commands, with its number.
+    fn command(what: i32, value: u64) = "bloodbeat_command";
 }
 
 struct Phone {
@@ -13,11 +17,24 @@ struct Phone {
     surface: ui.android.Surface<bloodbeat.core.Msg>
     /// The screen's height, in dp.
     height: f32 = 0.0
+    width: f32 = 0.0
 }
 
-/// `Covers.java`'s event: the album's number, then its cover, `SIDE` pixels a side.
+/// What Java tells. A cover: the album's number, then its picture, `SIDE` pixels a side (`LARGE_SIDE` for a large one).
 const COVER: i32 = 1
 const SIDE: u64 = 144
+const LARGE_SIDE: u64 = 720
+/// The phone's music, as JSON; nothing when it may not be read.
+const MUSIC: i32 = 2
+/// How the player is: the song, its place and length in ms, then whether it plays and whether it is the last.
+const NOW: i32 = 3
+
+/// `Playback.java`'s commands.
+const TOGGLE: i32 = 1
+const NEXT: i32 = 2
+const PREVIOUS: i32 = 3
+const SEEK: i32 = 4
+const ASK: i32 = 5
 
 @export("JNI_OnLoad")
 pub fn jni_on_load(vm: u64, _reserved: u64) -> i32 {
@@ -29,7 +46,7 @@ pub fn jni_on_load(vm: u64, _reserved: u64) -> i32 {
 
 @export("blood_android_open")
 pub fn open(_snapshot: [u8]) -> u64 {
-    std.hot.box_new<Phone>(Phone { app: bloodbeat.core.App.of(trial(2000)), surface: ui.android.Surface.new<bloodbeat.core.Msg>(512, .Dark) })
+    std.hot.box_new<Phone>(Phone { app: bloodbeat.core.App.new(), surface: ui.android.Surface.new<bloodbeat.core.Msg>(512, .Dark) })
 }
 
 @export("blood_android_close")
@@ -39,6 +56,16 @@ pub fn close(handle: u64) -> bool { std.hot.try_box_drop<Phone>(handle) }
 @export("blood_android_snapshot")
 pub fn snapshot(_handle: u64, mut _out: [u8]) -> u64 { 0 }
 
+/// What a screen reader finds on the screen; its size when `out` has no room.
+@export("blood_android_reader")
+pub fn reader(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(p) = std.hot.try_box_take<Phone>(handle) else { return 0 }
+    defer { std.hot.box_put<Phone>(handle, move p) }
+    let all = p.surface.project_reader([])
+    if out.len() >= all.len() { for i in 0..all.len() { out[i] = all[i] } }
+    all.len()
+}
+
 @export("blood_android_event")
 pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce: bool, text: [u8]) -> u32 {
     let .Some(p) = std.hot.try_box_take<Phone>(handle) else { return 0 }
@@ -47,14 +74,23 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
         p.surface.inner.window.prefer(if reduce { .Instant } else { .Full })
         if kind == ui.android.EV_EXTERNAL {
             if a == COVER { cover(mut p, handle, text) }
+            if a == MUSIC { music(mut p, text) }
+            if a == NOW { playing(mut p, text) }
         } else if kind == ui.android.EV_EDGES {
             if ui.android.Edges.decode(text) is .Some(edges) {
                 let _ = p.surface.set_insets(edges.combined())
                 fit(mut p)
             }
+        } else if kind == ui.android.EV_ACCESS {
+            let _ = p.surface.reader_enabled(ui.engine.HostEvent { kind, mods, a, b, t_ns: now })
+        } else if kind == ui.android.EV_ACCESS_ACTION {
+            if mods == ui.android.SCROLL_FORWARD || mods == ui.android.SCROLL_BACKWARD {
+                if p.app.turn(mods == ui.android.SCROLL_FORWARD) { p.surface.inner.window.invalidate() }
+            }
         } else if kind != ui.android.EV_PINCH && kind != ui.android.EV_TEXT_SCALE {
             ui.android.route(mut p.surface.inner.window, mut p.app, ui.engine.HostEvent { kind, mods, a, b, t_ns: now })
             if kind == ui.engine.EV_RESIZE {
+                p.width = a.to_f32() / 16.0
                 p.height = b.to_f32() / 16.0
                 fit(mut p)
             }
@@ -64,35 +100,49 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 for album in p.app.wanted() { Bridge.cover(album) }
             }
         }
-        p.surface.requests(0, false)
+        for wish in p.app.wishes {
+            match wish {
+                .Start(at) => Bridge.start(p.app.queue, at)
+                .Toggle => Bridge.command(TOGGLE, 0)
+                .Next => Bridge.command(NEXT, 0)
+                .Previous => Bridge.command(PREVIOUS, 0)
+                .Seek(ms) => Bridge.command(SEEK, ms)
+                .Ask => Bridge.command(ASK, 0)
+            }
+        }
+        p.app.wishes.clear()
+        p.surface.requests(0, false) | if p.app.deep() { ui.android.REQ_BACK } else { 0 }
     }
 }
 
 fn fit(mut p: Phone) {
-    p.app.fit(p.height, p.surface.insets.top, p.surface.insets.bottom)
+    p.app.fit(p.width, p.height, p.surface.insets.top, p.surface.insets.bottom)
     p.surface.inner.window.invalidate()
 }
 
 fn cover(mut p: Phone, handle: u64, data: [u8]) needs { ui.WindowHost } {
-    if data.len() != 8 + SIDE * SIDE * 4 { return }
-    let image = ui.WindowHost.image(handle, 0, data[8..data.len()], SIDE, SIDE)
-    if p.app.cover(std.bytes.load_u64_le(data, 0), ui.ImageId { raw: image.to_u32() }) is .Some(old) {
+    if data.len() < 8 { return }
+    let album = std.bytes.load_u64_le(data, 0)
+    let side = if album & bloodbeat.core.LARGE != 0 { LARGE_SIDE } else { SIDE }
+    if data.len() != 8 + side * side * 4 { return }
+    let image = ui.WindowHost.image(handle, 0, data[8..data.len()], side, side)
+    if p.app.cover(album, ui.ImageId { raw: image.to_u32() }) is .Some(old) {
         let _ = ui.WindowHost.release_image(handle, old.raw.to_u64())
     }
     p.surface.inner.window.invalidate()
 }
 
-/// Made-up songs, until the phone's own are read.
-fn trial(n: u64) -> Vec<bloodbeat.core.Track> {
-    let first = ["Paper", "Slow", "Midnight", "Glass", "Northern", "Hollow", "Golden", "Electric", "Quiet", "Broken", "Distant"]
-    let second = ["Harbour", "Machines", "Weather", "Horses", "Signal", "Gardens", "Letters", "Fires", "Tides", "Rooms", "Satellites", "Summer", "Wolves"]
-    let out: Vec<bloodbeat.core.Track> = []
-    for i in 0..n {
-        let title = "${first[i % first.len()]} ${second[i % second.len()]}"
-        if i % 17 == 3 { title.push(" (Live at the Old Royal Observatory, Second Night, 2019 Remaster)") }
-        // Neighbours have different covers, as in a list by name.
-        let album = i * 37 % 285
-        out.push(bloodbeat.core.Track { title: move title, artist: "The ${first[album * 5 % first.len()]} ${second[album * 3 % second.len()]}", album })
+fn music(mut p: Phone, data: [u8]) {
+    if data.len() == 0 { p.app.denied() } else {
+        try { p.app.music(std.text.from_utf8_slice(data)?)? } catch { std.Malformed { .. } => {}, std.json.Bad { .. } => {} }
     }
-    out
+    p.surface.inner.window.invalidate()
+}
+
+fn playing(mut p: Phone, data: [u8]) {
+    if data.len() != 26 { return }
+    let id = std.bytes.load_u64_le(data, 0)
+    let ms = std.bytes.load_u64_le(data, 8)
+    let length = std.bytes.load_u64_le(data, 16)
+    if p.app.now(bloodbeat.core.Now { id, ms, length, on: data[24] != 0, last: data[25] != 0 }) { p.surface.inner.window.invalidate() }
 }

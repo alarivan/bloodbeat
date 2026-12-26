@@ -1,79 +1,45 @@
 package app.bloodbeat;
 
+import android.content.ContentUris;
+import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Shader;
-import android.util.Log;
+import android.provider.MediaStore;
+import android.net.Uri;
+import android.util.Size;
 
-import org.bloodlang.ui.BloodView;
-
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Reads the covers Blood asks for, on threads of its own. For now they are made up, as JPEG files of the usual size. */
+/** Reads the covers Blood asks for, on threads of its own. An album without one stays blank. */
 final class Covers {
     /** As in {@code exports.blood}. */
-    private static final int COVER = 1, SIDE = 144;
-    private static final int FULL = 600;
+    private static final int SIDE = 144, LARGE_SIDE = 720;
+    private static final long LARGE = 1L << 63;
     private static final ExecutorService threads = Executors.newFixedThreadPool(2);
-    private static volatile BloodView screen;
-    private static volatile File folder;
 
     private Covers() {}
 
-    static void shownOn(BloodView view, File cache) {
-        folder = cache;
-        screen = view;
+    static Uri of(long album) {
+        return ContentUris.withAppendedId(MediaStore.Audio.Albums.EXTERNAL_CONTENT_URI, album);
     }
 
-    /** Called by Blood while it draws. */
-    static void want(long album) {
-        BloodView asking = screen;
+    static void want(Context context, long key) {
         threads.execute(() -> {
+            int side = (key & LARGE) != 0 ? LARGE_SIDE : SIDE;
             try {
-                asking.postEvent(COVER, read(album));
+                Bitmap found = context.getContentResolver().loadThumbnail(of(key & ~LARGE), new Size(side, side), null);
+                int edge = Math.min(found.getWidth(), found.getHeight());
+                Bitmap square = Bitmap.createBitmap(found, (found.getWidth() - edge) / 2, (found.getHeight() - edge) / 2, edge, edge);
+                Bitmap fit = Bitmap.createScaledBitmap(square, side, side, true).copy(Bitmap.Config.ARGB_8888, false);
+                ByteBuffer out = ByteBuffer.allocate(8 + side * side * 4).order(ByteOrder.LITTLE_ENDIAN).putLong(key);
+                fit.copyPixelsToBuffer(out);
+                Phone.tell(Phone.COVER, out.array());
             } catch (IOException e) {
-                Log.w("Bloodbeat", "no cover", e);
+                // No cover.
             }
         });
-    }
-
-    private static byte[] read(long album) throws IOException {
-        File file = new File(folder, album + ".jpg");
-        if (!file.exists()) make(file, album);
-        BitmapFactory.Options half = new BitmapFactory.Options();
-        half.inSampleSize = Integer.highestOneBit(FULL / SIDE);
-        Bitmap small = Bitmap.createScaledBitmap(BitmapFactory.decodeFile(file.getPath(), half), SIDE, SIDE, true);
-        ByteBuffer out = ByteBuffer.allocate(8 + SIDE * SIDE * 4).order(ByteOrder.LITTLE_ENDIAN).putLong(album);
-        small.copyPixelsToBuffer(out);
-        return out.array();
-    }
-
-    private static void make(File file, long album) throws IOException {
-        Bitmap cover = Bitmap.createBitmap(FULL, FULL, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(cover);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        float hue = album * 47 % 360;
-        paint.setShader(new LinearGradient(0, 0, FULL, FULL, Color.HSVToColor(new float[] { hue, .7f, .8f }),
-                Color.HSVToColor(new float[] { (hue + 60) % 360, .8f, .25f }), Shader.TileMode.CLAMP));
-        canvas.drawPaint(paint);
-        paint.setShader(null);
-        paint.setColor(0xCCFFFFFF);
-        paint.setTextSize(260);
-        paint.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText(Long.toString(album), FULL / 2f, 390, paint);
-        try (OutputStream out = new FileOutputStream(file)) {
-            cover.compress(Bitmap.CompressFormat.JPEG, 88, out);
-        }
     }
 }

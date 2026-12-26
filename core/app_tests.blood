@@ -1,12 +1,21 @@
 namespace bloodbeat.core
 
 fn library(n: u64) -> App {
-    let tracks: Vec<Track> = []
-    for i in 0..n { tracks.push(Track { title: "Song $i", artist: "Artist", album: i }) }
-    let a = App.of(move tracks)
-    a.fit(900.0, 40.0, 20.0)
+    let a = App.new()
+    for i in 0..n { a.tracks.push(Track { id: 100 + i, title: "Song $i", artist: "Artist", album: i }) }
+    a.reading = .Done
+    a.list = rows(n)
+    a.fit(412.0, 900.0, 40.0, 20.0)
     a
 }
+
+fn does(mut a: App, msg: Msg) {
+    let cmds = ui.Cmds.new<Msg>()
+    a.on(msg, mut cmds)
+}
+
+/// What the player says of the song at `i` while it plays.
+fn heard(i: u64) -> Now { Now { id: 100 + i, ms: 30_000, length: 120_000, on: true, last: false } }
 
 test "only the rows near the view are laid out, and the ends of the list stop it" {
     let a = library(2000)
@@ -19,14 +28,71 @@ test "only the rows near the view are laid out, and the ends of the list stop it
     assert !a.scroll(10.0)
 }
 
-test "the strip appearing keeps the last song in reach" {
+test "the foot appearing keeps the last song in reach" {
     let a = library(2000)
     let _ = a.scroll(1_000_000.0)
     let before = a.list.offset()
-    a.playing = .Some(1999)
-    a.fit(900.0, 40.0, 20.0)
+    let _ = a.now(heard(1999))
     assert a.scroll(1_000_000.0)
-    assert a.list.offset() - before == ui.engine.height_units(STRIP)
+    assert a.list.offset() - before == ui.engine.height_units(FOOT)
+}
+
+test "the phone's music is read, and nonsense leaves what was there" {
+    let a = library(3)
+    a.music("[{\"id\":7,\"title\":\"Jóga \\\"live\\\"\",\"artist\":\"Björk\",\"album\":4}]")?
+    assert a.tracks.len() == 1 && a.tracks[0].id == 7 && a.tracks[0].title == "Jóga \"live\""
+    let bad = try { a.music("[{\"id\":")?; false } catch { std.json.Bad { .. } => true }
+    assert bad && a.tracks.len() == 1
+    a.music("[]")?
+    assert a.tracks.is_empty() && a.reading == .Done
+}
+
+test "a tapped song starts the queue there and opens the player" {
+    let a = library(5)
+    does(mut a, .Play(3))
+    assert a.wishes == [Wish.Start(3)] && a.queue == [100, 101, 102, 103, 104]
+    assert a.page == .Player && a.deep()
+    does(mut a, .Back)
+    assert !a.deep()
+}
+
+test "the player moving on moves the foot, and a song no longer there clears it" {
+    let a = library(5)
+    does(mut a, .Play(0))
+    let _ = a.now(heard(1))
+    assert a.playing is .Some(i) && i == 1
+    assert a.part() == 0.25 && !a.paused
+    let _ = a.now(Now { id: 9, ms: 0, length: 0, on: false, last: true })
+    assert a.playing is .None && a.page == .Songs && a.part() == 0.0
+}
+
+test "a song never shows more time than it has" {
+    let a = library(1)
+    let _ = a.now(Now { id: 100, ms: 38_045, length: 37_900, on: false, last: true })
+    assert a.ms == 37_900 && a.part() == 1.0
+    // Its length is not known at first.
+    let _ = a.now(Now { id: 100, ms: 200, length: 0, on: true, last: true })
+    assert a.ms == 200 && a.part() == 0.0
+}
+
+test "a finger on the line moves it alone, and lifting it seeks there once" {
+    let a = library(2)
+    does(mut a, .Play(0))
+    let _ = a.now(heard(0))
+    a.wishes.clear()
+    does(mut a, .Seek { to: 0.5, done: false })
+    // The song goes on under the finger.
+    let _ = a.now(heard(0))
+    assert a.part() == 0.5 && a.wishes.is_empty()
+    does(mut a, .Seek { to: 0.75, done: true })
+    assert a.wishes == [Wish.Seek(90_000)] && a.part() == 0.75
+    does(mut a, .Seek { to: 0.1, done: false })
+    does(mut a, .Unseek)
+    assert a.part() == 0.75 && a.wishes.len() == 1
+}
+
+test "times are minutes and seconds" {
+    assert clock(0) == "0:00" && clock(59_999) == "0:59" && clock(622_000) == "10:22"
 }
 
 test "a cover is asked for once, and the one longest out of sight makes room" {
@@ -57,14 +123,19 @@ test "the playing song keeps its cover however far the list is scrolled" {
     assert a.covers.contains(0)
 }
 
+test "the player asks for the large cover once, and gives up the one before" {
+    let a = library(3)
+    does(mut a, .Play(0))
+    assert a.wanted().contains(LARGE) && a.wanted().is_empty()
+    assert a.cover(LARGE, ui.ImageId { raw: 5 }) is .None
+    let _ = a.now(heard(1))
+    assert a.wanted() == [1 | LARGE]
+    assert a.cover(1 | LARGE, ui.ImageId { raw: 6 }) is .Some(old) && old.raw == 5
+}
+
 test "a cover there was no room for is asked for again" {
     let a = library(5)
     let _ = a.wanted()
     assert a.cover(3, ui.ImageId.none()) is .None
     assert a.wanted() == [3]
-}
-
-test "an empty library draws" {
-    let a = library(0)
-    assert a.wanted().is_empty() && !a.scroll(50.0)
 }
