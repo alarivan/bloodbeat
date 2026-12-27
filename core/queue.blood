@@ -130,7 +130,7 @@ fn App.queue_moved(mut a: App, was_at: u64) {
     a.repage(.Queue, false)
 }
 
-/// Mixes what comes, or puts it back in its order.
+/// Mixes what comes, or puts it back in its order. Repeating all, every other song comes, so all of them are mixed.
 fn App.mix(mut a: App) {
     // Episodes are heard in their own order.
     if a.at >= a.queue.len() || is_cast(a.queue[a.at]) { return }
@@ -139,10 +139,20 @@ fn App.mix(mut a: App) {
     if std.mem.replace<Option<Vec<str>>>(mut a.order, .None) is .Some(order) { a.unmix(order) }
     else {
         a.order = .Some(a.queue.clone())
+        if a.repeat == .All { a.comes_round() }
         // A number from the clock is as good as any here.
         scramble(mut a.queue, a.at + 1, a.clock | 1)
     }
     a.arrange()
+}
+
+/// What plays goes to the top and what had played behind what was coming: the order it is all heard in when the queue
+/// repeats, so Up next shows the whole of it.
+fn App.comes_round(mut a: App) {
+    let all = a.queue.slice(a.at, a.queue.len())
+    for i in 0..a.at { all.push(a.queue[i].clone()) }
+    a.queue = move all
+    a.at = 0
 }
 
 /// The queue back in `order`: what was taken out since stays out, and what was put in keeps following the song it follows.
@@ -191,6 +201,14 @@ fn App.unmix(mut a: App, order: Vec<str>) {
 /// Repeat off, all, one, and off again.
 fn App.repeats(mut a: App) {
     a.repeat = match a.repeat { .Off => .All, .All => .One, .One => .Off }
+    // Mixed, the played ones come again from now: mixed too, after what was coming. Otherwise nothing moves.
+    let played = a.at
+    if a.repeat == .All && a.order is .Some(_) && played > 0 && played < a.queue.len() && !is_cast(a.queue[played]) {
+        a.forget({ u => u.queue is .Some(_) || u.added is .Some(_) })
+        a.comes_round()
+        scramble(mut a.queue, a.queue.len() - played, a.clock | 1)
+        a.arrange()
+    }
     a.ends()
     a.wishes.push(.Repeat(a.repeat))
 }

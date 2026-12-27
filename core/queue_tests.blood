@@ -131,7 +131,44 @@ test "when the player moves on, an open menu stays with its song" {
     assert a.held is .None
 }
 
-test "mixing changes only what comes; off keeps what was put in and taken out since" {
+test "with Repeat All, mixing takes every other song, the played ones too, and Up next has all that come" {
+    let a = playing(8, 5)?
+    does(mut a, .Do(.Repeat))
+    a.wishes.clear()
+    does(mut a, .Do(.Mix))
+    // What plays is on top, so nothing comes that Up next does not show.
+    assert a.at == 0 && a.queue[0] == "phone:5" && a.queue.len() == 8 && a.pages[1].songs.len() == 8 && a.wishes == [Wish.Arrange(0)]
+    for id in phones([0, 1, 2, 3, 4, 6, 7]) { assert a.queue.contains(id) }
+    assert a.queue != phones([5, 6, 7, 0, 1, 2, 3, 4])
+    does(mut a, .Do(.Mix))
+    assert a.order is .None && a.queue == phones([0, 1, 2, 3, 4, 5, 6, 7]) && a.at == 5
+    // On the last song too.
+    let a = playing(5, 4)?
+    does(mut a, .Do(.Repeat))
+    does(mut a, .Do(.Mix))
+    assert a.queue[0] == "phone:4" && a.pages[1].songs.len() == 5
+}
+
+test "Repeat All switched on while mixed brings the played ones back, mixed, after what was coming; off it moves nothing" {
+    let a = playing(8, 4)?
+    does(mut a, .Do(.Mix))
+    let coming = a.queue.slice(5, 8)
+    a.wishes.clear()
+    does(mut a, .Do(.Repeat))
+    assert a.at == 0 && a.queue[0] == "phone:4" && a.queue.slice(1, 4) == coming && a.queue.len() == 8 && a.pages[1].songs.len() == 8
+    assert a.wishes == [Wish.Arrange(0), .Repeat(.All)]
+    for id in phones([0, 1, 2, 3]) { assert a.queue.slice(4, 8).contains(id) }
+    assert a.queue.slice(4, 8) != phones([0, 1, 2, 3])
+    let now = a.queue.clone()
+    a.wishes.clear()
+    does(mut a, .Do(.Repeat))
+    does(mut a, .Do(.RepeatOne))
+    assert a.queue == now && a.wishes == [Wish.Repeat(.One), .Repeat(.Off)]
+    does(mut a, .Do(.Mix))
+    assert a.queue == phones([0, 1, 2, 3, 4, 5, 6, 7]) && a.at == 4
+}
+
+test "without Repeat All mixing changes only what comes; off keeps what was put in and taken out since" {
     let a = playing(8, 2)?
     does(mut a, .Do(.Mix))
     assert a.order is .Some(_) && a.wishes == [Wish.Arrange(2)] && a.queue.slice(0, 3) == phones([0, 1, 2])

@@ -189,7 +189,10 @@ is 488 dp wide they stand in one row.
   however it is opened or shut. A slide up on what plays brings it with the finger, and a slide down on the cover, the names
   or the rows takes it; let go, it goes on or back. The cover goes with the finger sideways, to the song before or after.
 - Previous goes to the start of the song, or to the song before within its first three seconds. A slide always changes song.
-- Shuffle off puts the queue back in its order.
+- Shuffle mixes what comes after the song that plays. With Repeat All every other song comes again, so it mixes all of them,
+  the played ones too (27 December 2026): the one playing goes to the top of Up next and all that come are under it. Repeat All
+  switched on while shuffled puts the played ones, mixed, after what was coming; switched off, nothing moves.
+- Shuffle off puts the queue back in its order, the same song playing.
 - Nothing jumps to its place: shuffled, the songs of Up next glide there, and a carried song stays under the finger while
   the others make room for it, in Up next and in a playlist.
 - **Up next** has Continue, Add to list (all of it) and Clear (keeps what plays), then what plays and what comes, from the top. A tap
