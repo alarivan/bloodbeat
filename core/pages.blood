@@ -360,10 +360,11 @@ fn App.above(a: App, place: Place) -> f32 {
     match place { .Player | .Search => a.top, .Queue | .Words => a.top + a.over_open(place), _ => 0.0 }
 }
 
-/// The foot without what is open in it. While the keyboard stands under Search, only the field is left of it.
+/// The foot without what is open in it. While the keyboard stands under Search, only the field is left of it; put away,
+/// it takes the field with it.
 fn App.foot_height(a: App, place: Place) -> f32 {
     if of_song(place) { return a.bar() + a.controls() + if place is .Words && a.height >= LOW { FOLD_ROW } else { 0.0 } }
-    let field: f32 = if place is .Search { FIELD } else { 0.0 }
+    let field: f32 = if place is .Search && a.field_up { FIELD } else { 0.0 }
     if a.aside(place) { return FOOT_TOP + a.bar() + field }
     let acts: f32 = if acted(place) { ACTS + if a.artist_page(place) { PIECES } else { 0.0 } } else { 0.0 }
     let card: f32 = if a.playing is .Some(_) { CARD } else { 0.0 }

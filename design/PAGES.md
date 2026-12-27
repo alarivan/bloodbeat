@@ -96,8 +96,10 @@ the foot. Before anything is typed: the eight last things opened from search, as
 From the top: Playlists (folded), Songs, Albums as a sideways row, and lowest, right over the field, the best artist. Of the songs the
 four best are shown, the best first; Show more adds sixteen, and once all are shown the sources are asked for more. When no source
 answered, that is said over one's own.
-Putting the keyboard away leaves Search open, with what plays and the places back under its field. The keyboard goes with Enter, with
-the first scroll and with a tap on anything but the field; a tap on the field, or on Search below, brings it.
+The field goes away with the keyboard: what was found stays, filling the page down to what plays and the places, and Search
+below brings the field and the keyboard back with the words kept. With nothing typed there is nothing to stay for, and one is back
+on the page Search was opened from. The keyboard goes with Back or Android's own slide, with Enter, with the first scroll and
+with a tap on anything but the field. While something is still fetched and the field is away, its line runs along the foot's edge.
 A tap on a song plays it alone; play by the artist plays the songs found.
 
 ## 3 Artist

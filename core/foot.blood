@@ -17,9 +17,12 @@ fn foot(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
         v.stack("foot", ui.Box { h: .Fixed(tall), style: ground }) { mut v =>
             blocks(mut v)
             v.col("rows", ui.Box { h: .Fixed(tall) }) { mut v =>
-                v.spacer("over", .Fill, .Fixed(FOOT_TOP))
+                // With the field away, what is still fetched shows along the foot's edge.
+                if place is .Search && a.seeks && !a.field_up {
+                    v.col("fetches", ui.Box { h: .Fixed(FOOT_TOP) }) { mut v => lit_line(mut v, a.width, 2.0, !a.reduced, look.ink.lit) }
+                } else { v.spacer("over", .Fill, .Fixed(FOOT_TOP)) }
                 if a.bar() > 0.0 { undo_bar(a, mut v, look) }
-                if place is .Search { field_ground(a, mut v, look) }
+                if place is .Search && a.field_up { field_ground(a, mut v, look) }
                 if a.aside(place) { return }
                 if a.artist_page(place) { pieces_row(a, mut v, look) }
                 if acted(place) { acts_row(a, mut v, look) }

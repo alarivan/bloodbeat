@@ -93,7 +93,7 @@ fn seek(mut a: App, words: str) {
     later(mut a, 250)
 }
 
-test "Search stays when the keyboard goes, and what plays and the places come back under its field" {
+test "the field goes with the keyboard and what was found stays; Search below brings it back with the words" {
     let a = holding([own(1, "Jóga", "Björk", 300_000)])?
     a.fit(412.0, 900.0, 40.0, 24.0)
     does(mut a, .Do(.Search))
@@ -101,12 +101,44 @@ test "Search stays when the keyboard goes, and what plays and the places come ba
     type_in(mut a, "jog")
     assert a.aside(.Search) && a.foot_height(.Search) == FOOT_TOP + FIELD
     assert a.on_field(575.0) && !a.on_field(500.0)
+    a.keyboard_gone()
     a.fit(412.0, 900.0, 40.0, 24.0)
-    assert a.top_place() is .Search && a.search_text == "jog" && a.foot_height(.Search) == FOOT_TOP + FIELD + NAV
+    assert a.top_place() is .Search && a.search_text == "jog" && a.foot_height(.Search) == FOOT_TOP + NAV && !a.on_field(850.0)
     does(mut a, .Song(0))
-    assert a.foot_height(.Search) == FOOT_TOP + FIELD + CARD + NAV
+    assert a.foot_height(.Search) == FOOT_TOP + CARD + NAV && a.queue == ["phone:1"]
+    does(mut a, .Do(.Search))
+    assert a.foot_height(.Search) == FOOT_TOP + FIELD + CARD + NAV && a.query.value == "jog" && a.search_text == "jog"
     does(mut a, .Part(.Songs))
-    assert a.pages.len() == 1 && a.search_text.is_empty()
+    assert a.pages.len() == 1 && a.search_text.is_empty() && !a.field_up
+}
+
+test "with nothing typed the keyboard takes Search with it, back to where one came from" {
+    let a = holding([own(1, "Jóga", "Björk", 300_000)])?
+    does(mut a, .Part(.Songs))
+    for words in ["", "  "] {
+        does(mut a, .Do(.Search))
+        type_in(mut a, words)
+        a.keyboard_gone()
+        assert a.top_place() is .Library && a.pages.len() == 1 && a.part == .Songs && !a.field_up
+    }
+    // Words not yet asked about are words all the same.
+    does(mut a, .Do(.Search))
+    type_in(mut a, "jog")
+    a.keyboard_gone()
+    later(mut a, 250)
+    assert a.top_place() is .Search && a.search_text == "jog" && a.pages[top(a)].songs.len() == 1
+}
+
+test "a tap that leads on from Search takes the keyboard without losing the way back" {
+    let a = holding([own(1, "Jóga", "Björk", 300_000)])?
+    a.kept.lately = [Late { id: a.albums[0].id.clone(), kind: "album", name: a.albums[0].title.clone(), by: "Björk" }]
+    does(mut a, .Do(.Search))
+    // As the phone does it: the tap first, then the word that the keyboard is gone.
+    does(mut a, .Tile(0))
+    a.keyboard_gone()
+    assert !(a.top_place() is .Search) && a.pages.len() == 3
+    does(mut a, .Back)
+    assert a.top_place() is .Search && !a.field_up
 }
 
 /// The ids of the songs of page `n`, in the page's order.
@@ -227,7 +259,7 @@ test "a tap on a found song plays it alone, and play at the best plays all that 
     assert a.queue == ["phone:1", "phone:2", "youtube:h"] && a.pages[top(a)].place is .Search
 }
 
-test "a found song's sheet opens over the keyboard's place, and the page stays" {
+test "a found song's sheet opens over the keyboard's place, and the page stays without its field" {
     let a = holding([])?
     a.fit(412.0, 900.0, 40.0, 20.0)
     does(mut a, .Do(.Search))

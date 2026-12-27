@@ -353,6 +353,8 @@ pub struct App {
     search_text: str = ""
     type_at: Option<u64> = .None
     batches: Vec<SearchBatch> = []
+    /// The search's field is there: from when it is asked for until its keyboard is put away.
+    field_up: bool = false
     loading: Map<str, u64> = Map.new()
     artist_question: Option<u64> = .None
     key_question: Option<u64> = .None
@@ -444,7 +446,21 @@ pub fn App.names(a: App) -> bool { a.naming is .Some(_) && a.open() }
 /// Whether that field is at `y` down the screen.
 pub fn App.on_field(a: App, y: f32) -> bool {
     let top = a.height - a.bottom - a.foot_height(.Search) + FOOT_TOP + a.bar()
-    a.top_place() is .Search && y >= top && y < top + FIELD
+    a.field_up && a.top_place() is .Search && y >= top && y < top + FIELD
+}
+
+/// The search's field comes or goes; the page takes the room it has then.
+fn App.field_is(mut a: App, up: bool) {
+    if a.field_up == up { return }
+    a.field_up = up
+    a.reroom()
+}
+
+/// The keyboard was put away: the search's field goes with it, and with nothing typed there is nothing to stay for.
+pub fn App.keyboard_gone(mut a: App) {
+    if !a.field_up { return }
+    a.field_is(false)
+    if a.top_place() is .Search && a.query.value.trim().is_empty() { a.leave() }
 }
 
 /// The words in it changed.
@@ -1215,8 +1231,8 @@ impl ui.App<Msg> for App {
         // The keyboard comes with the field, and goes as the menu goes.
         let types = a.naming is .Some(_) && a.open()
         if types && !typed { cmds.focus(field_id()) }
-        else if msg == .Do(.Search) || msg == .Wipe { if a.top_place() is .Search { cmds.focus(query_id()) } }
-        else if (typed && !types) || (searched && (!(a.top_place() is .Search) || a.open())) { cmds.focus(ui.Id.none()) }
+        else if msg == .Do(.Search) || msg == .Wipe { if a.top_place() is .Search { a.field_is(true); cmds.focus(query_id()) } }
+        else if (typed && !types) || (searched && (!(a.top_place() is .Search) || a.open())) { cmds.focus(ui.Id.none()); a.field_is(false) }
     }
 }
 
