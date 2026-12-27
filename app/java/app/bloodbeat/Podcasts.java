@@ -209,6 +209,7 @@ final class Podcasts {
         Uri tree = tree(app);
         if (!Objects.equals(tree, of)) {
             of = tree;
+            listed = false;
             dirs = List.of();
             episodes = List.of();
             measured = tree == null ? new HashMap<>() : recall(app, tree);
@@ -230,6 +231,7 @@ final class Podcasts {
         reading = false;
         tell(app, false);
         listed = read;
+        if (read) main.post(Playback::listed);
         ArrayDeque<Episode> left = new ArrayDeque<>();
         for (Episode e : episodes) {
             Length known = measured.get(e.id);

@@ -50,8 +50,13 @@ public final class Session extends MediaLibraryService {
     @Override public void onCreate() {
         super.onCreate();
         // A process started anew takes up the queue that was left.
-        Playback.restoreAway(this);
-        if (Playback.player() == null) return;
+        Playback.restore(this);
+        open();
+    }
+
+    /** The session, once there is a player: a service only bound may have been made before there was one. */
+    private void open() {
+        if (session != null || Playback.player() == null) return;
         PendingIntent back = PendingIntent.getActivity(this, 0, getPackageManager().getLaunchIntentForPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE);
         session = new MediaLibrarySession.Builder(this, outside(Playback.player()), callback).setSessionActivity(back)
                 .setBitmapLoader(new CacheBitmapLoader(Covers.forSession(this))).build();
@@ -86,6 +91,7 @@ public final class Session extends MediaLibraryService {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        open();
         super.onStartCommand(intent, flags, startId);
         if (session == null) stopSelf();
         return START_NOT_STICKY;
@@ -100,9 +106,12 @@ public final class Session extends MediaLibraryService {
     }
 
     @Override public void onDestroy() {
-        if (session != null) session.release();
-        session = null;
-        Playback.end();
+        // One that was only looked at, before there was a player, has none to end.
+        if (session != null) {
+            session.release();
+            session = null;
+            Playback.end();
+        }
         super.onDestroy();
     }
 }

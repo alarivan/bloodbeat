@@ -27,7 +27,7 @@ final class Resume {
     private static final String QUEUE = "queue.json", PLACE = "place.json";
     private static final ExecutorService thread = Executors.newSingleThreadExecutor();
 
-    /** {@code songs}: of each its id; of an online one all of the song, of an episode its title and whose it is. */
+    /** {@code songs}: of each its id; of an online one the song, of one on the phone and of an episode what names it. */
     record Saved(JSONArray songs, String[] order, int at, String id, long ms, long length, int repeat) {}
 
     private Resume() {}
@@ -65,10 +65,16 @@ final class Resume {
         try {
             for (int i = 0; i < player.getMediaItemCount(); i++) {
                 MediaItem item = player.getMediaItemAt(i);
-                if (Sound.online(item)) songs.put(item.localConfiguration.tag);
-                else {
-                    JSONObject one = new JSONObject().put("id", item.mediaId);
-                    if (item.mediaId.startsWith("cast:")) one.put("title", item.mediaMetadata.title).put("artist", item.mediaMetadata.artist);
+                if (Sound.online(item)) {
+                    JSONObject song = new JSONObject(item.localConfiguration.tag.toString());
+                    // As for a saved song: the address a source gave with it may carry a key.
+                    song.remove("url");
+                    songs.put(song);
+                } else {
+                    // Enough to stand in for it before its folder is read.
+                    JSONObject one = new JSONObject().put("id", item.mediaId).put("title", item.mediaMetadata.title)
+                            .put("artist", item.mediaMetadata.artist);
+                    if (item.mediaMetadata.artworkUri != null) one.put("cover", item.mediaMetadata.artworkUri.toString());
                     songs.put(one);
                 }
             }

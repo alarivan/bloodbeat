@@ -47,6 +47,10 @@ final class Phone {
         view = null;
     }
 
+    static boolean screenless() {
+        return view == null;
+    }
+
     /** The time, in seconds: Blood itself only knows how long the phone runs. */
     static void today() {
         tell(TODAY, ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(System.currentTimeMillis() / 1000).array());

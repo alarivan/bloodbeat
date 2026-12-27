@@ -64,10 +64,9 @@ public final class MainActivity extends Activity {
         screen.post(() -> {
             Phone.today();
             // The queue left when the app ended, in the player and in the system's controls.
-            if (Playback.player() == null) {
-                Playback.restore(getApplicationContext());
-                if (Playback.player() != null) Session.begin(getApplicationContext());
-            }
+            Playback.restore(getApplicationContext());
+            // Started also where only a headset or the system bound it: unbinding must not end the player under the screen.
+            if (Playback.player() != null) Session.begin(getApplicationContext());
             Music.read(getApplicationContext());
             Podcasts.read(getApplicationContext());
         });

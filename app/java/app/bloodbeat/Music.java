@@ -67,10 +67,21 @@ final class Music {
         return found != null ? found : new MediaItem.Builder().setMediaId(id).setUri("file:///gone").build();
     }
 
-    /** Before the folder is read: the songs as they were read last, for a queue taken up again. */
-    static void standIn(Context app) {
+    /** Before the folder is read: the phone's songs of a queue taken up again, as they were written down with it. */
+    static void standIn(Context app, JSONArray queue) {
         Uri tree = tree(app);
-        if (songs.isEmpty() && tree != null) songs = items(recall(app, tree), new ArrayList<>());
+        if (tree == null) return;
+        Map<String, MediaItem> more = new HashMap<>(songs);
+        for (int i = 0; i < queue.length(); i++) {
+            JSONObject one = queue.optJSONObject(i);
+            String id = one.optString("id");
+            if (!id.startsWith("phone:") || more.containsKey(id)) continue;
+            MediaMetadata.Builder about = new MediaMetadata.Builder().setTitle(one.optString("title")).setArtist(one.optString("artist"));
+            if (!one.optString("cover").isEmpty()) about.setArtworkUri(Uri.parse(one.optString("cover")));
+            more.put(id, new MediaItem.Builder().setMediaId(id).setUri(DocumentsContract.buildDocumentUriUsingTree(tree, id.substring("phone:".length())))
+                    .setMediaMetadata(about.build()).build());
+        }
+        songs = more;
     }
 
     /** The chosen folder; null when none is. */
@@ -259,14 +270,6 @@ final class Music {
     /** {@code all}: what is not among them is gone, and does not play. */
     private static void tell(Map<String, JSONObject> from, boolean all) {
         List<JSONObject> list = new ArrayList<>();
-        songs = items(from, list);
-        Phone.tell(Phone.MUSIC, new JSONArray(list).toString().getBytes(StandardCharsets.UTF_8));
-        // It names the song by what was read.
-        main.post(all ? Playback::read : Playback::shown);
-    }
-
-    /** The songs as the player takes them; into {@code list} as Blood is told them, by title. */
-    private static Map<String, MediaItem> items(Map<String, JSONObject> from, List<JSONObject> list) {
         Map<String, MediaItem> found = new HashMap<>();
         // An album's songs share one picture.
         Map<String, String> covers = new HashMap<>();
@@ -291,7 +294,10 @@ final class Music {
         } catch (JSONException e) {
             throw new AssertionError(e);
         }
-        return found;
+        songs = found;
+        Phone.tell(Phone.MUSIC, new JSONArray(list).toString().getBytes(StandardCharsets.UTF_8));
+        // It names the song by what was read.
+        main.post(all ? Playback::read : Playback::shown);
     }
 
     private static AtomicFile file(Context app) {

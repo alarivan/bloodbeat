@@ -42,8 +42,8 @@ final class Playback {
     /** The song that stood when the queue was taken up, and its length then: the player has it only once it is prepared. */
     private static String stoodId = "";
     private static long stoodLength;
-    /** A queue was taken up that may hold songs that have gone since. */
-    private static boolean stale;
+    /** A queue was taken up that may hold what has gone since: it leaves once its folder is read. */
+    private static boolean staleSongs, staleCasts;
     /** The queue is being taken up: what is written down stays as it is until something changes it. */
     private static boolean taking;
     private static ExoPlayer player;
@@ -74,7 +74,7 @@ final class Playback {
         Context on = context.getApplicationContext();
         Resume.Saved saved = Resume.read(on);
         if (saved == null) return;
-        Music.standIn(on);
+        Music.standIn(on, saved.songs());
         JSONArray online = new JSONArray();
         for (int i = 0; i < saved.songs().length(); i++) {
             JSONObject song = saved.songs().optJSONObject(i);
@@ -107,27 +107,19 @@ final class Playback {
             at = Math.max(0, Math.min(saved.at(), all.length - 1));
             ms = 0;
         }
+        // Played to its end: Play begins it again, as it would have without the restart.
+        if (saved.length() > 0 && ms >= saved.length()) ms = 0;
         make(on);
         unshuffled = saved.order();
         repeating = saved.repeat();
         stoodId = all[at];
         stoodLength = all[at].equals(saved.id()) ? saved.length() : 0;
-        stale = true;
+        staleSongs = staleCasts = true;
         taking = true;
         // An episode goes on from its own mark, which `Podcasts.follow` seeks to.
         player.setMediaSources(items(lines.toArray(new String[0])), at, cast(all[at]) ? 0 : ms);
         taking = false;
         repeatFor(all[at]);
-    }
-
-    /** As {@link #restore}, where there is no screen to read the folders: it is done here. */
-    static void restoreAway(Context context) {
-        if (player != null) return;
-        restore(context);
-        if (player == null) return;
-        Music.read(context.getApplicationContext());
-        // After the queue stands: a reading begins with nothing in it.
-        Podcasts.read(context.getApplicationContext());
     }
 
     static void start(Context context, String[] songs, int at) {
@@ -248,6 +240,14 @@ final class Playback {
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && !taking) keepSoon();
             }
 
+            // Without a screen the folders are read once it is played, not for every look at the queue.
+            @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
+                if (play && staleSongs && Phone.screenless()) {
+                    Music.read(app);
+                    Podcasts.read(app);
+                }
+            }
+
             @Override public void onMediaItemTransition(MediaItem song, int reason) {
                 // An episode may stand before or after music in one queue.
                 if (song != null) repeatFor(song.mediaId);
@@ -342,6 +342,10 @@ final class Playback {
 
     /** The music was read anew: a song no longer on the phone is passed over, as the screen has no name for it. */
     static void read() {
+        if (staleSongs) {
+            staleSongs = false;
+            leave(false);
+        }
         // Counted, as a repeated queue of songs that are all gone would go round for ever.
         int left = player == null ? 0 : player.getMediaItemCount();
         while (player != null && player.getCurrentMediaItem() != null && gone(player.getCurrentMediaItem())) {
@@ -351,14 +355,35 @@ final class Playback {
             }
             player.seekToNextMediaItem();
         }
-        // What went while the app was off leaves a queue taken up, so that playing does not stop on it.
-        if (stale && player != null) {
-            stale = false;
-            for (int i = player.getMediaItemCount() - 1; i >= 0; i--) {
-                if (i != player.getCurrentMediaItemIndex() && gone(player.getMediaItemAt(i))) player.removeMediaItem(i);
-            }
-        }
         shown();
+    }
+
+    /** The podcasts' folder was read. */
+    static void listed() {
+        if (!staleCasts) return;
+        staleCasts = false;
+        leave(true);
+        shown();
+    }
+
+    /** What went while the app was off leaves a queue taken up; the rest stays, also when what stands was the last. */
+    private static void leave(boolean casts) {
+        if (player == null) return;
+        int stands = player.getCurrentMediaItemIndex();
+        for (int i = player.getMediaItemCount() - 1; i >= 0; i--) {
+            MediaItem item = player.getMediaItemAt(i);
+            if (i != stands && cast(item.mediaId) == casts && gone(item)) player.removeMediaItem(i);
+        }
+        MediaItem item = player.getCurrentMediaItem();
+        if (item == null || cast(item.mediaId) != casts || !gone(item)) return;
+        int at = player.getCurrentMediaItemIndex(), count = player.getMediaItemCount();
+        if (count == 1) {
+            clear();
+            return;
+        }
+        // Of the last one, the one before takes the place.
+        if (at == count - 1) player.seekTo(at - 1, 0);
+        player.removeMediaItem(at);
     }
 
     private static boolean gone(MediaItem item) {
