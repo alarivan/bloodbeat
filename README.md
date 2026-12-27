@@ -11,7 +11,7 @@ A calm music player for Android, held in one hand. No account and no ads.
 - Lyrics that follow the song, line by line
 - Podcasts from a folder of their own, in the order you keep them on the phone. Each goes on where you left it, and one press deletes it when you are done
 - Everything to press is within the thumb's reach. The places at the bottom slide away and come back
-- The colours are those of the cover that plays
+- The colours are those of the cover that plays; an album's, artist's or playlist's page takes the colours of its own picture
 - Plays on with the screen off, with the lock screen's controls
 - Nothing asks "are you sure": what was done can be undone
 
@@ -25,6 +25,8 @@ You need Android 11 or newer on a 64-bit ARM phone.
 2. Open it. Android asks once whether your browser may install apps.
 
 A newer version installs over the old one and keeps your playlists.
+
+Test versions stand among the releases as pre-releases. [Obtainium](https://github.com/ImranR98/Obtainium) installs and updates them from this repository's address with 'Include prereleases' on.
 
 ## Build it
 
