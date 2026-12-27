@@ -553,8 +553,8 @@ fn ending(a: App, mut v: ui.View<Msg>, p: Page, i: u64, title: str, look: Look) 
 fn tile_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, first: u64, across: u64, look: Look) {
     let side = a.side(across)
     let tall = a.tall(p, p.rows[r])
-    v.row_ix(r, ui.Box { h: .Fixed(tall), gap: GAP, pad: ui.Insets { left: SIDES, top: 4.0, right: SIDES, bottom: 0.0 } }) { mut v =>
-        for k in first..first + across { tile(a, mut v, p, k, side, tall - 4.0, look) }
+    v.row_ix(r, ui.Box { h: .Fixed(tall), gap: GAP, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+        for k in first..first + across { tile(a, mut v, p, k, side, tall, look) }
     }
 }
 
@@ -619,8 +619,19 @@ fn tile_words(mut v: ui.View<Msg>, name: str, by: str, phone: bool, side: f32, l
 
 /// Under an album: its name, and its artist to go to.
 fn album_words(mut v: ui.View<Msg>, name: str, by: str, k: u64, side: f32, look: Look) {
-    tile_words(mut v, name, "", false, side, look)
-    if !by.is_empty() { who_line(mut v, by, .Who(.Tile(k)), false, side, WHOSE + UNDER, look) }
+    if by.is_empty() { return tile_words(mut v, name, "", false, side, look) }
+    v.spacer("between", .Fill, .Fixed(NAME - L_SUB))
+    v.stack("words", ui.Box { w: .Fixed(side), h: .Fixed(L_SUB + WHOSE + GAP) }) { mut v =>
+        line(mut v, "name", name, side, L_SUB, WHITE, T_CARD, ui.FACE_MEDIUM)
+        v.col("who", ui.Box { pad: ui.Insets { left: 0.0, top: L_SUB - WHOSE_UP, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let wide = std.num.min<f32>(who_width(mut v, by, T_SUB, 4096.0), std.num.max<f32>(side, 48.0))
+            v.stack("artist", ui.Box { w: .Fixed(wide), h: .Fixed(WHOSE_UP + WHOSE + GAP) }) { mut v =>
+                v.col("at", ui.Box { pad: ui.Insets { left: 0.0, top: WHOSE_UP, right: 0.0, bottom: 0.0 } }) { mut v => artist_line(mut v, by, false, side, look) }
+                v.decorative()
+                v.button_box("press", "Artist, $by", .Fixed(wide), .Fixed(WHOSE_UP + WHOSE + GAP), look.press, .Who(.Tile(k)))
+            }
+        }
+    }
 }
 
 /// An artist's picture cut round; the person's sign where there is none.

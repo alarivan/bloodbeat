@@ -354,7 +354,7 @@ fn App.tile_at(a: App, y: f32) -> Option<u64> {
     let top = a.above(p.place) + a.page_gap(p) - ui.engine.points(p.list.offset())
     for k in 0..r { top += p.talls[k] }
     // Under an album its artist is a target of its own.
-    if y >= top + 2.0 + s.wide + NAME { return .None }
+    if y >= top + 2.0 + s.wide + NAME - WHOSE_UP { return .None }
     let x = a.x - SIDES + s.along
     if x < 0.0 { return .None }
     let step = s.wide + GAP

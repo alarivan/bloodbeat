@@ -665,7 +665,7 @@ fn rail_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
 /// Tiles still on their way: their places, breathing.
 fn squares_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, across: u64, look: Look) {
     let side = a.side(across)
-    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), pad: ui.Insets { left: SIDES, top: 4.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
+    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), pad: ui.Insets.xy(SIDES, 0.0), style: look.row }) { mut v =>
         let drift: ui.canvas.Drift = if a.reduced { .Still } else { .Breathe { period_ns: 2_600_000_000, low: 0.45 } }
         v.canvas("waits", ui.Size { w: std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), h: side }) { mut c, _time =>
             for k in 0..across {

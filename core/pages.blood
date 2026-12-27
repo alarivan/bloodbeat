@@ -284,7 +284,7 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Head => a.head_tall(p.place)
         .About(tall) => tall.to_f32()
         .Song(_) | .Recent { .. } | .Hit(_) => ROW
-        .Tiles { across, .. } | .Squares(across) => a.side(across) + NAME + WHOSE + UNDER + 4.0
+        .Tiles { across, .. } | .Squares(across) => a.side(across) + NAME + WHOSE + GAP
         .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else { SECT }
         .Rail(i) => p.sects[i].wide + RAIL
         .Word => if p.place is .Search { WORD } else { SECT }

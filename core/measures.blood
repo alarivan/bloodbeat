@@ -55,9 +55,10 @@ const WIDE: f32 = 96.0
 const GAP: f32 = 8.0
 const NAME: f32 = 21.0
 const WHOSE: f32 = 16.0
-const UNDER: f32 = 28.0
+/// How far what is pressed of that artist reaches up over the name; with the gap below it is 32 high.
+const WHOSE_UP: f32 = 8.0
 /// Over and under a sideways row's covers.
-const RAIL: f32 = 2.0 + NAME + WHOSE + UNDER
+const RAIL: f32 = 2.0 + NAME + WHOSE + GAP
 /// Covers across in Library.
 const ACROSS_LIBRARY: u64 = 4
 /// The picture in a head: a cover's side, and an artist's photo.
