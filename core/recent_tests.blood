@@ -142,3 +142,79 @@ test "only the cross, on the thumb's side, keeps the keyboard up" {
     a.kept.left = true
     assert a.on_cross(y)
 }
+
+test "a second quick press on the top row's cross neither folds Recent nor puts the keyboard away" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { lately: [Late { kind: "album", id: "youtube:$i", name: "A$i" } for i in 0..2] }))
+    does(mut a, .Do(.Search))
+    a.fit(412.0, 900.0, 40.0, 320.0)
+    a.x = 412.0 - 28.0
+    for at in [1u64, 0] {
+        let y: f32 = 0.0
+        let rows = a.pages[a.pages.len() - 1].rows
+        // The top row, the oldest.
+        for r in 0..rows.len() { if rows[r] is .Recent { .. } && y == 0.0 { y = row_top(a, r) + 30.0 } }
+        does(mut a, .Unrecent(at))
+        // The rows stand on the field: what was above, or nothing, has slid under the finger.
+        assert a.on_cross(y)
+        if at == 1 {
+            does(mut a, .Sect(part_of(a, "Recent")))
+            assert a.opened("search:late", true)
+        }
+        later(mut a, 400)
+        assert !a.on_cross(y)
+    }
+}
+
+test "an artist opened by his name alone and by his id stands once; two of one name with ids stay two" {
+    let a = holding([])?
+    a.to_recent(Late { kind: "artist", id: "youtube:UC1", name: "Solo" })
+    a.to_recent(Late { kind: "artist", id: "", name: "Solo" })
+    assert a.kept.lately.len() == 1
+    a.to_recent(Late { kind: "artist", id: "youtube:UC1", name: "Solo" })
+    assert a.kept.lately.len() == 1
+    a.to_recent(Late { kind: "artist", id: "youtube:UC2", name: "Solo" })
+    assert a.kept.lately.len() == 2
+}
+
+test "the keyboard on its way down does not let more in, and a screen of another width is measured anew" {
+    let a = holding([])?
+    for bottom in [320.0f32, 100.0, 20.0] { a.fit(412.0, 915.0, 36.0, bottom) }
+    for i in 0..13 { a.to_recent(Late { kind: "album", id: "youtube:$i", name: "A$i" }) }
+    assert a.kept.lately.len() == 8
+    a.fit(600.0, 1100.0, 36.0, 200.0)
+    for i in 0..13 { a.to_recent(Late { kind: "album", id: "youtube:$i", name: "A$i" }) }
+    assert a.kept.lately.len() == 10
+}
+
+test "one recording by its number or its id, and one album of the phone by its id, stand once whatever they are called" {
+    let a = holding([])?
+    for (id, by) in [("eclipse:a:1", "Massive Attack"), ("eclipse:b:2", "Massive Attack, Elizabeth Fraser")] {
+        a.to_recent(Late { kind: "song", id: id.clone(), name: "Teardrop", by: by.clone(), song: .Some(Entry { id: id.clone(), isrc: "GB1", title: "Teardrop", artist: by.clone() }) })
+    }
+    assert a.kept.lately.len() == 1
+    a.to_recent(a_song("youtube:x", "Angel", "Massive Attack", 1000))
+    a.to_recent(a_song("youtube:x", "Angel (Remastered)", "Massive Attack", 1000))
+    assert a.kept.lately.len() == 2
+    for by in ["One", "Another"] { a.to_recent(Late { kind: "album", id: "phone:Various/Mix", name: "Mix", by: by.clone() }) }
+    assert a.kept.lately.len() == 3
+}
+
+test "folded, the pile has the first three different covers of all the rows" {
+    let a = holding([])?
+    let covers = ["", "x", "x", "y", "z"]
+    let _ = a.recall(std.json.encode<Kept>(Kept { lately: [Late { kind: "album", id: "youtube:$i", name: "A$i", cover: covers[i].clone() } for i in 0..5] }))
+    does(mut a, .Do(.Search))
+    assert a.pages[a.pages.len() - 1].sects[part_of(a, "Recent")].peek == .Covers(["x", "y", "z"])
+}
+
+test "an album of the phone whose files are gone is not shown; one found by its id or its names is" {
+    let a = holding([own(1, "Joga", "Bjork", 300_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { lately: [
+        Late { kind: "album", id: "phone:gone", name: "Gone", by: "Bjork" },
+        Late { kind: "album", id: "phone:old", name: "Record 1", by: "Bjork" },
+        Late { kind: "album", id: "phone:1", name: "Renamed", by: "Bjork" },
+    ] }))
+    does(mut a, .Do(.Search))
+    assert recent(a) == ["Renamed", "Record 1"]
+}

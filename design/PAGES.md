@@ -120,12 +120,13 @@ answered, that is said over one's own.
   artist), the name, and under it what it is and by whom ("Album, Massive Attack"; "Artist"). The newest is nearest the thumb,
   right over the field. A tap opens it; a song plays alone. Opened or played again it moves to the front, never standing twice.
   - **A cross** at the thumb's end of each row (48 dp; "Remove NAME from Recent") takes it out at once, for good: no card, no
-    Undo, no question. The keyboard stays as it was. For a moment after the rows moved they take no press, so that a second quick
-    one does not hit the neighbour.
+    Undo, no question. The keyboard stays as it was. For a moment after the rows moved neither they nor the name "Recent" take a
+    press, so that a second quick one does not hit the neighbour or fold the part.
   - Eight are kept, or as many as stand over the keyboard without scrolling where that is more, twelve at the most.
-  - A song that nothing on can play, or whose file is gone, is not shown; it comes back with its source or file.
-  - The part folds; folded, up to three of its covers lie in a pile beside the name, the newest on top. With nothing in it, it is
-    not there.
+  - A song that nothing on can play or whose file is gone, and a phone's album whose files are gone, is not shown; it comes back
+    with its source or file.
+  - The part folds; folded, up to three different covers of its rows lie in a pile beside the name, the newest on top. With
+    nothing in it, it is not there.
 However the keyboard is put away (Back, Android's own slide, Enter, the first scroll, a tap on anything but the field and the
 crosses of Recent), one stays on Search, with words typed or without: the field stays over what plays and the places, with its
 hint or the words and Clear. Over it

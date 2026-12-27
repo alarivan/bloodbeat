@@ -461,12 +461,14 @@ pub fn App.fit(mut a: App, width: f32, height: f32, top: f32, bottom: f32) {
     let same = a.width == width && a.height == height && a.top == top && a.bottom == bottom
     if same { return }
     let first = a.width == 0.0
+    // The keyboard comes and goes in steps: its height is the most seen at this width.
+    if width != a.width { a.keys = 0.0 }
+    // As in `aside`: less than this is Android's own bar.
+    if bottom >= 96.0 { a.keys = std.num.max<f32>(a.keys, bottom) }
     a.width = width
     a.height = height
     a.top = top
     a.bottom = bottom
-    // As in `aside`: less than this is Android's own bar.
-    if bottom >= 96.0 { a.keys = bottom }
     // The keyboard covers the page; it need not move.
     if a.naming is .Some(_) && !first { return }
     a.lay()
@@ -1294,7 +1296,8 @@ impl ui.App<Msg> for App {
             .SavePlaying => if a.playing is .Some(i) { a.save(.Song(i)) }
             .Open => if a.playing is .Some(_) { a.shut_now(); a.go(.Player) }
             .Queue => if a.top_place() is .Queue { a.leave() } else if a.playing is .Some(_) { a.go(.Queue) }
-            .Sect(i) => a.fold_tap(i)
+            // Recent's own name slides under a finger that just took out the top row.
+            .Sect(i) => if !a.settling() { a.fold_tap(i) }
             .Picture => if a.open() { a.shut() } else {
                 let id = a.head_id(a.top_place())
                 let to = !a.opened(id, true)

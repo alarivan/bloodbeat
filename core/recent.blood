@@ -26,14 +26,20 @@ fn late_song(x: Late) -> Entry {
 fn again(x: Late, y: Late) -> bool {
     if x.kind != y.kind { return false }
     if x.kind == "song" {
-        // As in the results, one recording is one song whoever gave it; the phone numbers its files anew now and then.
+        // As in the results, one recording is one song whoever gave it and whatever it is called there.
         let s = late_song(x)
         let t = late_song(y)
+        if !s.isrc.is_empty() && s.isrc == t.isrc { return true }
+        if !s.id.is_empty() && s.id == t.id && !phone_id(s.id) { return true }
         if name_key(sound_word(s.title), sound_word(s.artist)) != name_key(sound_word(t.title), sound_word(t.artist)) { return false }
-        return s.id == t.id || if !s.isrc.is_empty() && !t.isrc.is_empty() { s.isrc == t.isrc } else { bloodbeat.sources.deezer.near(s.ms, t.ms) }
+        // The phone numbers its files anew now and then.
+        return s.id == t.id || (s.isrc.is_empty() || t.isrc.is_empty()) && bloodbeat.sources.deezer.near(s.ms, t.ms)
     }
-    // The phone has no id of an artist, and gives an album a new one now and then: its things go by their names.
-    if (x.id.is_empty() || phone_id(x.id)) && (y.id.is_empty() || phone_id(y.id)) { x.name == y.name && x.by == y.by } else { x.id == y.id }
+    if !x.id.is_empty() && x.id == y.id { return true }
+    // One's own artist has no id: he is the one of that name, at a source too.
+    if x.kind == "artist" { return (x.id.is_empty() || y.id.is_empty()) && x.name == y.name }
+    // The phone gives an album a new id when its names change.
+    (x.id.is_empty() || phone_id(x.id)) && (y.id.is_empty() || phone_id(y.id)) && x.name == y.name && x.by == y.by
 }
 
 /// Puts `x` first of Recent: what is there already moves rather than stand twice.
@@ -59,6 +65,8 @@ fn App.recents(a: App) -> Vec<(u64, u64)> {
     for at in 0..std.num.min<u64>(a.recent_most(), a.kept.lately.len()) {
         let x = a.kept.lately.view_of()[at]
         let song = GONE
+        // A phone's album whose files are gone would open nothing.
+        if x.kind == "album" && phone_id(x.id) && !a.albums.any({ y => y.id == x.id || (y.title == x.name && y.artist == x.by) }) { continue }
         if x.kind == "song" {
             song = a.find(late_song(x))
             // As everywhere: a song that is gone, or that nothing on can play, is not offered; a saved one stays.
@@ -77,9 +85,10 @@ fn App.recent_part(a: App, mut p: Page) {
     let shown = a.recents()
     if shown.is_empty() { return }
     let covers: Vec<str> = []
-    for k in 0..std.num.min<u64>(3, shown.len()) {
-        let cover = a.recent_cover(shown[k].0, shown[k].1)
-        if !cover.is_empty() { covers.push(move cover) }
+    for x in shown {
+        if covers.len() == 3 { break }
+        let cover = a.recent_cover(x.0, x.1)
+        if !cover.is_empty() && !covers.contains(cover) { covers.push(move cover) }
     }
     let i = p.sects.len()
     if a.begins(mut p, Sect { id: "search:late", name: "Recent", piled: true, peek: .Covers(move covers) }) {
@@ -92,9 +101,12 @@ fn App.recent_part(a: App, mut p: Page) {
     a.closes(mut p, i)
 }
 
+/// The rows of Recent have just moved: what slid under the finger takes no press.
+fn App.settling(a: App) -> bool { a.top_place() is .Search && a.search_text.is_empty() && a.clock < a.settles }
+
 /// Whether a press on the row of this one counts.
 fn App.settled(a: App, at: u64) -> bool {
-    a.top_place() is .Search && a.search_text.is_empty() && at < a.kept.lately.len() && a.clock >= a.settles
+    a.top_place() is .Search && a.search_text.is_empty() && at < a.kept.lately.len() && !a.settling()
 }
 
 /// A tap on a row: opened, or a song played alone.
@@ -124,6 +136,8 @@ fn App.unrecent(mut a: App, at: u64) {
 /// Whether a cross is at `y` down the screen and at `a.x`: it is pressed with the keyboard up, which stays.
 pub fn App.on_cross(a: App, y: f32) -> bool {
     if !(a.top_place() is .Search) || a.open() || a.on_card(y) || !a.thumbward(CROSS_REACH) { return false }
+    // Where a cross just stood the keyboard stays too, whatever is there now.
+    if a.settling() { return true }
     let .Some(r) = a.row_at(y) else { return false }
     a.pages[a.pages.len() - 1].rows[r] is .Recent { .. }
 }
