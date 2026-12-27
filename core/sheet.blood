@@ -285,7 +285,8 @@ const DONE: f32 = 80.0
 fn name_field(a: App, mut v: ui.View<Msg>, look: Look) {
     let bottom = a.bottom + SHEET_END + 10.0 - (a.full() - a.out())
     let pad = a.sided(SIDES + 14.0, 0.0, SIDES + DONE + 22.0, std.num.max<f32>(bottom, 0.0))
-    v.col("naming", ui.Box { h: .Fill, justify: .End, pad }) { mut v => editor(mut v, a.field, "name", "Name") }
+    let label = if a.naming is .Some(n) && n.what == .Key { "TorBox key" } else if a.naming is .Some(n) && n.what == .Address { "Address" } else { "Name" }
+    v.col("naming", ui.Box { h: .Fill, justify: .End, pad }) { mut v => editor(mut v, a.field, "name", label) }
     if a.field.value.is_empty() { field_hint(mut v, a.field, pad, if a.naming is .Some(n) && n.what == .Address { "https://" } else { "" }, look) }
 }
 

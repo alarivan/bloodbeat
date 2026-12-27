@@ -1059,6 +1059,8 @@ fn App.set_option(mut a: App, value: Setting) {
         .LeftHand => { a.kept.left = !a.kept.left; a.wishes.push(.Keep) }
         .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep); a.sources_changed() }
         .TorBox | .NewAddon => {
+            // A key is hidden as a password is: masked, without suggestions, and not read out.
+            a.field.keyboard = if value == .TorBox { .Password } else { .Link }
             a.field.set("", 0, 0)
             a.rise()
             a.naming = .Some(Naming { what: if value == .TorBox { .Key } else { .Address }, list: .None, songs: [] })

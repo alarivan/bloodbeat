@@ -1097,6 +1097,7 @@ fn App.act(mut a: App, act: Act) {
             let .Some(at) = a.list_at(id) else { return }
             let name = a.kept.lists[at].name.clone()
             let end = name.len()
+            a.field.keyboard = .Text
             a.field.set(move name, 0, end)
             a.rise()
             a.naming = .Some(Naming { list: .Some(id), songs: [] })
@@ -1147,6 +1148,7 @@ fn App.further(mut a: App) {
 
 /// Begins a new playlist, for these songs.
 fn App.begin(mut a: App, move songs: Vec<u64>) {
+    a.field.keyboard = .Text
     a.field.set("", 0, 0)
     a.rise()
     a.picking = .None
