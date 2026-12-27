@@ -4,10 +4,20 @@ import android.content.Context;
 import android.util.AtomicFile;
 import android.util.Log;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -23,6 +33,37 @@ final class Kept {
         return new AtomicFile(new File(app.getFilesDir(), NAME));
     }
 
+    /** The addons in what is read or written are handed to {@link Http}, which asks them also where they are at home. */
+    private static void addons(Context app, byte[] json) {
+        Set<String> all = new HashSet<>();
+        try {
+            JSONArray addons = new JSONObject(new String(json, StandardCharsets.UTF_8)).optJSONArray("addons");
+            for (int i = 0; addons != null && i < addons.length(); i++) {
+                all.add(Http.authority(new URL(addons.getJSONObject(i).getJSONObject("addon").getString("base"))));
+            }
+        } catch (JSONException | MalformedURLException e) {
+            // Nothing written yet, or nothing that can be read: there is no addon to know.
+        }
+        Http.app = app.getApplicationContext();
+        Http.notes = app.getSharedPreferences("reach", Context.MODE_PRIVATE);
+        Http.addons = all;
+    }
+
+    /**
+     * What is there now, read at once from any thread; nothing when that cannot be. Not through {@link AtomicFile}, whose
+     * reading throws away a write that another thread is in the middle of. The file is replaced whole, so it reads whole.
+     */
+    static byte[] now(Context app) {
+        byte[] found;
+        try {
+            found = Files.readAllBytes(new File(app.getFilesDir(), NAME).toPath());
+        } catch (IOException e) {
+            found = new byte[0];
+        }
+        addons(app, found);
+        return found;
+    }
+
     /** Tells Blood what is there; nothing when there is nothing yet. */
     static void read(Context app) {
         thread.execute(() -> {
@@ -36,12 +77,14 @@ final class Kept {
                 Log.e("bloodbeat", "library not read", e);
                 moveAside(app);
             }
+            addons(app, found);
             Phone.tell(Phone.KEPT, found);
         });
     }
 
     static void write(Context app, byte[] json) {
         thread.execute(() -> {
+            addons(app, json);
             AtomicFile file = file(app);
             FileOutputStream out = null;
             try {

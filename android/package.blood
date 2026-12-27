@@ -1,5 +1,5 @@
 /// `bloodbeat.core` as an Android library, over Blood's own host for its UI (`native/`, copied from `pkg/ui`
-/// of Blood 0.0.22; the one change is marked in `text_android.c`).
+/// of Blood 0.0.22; its changes are marked in `text_android.c`, `vulkan_android.c` and `view_jni.inc`).
 Package {
     name: "bloodbeat.android"
     deps: [

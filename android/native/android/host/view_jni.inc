@@ -72,11 +72,14 @@ static jboolean view_window(JNIEnv *env, jclass cls, jlong token, jobject surfac
     }
     ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
     if (!window) return JNI_FALSE;
-    if (window == s->window) {
+    // Bloodbeat's own, not in Blood 0.0.22: one without a renderer, after a lost device, is made as a new one.
+    if (window == s->window && s->renderer) {
         ANativeWindow_release(window);
         s->renderer_ops.resize(s->renderer, width, height, density);
     } else {
         view_release_window(s);
+        s->remakes = 0;
+        s->remake_ns = 0;
         s->window = window;
         s->renderer = s->renderer_ops.create(window, width, height, density);
         if (!s->renderer) {
@@ -116,13 +119,38 @@ static jint view_event(JNIEnv *env, jclass cls, jlong token, jint kind, jint mod
                 blood_android_fixed16_px(s->height_px, s->scale), time_ns, reduced, NULL, 0);
             view_check_trap();
         }
-        flags = blood_android_event(s->handle, kind, mods, a, b, time_ns, reduced,
-                                    (const uint8_t *)bytes, len);
+        // Bloodbeat's own, not in Blood 0.0.22: without a renderer nothing can be measured, and a guess would be kept.
+        if (!(kind == BLOOD_ANDROID_EV_TICK && s->window && !s->renderer)) {
+            flags = blood_android_event(s->handle, kind, mods, a, b, time_ns, reduced,
+                                        (const uint8_t *)bytes, len);
+        }
         s->surface_live = NULL;
         s->view_env = NULL;
         s->event_in_flight = false;
         blood_android_borrow_remove(slot, s->handle, s);
         view_check_trap();
+        // Bloodbeat's own, not in Blood 0.0.22: a lost device draws nothing again, so the renderer is made anew, and the
+        // next frame lays the screen out and draws it. A try that fails, or whose renderer is soon lost, is followed by the
+        // next after twice as long; after six none is made until the window is a new one.
+        if (s->renderer && blood_android_vulkan_lost(s->renderer)) {
+            s->renderer_ops.destroy(s->renderer);
+            s->renderer = NULL;
+            s->has_renderer = s->configured = false;
+        }
+        if (s->renderer && s->remakes && time_ns > s->remake_ns + 60000000000LL) s->remakes = 0;
+        if (s->window && !s->renderer && s->remakes < 6) {
+            if (time_ns >= s->remake_ns) {
+                s->remake_ns = time_ns + (250000000LL << s->remakes++);
+                s->renderer = s->renderer_ops.create(s->window, s->width_px, s->height_px, s->scale);
+                if (s->renderer) {
+                    s->has_renderer = s->configured = true;
+                    s->renderer_ops.set_fonts(s->renderer, &s->fonts);
+                    s->renderer_ops.set_images(s->renderer, &s->images);
+                    s->retry = true;
+                }
+            }
+            if (!s->renderer) flags |= BLOOD_ANDROID_REQ_WANTS_FRAME;
+        }
         if (s->retry) flags |= BLOOD_ANDROID_REQ_WANTS_FRAME;
         (void)blood_android_unpin(s);
     }

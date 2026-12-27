@@ -123,6 +123,7 @@ fn App.options(mut a: App, i: u64) {
     if i >= a.pages[a.pages.len() - 1].songs.len() { return }
     a.held = .Some(i)
     if a.sheet_acts().is_empty() { a.held = .None; return }
+    a.moved_on()
     a.fold.go(1.0, a.clock)
 }
 
@@ -159,6 +160,7 @@ fn App.let_go(mut a: App) {
 
 /// A sheet that takes the place of what is open, or comes up where nothing is.
 fn App.rise(mut a: App) {
+    a.moved_on()
     if !a.sheeted() || !a.open() { a.fold = Fold {} }
     a.fold.go(1.0, a.clock)
 }

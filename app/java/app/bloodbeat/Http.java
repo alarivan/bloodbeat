@@ -1,5 +1,11 @@
 package app.bloodbeat;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -10,12 +16,22 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.InterfaceAddress;
 import java.net.MalformedURLException;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -66,7 +82,8 @@ final class Http {
         return all;
     }
 
-    static Reply send(JSONObject request) {
+    /** {@code own}: {@link #authority} of the addon that is asked, or nothing. */
+    static Reply send(JSONObject request, String own) {
         try {
             String text = request.getString("url");
             Map<String, String> headers = headers(request);
@@ -83,7 +100,7 @@ final class Http {
             }
             boolean quick = quick(request);
             Reply reply = send(address(text), request.optString("method", "GET"), headers,
-                    request.optString("body").getBytes(StandardCharsets.UTF_8), quick ? QUICK : CONNECT, quick ? QUICK : READ);
+                    request.optString("body").getBytes(StandardCharsets.UTF_8), quick ? QUICK : CONNECT, quick ? QUICK : READ, own);
             // An answer whose body was lost on the way has none, and is not kept.
             if (key != null && reply.status == 200 && reply.body.length > 0) lists.put(key, new Listed(reply, System.nanoTime() + LIST_NS));
             if (kept != null && (reply.status == 200 || reply.status == 404) && reply.body.length > 0) keep(kept, reply);
@@ -108,9 +125,86 @@ final class Http {
                 .put(reply.body).array(), LYRICS_BYTES);
     }
 
-    static byte[] image(String url) throws IOException {
-        Reply r = send(address(url), "GET", new TreeMap<>(String.CASE_INSENSITIVE_ORDER), EMPTY, CONNECT, READ);
+    /**
+     * A cover. {@code from} is the addon that named it, where that is known; a cover saved earlier does not say, and then
+     * it is one of the owner's addons only when it is at that very host and port.
+     */
+    static byte[] image(String url, String from) throws IOException {
+        URL to = address(url);
+        if (from == null) from = addons.contains(authority(to)) ? authority(to) : "";
+        Reply r = send(to, "GET", new TreeMap<>(String.CASE_INSENSITIVE_ORDER), EMPTY, CONNECT, READ, from);
         return r.status >= 200 && r.status < 300 ? r.body : EMPTY;
+    }
+
+    /** A request that may not go where it was sent. */
+    static final class Refused extends IOException {
+        Refused() {
+            super("Not an address this may ask");
+        }
+    }
+
+    /** {@link #authority} of each addon the owner added; {@link Kept} hands them over. */
+    static volatile Set<String> addons = Set.of();
+    /** For each addon asked so far, whether its name led home when it was first seen. */
+    static volatile SharedPreferences notes;
+
+    /** Set with {@link #notes}, to say a word with. */
+    static volatile Context app;
+    private static final Set<String> hinted = ConcurrentHashMap.newKeySet();
+
+    /**
+     * An addon's own name leads home, though it did not when it was added or first asked, maybe away from home: once, he
+     * is told what to do about it, if it is his.
+     */
+    private static void hint(String host) {
+        Context on = app;
+        if (on == null || !hinted.add(host)) return;
+        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(on,
+                host + " now leads into your home network. If it is yours, add the addon again at home.", Toast.LENGTH_LONG).show());
+    }
+
+    /** An addon's host and port, the host as {@link Reach#spelled}. */
+    static String authority(URL url) throws MalformedURLException {
+        URL spelled = Reach.spelled(url);
+        return spelled.getHost() + ":" + Reach.port(spelled);
+    }
+
+    /**
+     * The addon at {@code at}. Whether it is at home is noted the first time it is asked and again when it is added, so that
+     * a name that is pointed home later gets nothing by it.
+     */
+    private static Reach.Own own(String at) {
+        if (at.isEmpty()) return null;
+        int colon = at.lastIndexOf(':');
+        String host = at.substring(0, colon);
+        int port = Integer.parseInt(at.substring(colon + 1));
+        SharedPreferences noted = notes;
+        if (noted != null && noted.contains(at)) return new Reach.Own(host, port, noted.getBoolean(at, false));
+        boolean home;
+        try {
+            home = Reach.home(Wire.lookup(host), near());
+        } catch (UnknownHostException e) {
+            return null;
+        }
+        if (noted != null) noted.edit().putBoolean(at, home).apply();
+        return new Reach.Own(host, port, home);
+    }
+
+    /** The IPv6 networks the phone is in. */
+    private static List<Reach.Net> near() {
+        List<Reach.Net> near = new ArrayList<>();
+        try {
+            for (NetworkInterface face : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                for (InterfaceAddress a : face.getInterfaceAddresses()) {
+                    if (a.getAddress() instanceof Inet6Address && a.getNetworkPrefixLength() > 0) {
+                        near.add(new Reach.Net(a.getAddress(), a.getNetworkPrefixLength()));
+                    }
+                }
+            }
+        } catch (SocketException | NullPointerException e) {
+            // Android has been seen to fail so; the other rules stand.
+        }
+        return near;
     }
 
     static URL address(String text) throws IOException {
@@ -121,12 +215,22 @@ final class Http {
         return url;
     }
 
-    private static Reply send(URL url, String method, Map<String, String> headers, byte[] body, int connect, int read) {
-        int status = 0;
-        for (int hop = 0; hop <= 10; hop++) {
-            HttpURLConnection conn = null;
+    /** The connection that answers, after its redirects: each is looked at, and https is not left for plain http. */
+    static HttpURLConnection follow(URL url, String method, Map<String, String> headers, byte[] body, int connect, int read,
+            String own) throws IOException {
+        Reach.Own addon = own(own);
+        URL from = null;
+        for (int hop = 0; ; hop++) {
+            url = Reach.spelled(url);
+            // shortcut: the name is looked up here and again by the connection, so a name whose answer changes between the
+            // two gets through; asking by the looked-up number would break TLS.
+            if (!Wire.lets(url) && !Reach.may(from, url, addon, Wire::lookup, near())) {
+                if (addon != null && !addon.home() && url.getHost().equals(addon.host())) hint(addon.host());
+                throw new Refused();
+            }
+            HttpURLConnection conn = (HttpURLConnection) Wire.to(url).openConnection();
+            boolean stays = false;
             try {
-                conn = (HttpURLConnection) Wire.to(url).openConnection();
                 conn.setConnectTimeout(connect);
                 conn.setReadTimeout(read);
                 conn.setUseCaches(false);
@@ -140,40 +244,55 @@ final class Http {
                     conn.setFixedLengthStreamingMode(body.length);
                     try (OutputStream out = conn.getOutputStream()) { out.write(body); }
                 }
-                status = conn.getResponseCode();
+                int status = conn.getResponseCode();
                 String next = conn.getHeaderField("Location");
-                if (next != null && (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
-                    URL to = address(new URL(url, next).toExternalForm());
-                    if (!sameOrigin(url, to)) {
-                        // An addon's redirect must not hand its credentials to another origin.
-                        headers.remove("Authorization");
-                        headers.remove("Proxy-Authorization");
-                        headers.remove("Cookie");
-                    }
-                    if ((status == 303 && !method.equals("HEAD")) || ((status == 301 || status == 302) && method.equals("POST"))) {
-                        method = "GET";
-                        body = EMPTY;
-                        headers.remove("Content-Length");
-                        headers.remove("Content-Type");
-                    }
-                    url = to;
-                    continue;
+                if (next == null || status != 301 && status != 302 && status != 303 && status != 307 && status != 308) {
+                    stays = true;
+                    return conn;
                 }
-                if (method.equals("HEAD")) return new Reply(status, EMPTY);
-                try (InputStream raw = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
-                    if (raw == null) return new Reply(status, EMPTY);
-                    if ("gzip".equalsIgnoreCase(conn.getContentEncoding())) {
-                        try (InputStream zipped = new GZIPInputStream(raw)) { return new Reply(status, read(zipped)); }
-                    }
-                    return new Reply(status, read(raw));
+                if (hop == 10) throw new IOException("Too many redirects");
+                URL to = address(new URL(url, next).toExternalForm());
+                if (!sameOrigin(url, to)) {
+                    // An addon's redirect must not hand its credentials to another origin.
+                    headers.remove("Authorization");
+                    headers.remove("Proxy-Authorization");
+                    headers.remove("Cookie");
                 }
-            } catch (IOException | IllegalArgumentException e) {
-                break;
+                if ((status == 303 && !method.equals("HEAD")) || ((status == 301 || status == 302) && method.equals("POST"))) {
+                    method = "GET";
+                    body = EMPTY;
+                    headers.remove("Content-Length");
+                    headers.remove("Content-Type");
+                }
+                from = url;
+                url = to;
             } finally {
-                if (conn != null) conn.disconnect();
+                if (!stays) conn.disconnect();
             }
         }
-        return status > 0 ? new Reply(status, EMPTY) : OFFLINE;
+    }
+
+    private static Reply send(URL url, String method, Map<String, String> headers, byte[] body, int connect, int read, String own) {
+        int status = 0;
+        HttpURLConnection conn = null;
+        try {
+            conn = follow(url, method, headers, body, connect, read, own);
+            status = conn.getResponseCode();
+            if (method.equals("HEAD")) return new Reply(status, EMPTY);
+            try (InputStream raw = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
+                if (raw == null) return new Reply(status, EMPTY);
+                if ("gzip".equalsIgnoreCase(conn.getContentEncoding())) {
+                    try (InputStream zipped = new GZIPInputStream(raw)) { return new Reply(status, read(zipped)); }
+                }
+                return new Reply(status, read(raw));
+            }
+        } catch (Refused e) {
+            return new Reply(403, EMPTY);
+        } catch (IOException | IllegalArgumentException e) {
+            return status > 0 ? new Reply(status, EMPTY) : OFFLINE;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private static boolean sameOrigin(URL a, URL b) {

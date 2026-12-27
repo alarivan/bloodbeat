@@ -2,7 +2,7 @@
 namespace bloodbeat.core
 
 /// Known by what stays the same when the music is read anew.
-@derive(Eq)
+@derive(Eq, std.Json)
 pub enum Place {
     Home, Library, Album(str), Artist(str), List(u64), Player, Queue, Words, Search, Settings
     /// The songs saved from elsewhere.
@@ -13,7 +13,7 @@ pub enum Place {
     Cast(str)
 }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Json)
 pub enum Part { All, Lists, Albums, Artists, Songs, Podcasts }
 
 @derive(Copy, Eq)
@@ -102,6 +102,8 @@ struct Page {
     says: str = ""
     /// It had songs or records, and nothing that is on can play any.
     unplayable: bool = false
+    /// Where a screen made anew is to scroll it, once its source has answered: the row, and how far past its top.
+    to: Option<(u64, i64)> = .None
 }
 
 fn empty_list() -> ui.VList { ui.VList.from(0, 0, [], [], 0.0, ROW) }
@@ -154,7 +156,8 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
     let seen: Set<str> = Set.new()
     let found = a.finds_named()
     for x in all {
-        if (found || !catalogue_id(x.id)) && seen.insert("${if x.kind == .Single { "s" } else { "a" }}${bloodbeat.sources.lrclib.plain(x.title)}") { p.albums.push(x.clone()) }
+        // Also not one whose own source is off, unless it was saved.
+        if (found || !catalogue_id(x.id)) && (a.opens("album", x.id) || a.kept.albums.any({ y => y.id == x.id })) && seen.insert("${if x.kind == .Single { "s" } else { "a" }}${bloodbeat.sources.lrclib.plain(x.title)}") { p.albums.push(x.clone()) }
     }
     p.albums.sort_by({ x, y => y.year.cmp(x.year) })
     let who = sound_word(name)
@@ -218,8 +221,10 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
         .Library => {
             if a.part == .Songs {
                 p.rows.push(.Title)
+                // Said over what was read last: none of it plays.
+                if a.reading == .Gone { a.nothing(mut p) }
                 a.songs_rows(mut p)
-                if p.songs.is_empty() { a.nothing(mut p) }
+                if p.songs.is_empty() && a.reading != .Gone { a.nothing(mut p) }
             } else { a.library_rows(mut p) }
         }
         .Saved => {
@@ -418,6 +423,11 @@ fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
     let offset = old.list.offset()
     // A page read anew, as a new search, has its sideways rows at their start.
     if !reset { for s in mut fresh.sects { for x in old.sects { if x.id == s.id && x.count > 0 && s.count > 0 { s.along = std.num.min<f32>(x.along, a.rail_end(s)) } } } }
+    if old.to is .Some(to) {
+        scroll_row(mut fresh, to.0, to.1)
+        if a.pending(fresh) { fresh.to = .Some(to) }
+        return
+    }
     // Where a catalogue adds songs, the first one on the screen stays where it is, whatever came above it.
     if fresh.place is .Album(_) | .Artist(_) | .Far(_) && offset > 0 && old.songs != fresh.songs && a.hold_song(old, mut fresh, was.anchor, offset) { return }
     let _ = old.list.scroll_by(1.0e7)
@@ -430,12 +440,7 @@ fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
         if !reset { let _ = fresh.list.scroll_to(fresh.list.offset() - from_end) }
     } else {
         // By the row, not the distance: a turned phone has rows of other heights.
-        let y: i64 = 0
-        for i in 0..std.num.min<u64>(was.anchor, fresh.rows.len()) { y += ui.engine.height_units(fresh.talls[i]) }
-        if was.anchor < fresh.rows.len() {
-            y += std.num.min<i64>(ui.engine.height_units(-was.top), ui.engine.height_units(fresh.talls[was.anchor]))
-        }
-        let _ = fresh.list.scroll_to(y)
+        scroll_row(mut fresh, was.anchor, ui.engine.height_units(-was.top))
     }
 }
 
@@ -486,11 +491,12 @@ fn App.repage(mut a: App, place: Place, reset: bool) {
 fn App.go(mut a: App, place: Place) {
     a.shut_now()
     a.rolled()
-    if a.artist_question is .Some(n) { let _ = a.questions.remove(n); a.artist_question = .None }
+    a.moved_on()
     if place is .Far(id) {
         let .Some(s) = a.shelf_for(id) else { return }
         if !a.shelves.contains(id) { a.shelves.insert(id.clone(), s.clone()) }
-        if s.waits || !s.trouble.is_empty() { a.ask_shelf(id) }
+        // One that answered that it has nothing is not asked again while the app runs.
+        if s.waits || (!s.trouble.is_empty() && s.trouble != "nothing") { a.ask_shelf(id) }
     }
     // With its songs there, an album is asked about; one still coming, when they come.
     a.ask_about(place)
@@ -527,7 +533,7 @@ fn App.leave(mut a: App) {
     }
     a.shut_now()
     a.rolled()
-    if a.artist_question is .Some(n) { let _ = a.questions.remove(n); a.artist_question = .None }
+    a.moved_on()
     a.orders = false
     let place = a.top_place().to_owned()
     a.pops()
@@ -549,6 +555,7 @@ fn App.come_back_to(mut a: App) {
 
 /// Puts the player away, whatever of it is open.
 fn App.close_player(mut a: App) {
+    a.moved_on()
     a.shut_now()
     // The queue is still to be seen while the player goes.
     while of_song(a.top_place()) { a.pops() }
@@ -599,6 +606,7 @@ fn App.turn_home(mut a: App) { a.restart(.All, .Home) }
 
 /// Begins anew with one of the places, at its start.
 fn App.restart(mut a: App, part: Part, place: Place) {
+    a.moved_on()
     a.shut_now()
     a.unroll = Unroll {}
     a.clear_search()

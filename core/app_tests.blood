@@ -183,6 +183,140 @@ test "a row is found where it stands, on every page, scrolled or not" {
     rows_are_found(a)
 }
 
+test "a music folder that cannot be read says so over what was read, until it can be" {
+    let a = holding(made(2, 2))?
+    does(mut a, .Part(.Songs))
+    a.folder_gone("Songs")
+    assert a.pages[0].rows.contains(Row.Says) && a.pages[0].rows.contains(Row.Press) && a.pages[0].songs.len() == 4
+    assert a.says(a.pages[0]) == "Cannot read Songs. Was it moved, or its card taken out?" && a.remedy(a.pages[0]).0 == "Choose it again"
+    does(mut a, .Ask)
+    assert a.wishes == [Wish.Ask]
+    a.folder_is("Songs", false)
+    assert a.reading == .Done && !a.pages[0].rows.contains(Row.Says)
+}
+
+test "a podcast folder that cannot be read says so, not that there are no episodes" {
+    let a = holding([])?
+    a.podcasts("{\"folder\":\"Casts\",\"gone\":true}")?
+    does(mut a, .Part(.Podcasts))
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    assert p.rows == [Row.Title, .Says, .Press] && a.says(p) == "Cannot read Casts. Was it moved, or its card taken out?" && a.remedy(p).0 == "Choose it again"
+    a.wishes.clear()
+    does(mut a, .Ask)
+    assert a.wishes == [Wish.AskPodcasts]
+}
+
+test "a screen made anew goes back where the last stood, once it is told what is there" {
+    let songs = made(45, 2)
+    let a = holding(made(45, 2))?
+    does(mut a, .Part(.Songs))
+    let _ = a.scroll(-1500.0)
+    does(mut a, .Song(20))
+    a.go(.Album("al3"))
+    does(mut a, .Open)
+    does(mut a, .Queue)
+    let stood = a.stood()
+    let places = [p.place.clone() for p in a.pages]
+    let scrolled = a.pages[0].list.offset()
+
+    let b = App.new()
+    b.stand(stood)
+    b.fit(412.0, 900.0, 40.0, 20.0)
+    assert !b.go_back()
+    b.nothing_kept()
+    b.folder_is("Songs", true)
+    assert !b.go_back()
+    let _ = b.music(json(songs))?
+    // The player's pages wait for what plays; until then the screen still keeps where it was to go.
+    assert !b.go_back() && b.stood() == stood
+    b.queued(std.json.encode<Queued>(Queued { queue: a.queue.clone() }))?
+    player_at(mut b, a.queue[a.at], a.at)
+    assert b.go_back()
+    assert [p.place.clone() for p in b.pages] == places && b.pages[0].list.offset() == scrolled && scrolled > 0 && b.part == .Songs
+    assert b.swing.at == 1.0 && !b.go_back()
+}
+
+test "a failure keeps its time under a sheet, and waits until a way back has gone" {
+    let a = holding(made(1, 3))?
+    with_list(mut a, [0, 1, 2])
+    open_list(mut a, 0)
+    does(mut a, .More(0))
+    a.silent("phone:1")
+    later(mut a, 20_000)
+    later(mut a, 20_000)
+    assert a.open() && a.undo is .Some(u) && u.says == "Could not play Song 1" && a.card.to == 1.0
+    does(mut a, .Shut)
+    later(mut a, 7_000)
+    later(mut a, 500)
+    assert a.undo is .None
+
+    does(mut a, .More(0))
+    does(mut a, .Do(.Remove))
+    a.silent("phone:1")
+    assert a.undo is .Some(r) && r.takes
+    later(mut a, 11_000)
+    later(mut a, 500)
+    later(mut a, 16)
+    assert a.undo is .Some(f) && f.says == "Could not play Song 1"
+}
+
+test "an artist's page looked for does not come over what he went on to" {
+    let a = holding([])?
+    settled(mut a, true, "", [])
+    a.to_named(bloodbeat.sources.Artist { id: "", name: "Sade" })
+    let n = asked(a, "youtube", "search")
+    assert n != std.u64.MAX
+    does(mut a, .Do(.Settings))
+    does(mut a, .Back)
+    let at = a.pages.len()
+    answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UCs", name: "Sade" }] })
+    assert a.pages.len() == at && !(a.top_place() is .Far(_))
+}
+
+/// Answers the question after a source's list with forty songs.
+fn list_came(mut a: App) {
+    let asked: u64 = 0
+    for n in a.questions.keys_view() { if a.questions.get_view(n) is .Some(q) && q.what == "list" { asked = n } }
+    let songs = [bloodbeat.sources.Song { id: "youtube:s$i", title: "Song $i", artist: "Sade" } for i in 0..40]
+    a.answered(asked, std.json.encode<bloodbeat.sources.Answer>(bloodbeat.sources.Answer { found: bloodbeat.sources.Found { songs: move songs } }))
+}
+
+test "a page a source is still to fill goes where it was once that answers, unless he did something first" {
+    let a = holding([])?
+    a.open_shelf(Shelf { id: "youtube:VLx", kind: "list", name: "Mix" })
+    list_came(mut a)
+    let _ = a.scroll(-900.0)
+    let n = a.pages.len() - 1
+    let was = a.pages[n].list.offset()
+    let stood = a.stood()
+    for stays in [false, true] {
+        let b = holding([])?
+        b.nothing_kept()
+        b.folder_is("Songs", false)
+        b.stand(stood)
+        assert b.go_back() && b.pages[n].list.offset() < was
+        if stays { b.stay() }
+        list_came(mut b)
+        assert (b.pages[n].list.offset() == was) == !stays
+    }
+}
+
+test "a finger before the screen is back keeps it where the finger is, and a source's page is asked again" {
+    let a = holding(made(2, 2))?
+    a.open_shelf(Shelf { id: "deezer:5", kind: "artist", name: "Björk" })
+    let stood = a.stood()
+
+    let b = holding(made(2, 2))?
+    b.nothing_kept()
+    b.stand(stood)
+    b.stay()
+    assert !b.go_back()
+    b.stand(stood)
+    b.folder_is("Songs", false)
+    assert b.go_back() && b.top_place() is .Far(_) && b.shelves.get_view("deezer:5") is .Some(s) && s.name == "Björk"
+    assert b.questions.values_view().any({ q => q.source == "deezer" })
+}
+
 test "turning the phone keeps the place" {
     let a = holding(made(45, 2))?
     for part in [Part.Albums, .Songs] {
@@ -419,6 +553,80 @@ test "no letters go under the clock without the page's colour there, and at its 
         let _ = a.pages[n].list.scroll_by(200.0)
         assert a.strip(a.pages[n]) == 1.0
     }
+}
+
+test "Home with nothing played says that the folder cannot be read" {
+    let a = holding([])?
+    a.turn_home()
+    a.folder_gone("Songs")
+    assert a.says(a.pages[0]) == "Cannot read Songs. Was it moved, or its card taken out?" && a.remedy(a.pages[0]).0 == "Choose it again"
+}
+
+test "a scroll or a card put away does not give up the artist's page he waits for" {
+    let a = holding([])?
+    settled(mut a, true, "", [])
+    a.to_named(bloodbeat.sources.Artist { id: "", name: "Sade" })
+    let n = asked(a, "youtube", "search")
+    let _ = a.down(300.0)
+    let _ = a.up()
+    does(mut a, .Dismiss)
+    answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UCs", name: "Sade" }] })
+    assert a.top_place() is .Far(_)
+}
+
+test "of two failures behind a way back both are said, and a song that sounds after all is not" {
+    for sounds in [false, true] {
+        let a = holding(made(1, 3))?
+        with_list(mut a, [0, 1, 2])
+        open_list(mut a, 0)
+        does(mut a, .More(0))
+        does(mut a, .Do(.Remove))
+        a.silent("phone:1")
+        a.silent("phone:2")
+        if sounds { player_at(mut a, "phone:1", 1) }
+        later(mut a, 11_000)
+        later(mut a, 500)
+        later(mut a, 16)
+        let first = if sounds { "Could not play Song 2" } else { "Could not play Song 1" }
+        assert a.undo is .Some(f) && f.says == first
+        if !sounds {
+            later(mut a, 20_000)
+            later(mut a, 500)
+            later(mut a, 16)
+            assert a.undo is .Some(g) && g.says == "Could not play Song 2"
+        }
+    }
+}
+
+test "an artist's page still to be filled keeps where it was to go, with albums of one's own on it" {
+    let a = holding(made(1, 2))?
+    a.go(.Artist("Artist 0"))
+    does(mut a, .Piece(.Albums))
+    let stood = a.stood()
+    let b = holding(made(1, 2))?
+    b.nothing_kept()
+    b.folder_is("Songs", false)
+    b.stand(stood)
+    assert b.go_back() && b.pages[b.pages.len() - 1].to.is_some()
+}
+
+test "a finger on the page on top does not forget where the one under it is to go" {
+    let a = holding([])?
+    a.open_shelf(Shelf { id: "youtube:VLx", kind: "list", name: "Mix" })
+    list_came(mut a)
+    let _ = a.scroll(-900.0)
+    let n = a.pages.len() - 1
+    let was = a.pages[n].list.offset()
+    does(mut a, .Do(.Settings))
+    let stood = a.stood()
+    let b = holding([])?
+    b.nothing_kept()
+    b.folder_is("Songs", false)
+    b.stand(stood)
+    assert b.go_back()
+    b.stay()
+    list_came(mut b)
+    assert b.pages[n].list.offset() == was
 }
 
 test "in Library every album cover in view, four across, is fetched and kept" {

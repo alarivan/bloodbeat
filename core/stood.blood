@@ -1,0 +1,124 @@
+/// Where the screen stood, for one Android makes anew: after another text or display size or language, or when it dropped
+/// the app's screen while the app was away. The pages, how far each is scrolled, and the part of the library. Sheets and
+/// menus do not come back.
+namespace bloodbeat.core
+
+@derive(std.Json)
+struct Stood {
+    part: Part
+    /// The places were put away.
+    away: bool = false
+    /// The words in the search's field.
+    query: str = ""
+    pages: Vec<Stop> = []
+}
+
+@derive(std.Json)
+struct Stop {
+    place: Place
+    /// The first row shown, and how far it was scrolled past; rows have other heights on another screen.
+    row: u64 = 0
+    into: i64 = 0
+    piece: Piece = .Popular
+    whole: bool = false
+    /// What a source's page is of, so that it can be asked for again.
+    shelf: Option<Late> = .None
+}
+
+/// To be written down by the screen that goes.
+pub fn App.stood(a: App) -> str {
+    // One that has not come back there yet keeps what it was to come back to.
+    if a.back is .Some(s) { return std.json.encode<Stood>(s) }
+    let out = Stood { part: a.part, away: a.nav.to == 0.0, query: a.query.value.clone() }
+    for p in a.pages.view_of() {
+        let shelf: Option<Late> = .None
+        if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) {
+            shelf = .Some(Late { kind: s.kind.clone(), id: id.clone(), name: s.name.clone(), by: s.by.clone(), cover: s.cover.clone() })
+        }
+        let was = p.list.shown()
+        let (row, into) = p.to ?? (was.anchor, ui.engine.height_units(-was.top))
+        out.pages.push(Stop { place: p.place.clone(), row, into, piece: p.piece, whole: p.whole, shelf: move shelf })
+    }
+    std.json.encode<Stood>(out)
+}
+
+/// What the screen before this one wrote down; `go_back` goes there.
+pub fn App.stand(mut a: App, data: str) {
+    a.back = try { .Some(std.json.decode<Stood>(data)?) } catch { std.json.Bad { .. } => .None }
+}
+
+/// He did something before it was back there, or before a page had all it had: it stays where he has it.
+pub fn App.stay(mut a: App) {
+    a.back = .None
+    // What he touches is the page on top: those under it still go where they were.
+    let n = a.pages.len()
+    if n > 0 { a.pages[n - 1].to = .None }
+}
+
+/// Goes back there once what the pages show has been told; to be tried after whatever is told. True when it went.
+pub fn App.go_back(mut a: App) -> bool {
+    let .Some(s) = std.mem.replace<Option<Stood>>(mut a.back, .None) else { return false }
+    if !a.ready_for(s) {
+        a.back = .Some(move s)
+        return false
+    }
+    if s.pages.is_empty() { return false }
+    a.restart(s.part, s.pages.view_of()[0].place.clone())
+    for i in 0..s.pages.len() {
+        let stop = s.pages.view_of()[i]
+        if i > 0 {
+            if stop.shelf is .Some(x) && !a.shelves.contains(x.id) {
+                a.shelves.insert(x.id.clone(), Shelf { id: x.id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() })
+            }
+            a.go(stop.place.clone())
+        }
+        let n = a.pages.len() - 1
+        // What it was of may be gone.
+        if a.pages[n].place != stop.place { continue }
+        if stop.place is .Search {
+            // Read from its end, where the best is; the answers come again.
+            a.query.set(s.query.clone(), s.query.len(), s.query.len())
+            a.typed()
+            continue
+        }
+        if a.page_as(stop.place, stop.piece, stop.whole) is .Some(p) {
+            scroll_row(mut p, stop.row, stop.into)
+            // One still waiting for its source is too short yet: it goes there once that has answered.
+            if a.pending(p) { p.to = .Some((stop.row, stop.into)) }
+            a.pages[n] = move p
+        }
+    }
+    if s.away { a.nav = Fold {} }
+    // The player was up: it does not come up again.
+    if of_song(a.top_place()) { a.swing = Fold { at: 1.0, from: 1.0, to: 1.0 } }
+    a.lay()
+    true
+}
+
+/// Whether what these pages show is there: what was written down, the phone's music, and what plays where they are of it.
+fn App.ready_for(a: App, s: Stood) -> bool {
+    if a.width == 0.0 || !a.recalled || (a.reading is .Waiting | .Busy && a.read.is_empty()) { return false }
+    // Also with no folder for them, or a directory gone: `go_back` leaves out what is not there.
+    let casts = a.casts_told && !a.casts.reading
+    if s.part == .Podcasts && !casts { return false }
+    for stop in s.pages.view_of() {
+        if (of_song(stop.place) || s.away) && a.playing is .None { return false }
+        if stop.place is .Cast(_) && !casts { return false }
+    }
+    true
+}
+
+/// Whether more of the page is still to come from a source; one's own of an artist stands there before that has.
+fn App.pending(a: App, p: Page) -> bool {
+    if p.rows.any({ r => r is .Wait || r is .Squares(_) }) { return true }
+    if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) && s.waits { return true }
+    a.wholes.get_view(a.whole_key(p.place)) is .Some(w) && (w.n != 0 || w.asks != 0)
+}
+
+/// Scrolls to this row, so far past its top.
+fn scroll_row(mut p: Page, row: u64, into: i64) {
+    let y: i64 = 0
+    for i in 0..std.num.min<u64>(row, p.rows.len()) { y += ui.engine.height_units(p.talls[i]) }
+    if row < p.rows.len() { y += std.num.min<i64>(into, ui.engine.height_units(p.talls[row])) }
+    let _ = p.list.scroll_to(y)
+}

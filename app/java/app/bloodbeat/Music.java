@@ -2,6 +2,7 @@ package app.bloodbeat;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.UriPermission;
 import android.database.Cursor;
 import android.media.MediaMetadataRetriever;
@@ -22,6 +23,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.nio.file.Files;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.Collator;
@@ -46,11 +48,15 @@ final class Music {
     private static final int READ = 2;
     /** The songs as the player takes them, by their ids. */
     private static volatile Map<String, MediaItem> songs = Map.of();
+    /** Those of a queue taken up again, which {@link #songs} may not have yet, or not now. */
+    private static final Map<String, MediaItem> stood = new ConcurrentHashMap<>();
     /** A newer reading ends the one before it. */
     private static volatile int turn;
 
     // On `thread` only: the folder, and what its files said of themselves, so that only a changed one is opened again.
     private static Uri of;
+    /** The chosen folder could not be read the last time it was looked into. */
+    private static boolean unreadable;
     private static Map<String, JSONObject> known = new ConcurrentHashMap<>();
 
     private record Found(String id, Uri uri, String name, String folder, long changed, String stamp, String beside) {}
@@ -63,15 +69,52 @@ final class Music {
 
     static MediaItem song(String id) {
         MediaItem found = songs.get(id);
+        if (found == null) found = stood.get(id);
         // A song that is gone keeps its place in the queue, so the others keep theirs; it fails to open, and playing stops there.
         return found != null ? found : new MediaItem.Builder().setMediaId(id).setUri("file:///gone").build();
     }
 
+    /**
+     * Before the folder is read: the phone's songs of a queue taken up again, as they were written down with it. False
+     * where no folder is chosen. A reading does not take them away: the queue may be rearranged while the folder is out.
+     */
+    static boolean standIn(Context app, JSONArray queue) {
+        Uri tree = tree(app);
+        if (tree == null) return false;
+        for (int i = 0; i < queue.length(); i++) {
+            JSONObject one = queue.optJSONObject(i);
+            String id = one.optString("id");
+            if (!id.startsWith("phone:")) continue;
+            MediaMetadata.Builder about = new MediaMetadata.Builder().setTitle(one.optString("title")).setArtist(one.optString("artist"));
+            if (!one.optString("cover").isEmpty()) about.setArtworkUri(Uri.parse(one.optString("cover")));
+            stood.put(id, new MediaItem.Builder().setMediaId(id).setUri(DocumentsContract.buildDocumentUriUsingTree(tree, id.substring("phone:".length())))
+                    .setMediaMetadata(about.build()).build());
+        }
+        return true;
+    }
+
     /** The chosen folder; null when none is. */
     static Uri tree(Context app) {
+        // The address is kept here: Android takes the leave away when the folder is renamed or deleted, and it must still
+        // be known that one was chosen.
+        SharedPreferences kept = app.getSharedPreferences("music", Context.MODE_PRIVATE);
+        String chosen = kept.getString("tree", null);
+        if (chosen != null) return Uri.parse(chosen);
+        // Chosen before the address was kept: the leave says which.
         Uri casts = Podcasts.tree(app);
-        return app.getContentResolver().getPersistedUriPermissions().stream().map(UriPermission::getUri)
+        Uri held = app.getContentResolver().getPersistedUriPermissions().stream().map(UriPermission::getUri)
                 .filter(u -> !u.equals(casts)).findFirst().orElse(null);
+        // Renamed or deleted before this version kept the address: what was read of it says which it was.
+        if (held == null) {
+            try {
+                byte[] read = Files.readAllBytes(file(app).getBaseFile().toPath());
+                held = Uri.parse(new JSONObject(new String(read, StandardCharsets.UTF_8)).getString("folder"));
+            } catch (IOException | JSONException e) {
+                // Nothing was ever read: none was chosen.
+            }
+        }
+        if (held != null) kept.edit().putString("tree", held.toString()).apply();
+        return held;
     }
 
     /** From now on the music comes from here, and from nowhere else. */
@@ -80,6 +123,7 @@ final class Music {
         // What was chosen last is what is meant: a podcast folder that holds all of it would leave no music to show.
         if (Podcasts.inside(app, tree, DocumentsContract.getTreeDocumentId(tree))) Podcasts.forget(app);
         resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        app.getSharedPreferences("music", Context.MODE_PRIVATE).edit().putString("tree", tree.toString()).apply();
         Uri casts = Podcasts.tree(app);
         for (UriPermission old : resolver.getPersistedUriPermissions()) {
             if (!old.getUri().equals(tree) && !old.getUri().equals(casts)) {
@@ -100,11 +144,14 @@ final class Music {
         if (!Objects.equals(tree, of)) {
             of = tree;
             known = tree == null ? new ConcurrentHashMap<>() : recall(app, tree);
+            unreadable = false;
         }
         // What has become the podcasts' is not shown even while the folder is read.
         boolean gone = tree != null && known.keySet().removeIf(id -> Podcasts.inside(app, tree, id.substring("phone:".length())));
         String name = tree == null ? "" : name(app, tree);
-        folder(name, tree != null);
+        // One that could not be read is said to be so until it has been.
+        if (unreadable) gone(name);
+        else folder(name, tree != null);
         tell(known, tree == null);
         if (tree == null) {
             file(app).delete();
@@ -112,10 +159,17 @@ final class Music {
         }
         List<String> unread = new ArrayList<>();
         List<Found> files = list(app, tree, mine, unread);
-        // A card taken out, or a newer reading: what was known stays.
+        // A newer reading, or a folder that cannot be read: what was known stays, and the screen says which.
         if (files == null) {
-            if (mine == turn) folder(name, false);
+            if (mine == turn) {
+                unreadable = true;
+                gone(name);
+            }
             return;
+        }
+        if (unreadable) {
+            unreadable = false;
+            folder(name, true);
         }
         Map<String, JSONObject> now = new ConcurrentHashMap<>();
         List<Found> fresh = new ArrayList<>();
@@ -206,7 +260,7 @@ final class Music {
             // Where an MP4 has no date tag, Android gives the time the file was written, in this shape: not the record's year.
             if (year == 0 && !date.matches("\\d{8}T\\d{6}(\\.\\d+)?Z")) year = number(date, 4);
             ms = number(text(r, MediaMetadataRetriever.METADATA_KEY_DURATION), 12);
-            if (r.getEmbeddedPicture() != null) art = Covers.in(f.uri);
+            if (Covers.embedded(r) != null) art = Covers.in(f.uri);
         } catch (IOException | RuntimeException e) {
             // Not a file Android can look into, or not now: it is tried again the next time. The player may still play it.
             stamp = "";
@@ -237,13 +291,22 @@ final class Music {
     }
 
     static String name(Context app, Uri tree) {
+        SharedPreferences names = app.getSharedPreferences("names", Context.MODE_PRIVATE);
         String id = DocumentsContract.getTreeDocumentId(tree);
         try (Cursor c = app.getContentResolver().query(DocumentsContract.buildDocumentUriUsingTree(tree, id), new String[] {Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
-            if (c != null && c.moveToNext() && c.getString(0) != null) return c.getString(0);
+            if (c != null && c.moveToNext() && c.getString(0) != null) {
+                names.edit().putString(tree.toString(), c.getString(0)).apply();
+                return c.getString(0);
+            }
         } catch (RuntimeException e) {
             // Its card is out.
         }
-        return id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
+        // What it was last called: the root of a stick has no name in its address.
+        return names.getString(tree.toString(), id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1));
+    }
+
+    private static void gone(String name) {
+        Phone.tell(Phone.FOLDER, ("2" + name).getBytes(StandardCharsets.UTF_8));
     }
 
     private static void folder(String name, boolean busy) {

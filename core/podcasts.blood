@@ -39,6 +39,8 @@ pub struct Podcasts {
     /// The chosen folder's name; empty when none is.
     pub folder: str = ""
     pub reading: bool = false
+    /// The folder is gone or cannot be read.
+    pub gone: bool = false
     pub dirs: Vec<Dir> = []
     pub episodes: Vec<Episode> = []
 }
@@ -66,6 +68,7 @@ pub fn App.podcasts(mut a: App, text: str) fails { std.json.Bad } {
     // A directory that is gone needs no place in what is remembered; but while they are read, not all are there yet.
     if !casts.reading && !casts.dirs.is_empty() { a.kept.folds.retain({ f => !f.id.starts_with("dir:") || casts.dirs.any({ d => f.id == "dir:${d.id}" }) }) }
     a.casts = move casts
+    a.casts_told = true
     a.count_casts()
     a.lay()
 }
@@ -150,7 +153,9 @@ fn App.cast_rows(a: App, mut p: Page, dir: str, deep: u64) {
 }
 
 /// Why a directory is empty.
-fn App.cast_says(a: App) -> str { if a.casts.folder.is_empty() { "Podcasts have a folder of their own, apart from the music." } else if a.casts.reading { "Reading ${a.casts.folder}" } else { "No episodes here" } }
+fn App.cast_says(a: App) -> str {
+    if a.casts.folder.is_empty() { "Podcasts have a folder of their own, apart from the music." } else if a.casts.gone { unreadable(a.casts.folder) } else if a.casts.reading { "Reading ${a.casts.folder}" } else { "No episodes here" }
+}
 
 /// To the directory of this episode.
 fn App.to_cast(mut a: App, id: str) {
@@ -187,9 +192,7 @@ pub fn App.refused(mut a: App, id: str) {
     a.lay()
     if a.card.to == 0.0 { a.say(.None) }
     a.forget({ u => u.erased is .Some(its) && its == id })
-    // The way back from other removals is not given up for this.
-    if a.undo is .Some(u) && u.takes { return }
-    a.done("Could not be deleted", .None, .None)
+    a.failed("Could not be deleted")
 }
 
 /// Nothing plays any more: the phone lets go of the file it deletes.

@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Eclipse addons on a home network may use plain HTTP. -->
     <application android:label="${label}" android:icon="@drawable/icon" android:theme="@style/App"
-        android:allowBackup="false" android:usesCleartextTraffic="true">
+        android:allowBackup="false" android:dataExtractionRules="@xml/extraction" android:usesCleartextTraffic="true">
         <!-- Blood moves what the keyboard covers; the system must not pan the window as well. -->
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode">
@@ -17,6 +17,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service android:name=".Session" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <!-- Open to the system's media controls and to headsets; who may connect is in Session. -->
+        <service android:name=".Session" android:exported="true" android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".Button" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

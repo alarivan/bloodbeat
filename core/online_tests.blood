@@ -507,6 +507,23 @@ fn on_record(year: u64, second_ms: u64) -> App fails { std.json.Bad } {
     a
 }
 
+test "a source that has nothing is not asked again, and a refused word about an album is" {
+    let a = holding([])?
+    settled(mut a, true, "", [])
+    a.open_shelf(Shelf { id: "youtube:MPx", kind: "album", name: "Empty" })
+    fails(mut a, asked(a, "youtube", "album"), "nothing")
+    does(mut a, .Back)
+    a.open_shelf(Shelf { id: "youtube:MPx", kind: "album", name: "Empty" })
+    assert asked(a, "youtube", "album") == std.u64.MAX && a.says(a.pages[top(a)]) == "Nothing found"
+
+    let b = holding([own(1, "Venus", "Me", 1000)])?
+    b.go(.Album("phone:1"))
+    fails(mut b, asked(b, "deezer", "about"), "refused")
+    does(mut b, .Back)
+    b.go(.Album("phone:1"))
+    assert asked(b, "deezer", "about") != std.u64.MAX
+}
+
 fn abouts_asked(a: App) -> u64 {
     let n: u64 = 0
     for w in a.wishes { if w is .Find(k) && a.questions.get_view(k) is .Some(q) && q.what == "about" { n += 1 } }
@@ -708,6 +725,59 @@ test "a song only a catalogue names is asked of the addons that can find one, af
     assert asked_of(a, "deezer:1")? == ["youtube", "names", "codes"]
 }
 
+test "a queue taken up again asks only the sources that are on now, with the key there is now" {
+    let songs: Vec<bloodbeat.sources.Song> = [far("deezer:1", "Creep", "Radiohead", 1), far("youtube:v", "Nude", "Radiohead", 1)]
+    let kept = std.json.encode<Kept>(Kept { youtube: false, torbox: "new", addons: [Source { addon: finder("names") }, Source { addon: finder("off"), on: false }] })
+    let lines = orders(kept, std.json.encode<Vec<bloodbeat.sources.Song>>(songs)).split("\n")
+    assert lines.len() == 2
+    let first = std.json.decode<bloodbeat.sources.Order>(lines[0])?
+    assert first.song.title == "Creep" && [q.source.clone() for q in first.ask] == ["torbox", "eclipse"] && first.ask[0].key == "new"
+    assert std.json.decode<bloodbeat.sources.Order>(lines[1])?.song.id == "youtube:v"
+    assert orders(kept, "not json") == ""
+}
+
+test "a source switched off takes its hits from Search at once, and one switched on is asked for the words" {
+    let a = holding([own(1, "Venus Phone", "Me", 1000)])?
+    settled(mut a, true, "", [])
+    does(mut a, .Do(.Search))
+    seek(mut a, "venus")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:v", "Venus", "Bananarama", 1)], albums: [bloodbeat.sources.Album { id: "youtube:MPx", title: "Venus", artist: "Bananarama" }] })
+    assert on_page(a, 1) == ["phone:1", "youtube:v"] && a.pages[1].albums.len() == 1
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.YouTube))
+    does(mut a, .Back)
+    assert on_page(a, 1) == ["phone:1"] && a.pages[1].albums.is_empty()
+    // On again: what it said stands, and it is not asked twice.
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.YouTube))
+    does(mut a, .Back)
+    assert on_page(a, 1) == ["phone:1", "youtube:v"] && asked(a, "youtube", "search") == std.u64.MAX
+
+    // One that was off when the words were typed is asked when it comes on; one switched off while out, again.
+    settled(mut a, false, "", [])
+    seek(mut a, "venu")
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.YouTube))
+    let first = asked(a, "youtube", "search")
+    assert first != std.u64.MAX
+    does(mut a, .Set(.YouTube))
+    answer(mut a, first, bloodbeat.sources.Found { songs: [far("youtube:w", "Venus Two", "Bananarama", 1)] })
+    does(mut a, .Set(.YouTube))
+    assert asked(a, "youtube", "search") != std.u64.MAX
+}
+
+test "a source switched off takes its records off an artist's open page" {
+    let a = holding([])?
+    settled(mut a, true, "", [])
+    a.open_shelf(Shelf { id: "youtube:UCs", kind: "artist", name: "Sade" })
+    answer(mut a, asked(a, "youtube", "artist"), bloodbeat.sources.Found { albums: [bloodbeat.sources.Album { id: "youtube:MPp", title: "Promise", artist: "Sade" }] })
+    assert a.pages[top(a)].albums.len() == 1
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.YouTube))
+    does(mut a, .Back)
+    assert a.pages[top(a)].albums.is_empty()
+}
+
 fn bjork_works(mut a: App) {
     let records: Vec<bloodbeat.sources.Album> = [
         bloodbeat.sources.Album { id: "deezer:1", title: "Post", artist: "Björk", year: 1995 }
@@ -836,4 +906,71 @@ test "a catalogue's artist with only similar ones, none of them playable, says w
     answer(mut a, asked(a, "deezer", "artist"), bloodbeat.sources.Found { artists: move them })
     let p = a.pages.view_of()[top(a)]
     assert p.pieces.is_empty() && p.rows.contains(Row.Says) && a.says(p) == "No source that is on can play these."
+}
+
+test "further songs of a source are not lost by switching it off and on" {
+    let a = holding([])?
+    settled(mut a, true, "", [])
+    does(mut a, .Do(.Search))
+    seek(mut a, "venus")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:v", "Venus", "Bananarama", 1)], more: "next" })
+    a.kept.youtube = false
+    a.sources_changed()
+    a.batches[0].missed = "later"
+    assert !a.ask_more() && !a.missed()
+    a.batches[0].missed = ""
+    a.kept.youtube = true
+    a.sources_changed()
+    assert a.ask_more() && asked(a, "youtube", "more") != std.u64.MAX
+}
+
+test "an album of the library whose source was off when its rest came is asked again" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { next: 2, songs: [bloodbeat.sources.Song { id: "youtube:v", title: "Venus", artist: "Bananarama", album: "youtube:MPx", record: "Venus" }] }))
+    a.go(.Album("youtube:MPx"))
+    let n = asked(a, "youtube", "album")
+    assert n != std.u64.MAX
+    a.kept.youtube = false
+    a.sources_changed()
+    answer(mut a, n, bloodbeat.sources.Found { songs: [far("youtube:w", "Venus Two", "Bananarama", 1)] })
+    a.kept.youtube = true
+    a.sources_changed()
+    assert asked(a, "youtube", "album") != std.u64.MAX
+}
+
+test "an awaited artist's page is given up for a menu, a song's sheet and the player put down" {
+    for way in [0u64, 1, 2] {
+        let a = holding([own(1, "Venus", "Me", 1000)])?
+        settled(mut a, true, "", [])
+        does(mut a, .Part(.Songs))
+        a.to_named(bloodbeat.sources.Artist { id: "", name: "Sade" })
+        let n = asked(a, "youtube", "search")
+        if way == 0 { does(mut a, .More(0)) } else if way == 1 { does(mut a, .Fold) } else { a.close_player() }
+        answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UCs", name: "Sade" }] })
+        assert !(a.top_place() is .Far(_))
+    }
+}
+
+test "Search asks an addon added again for its words anew" {
+    let a = holding([])?
+    settled(mut a, false, "", [Source { addon: addon("arch") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "venus")
+    fails(mut a, asked(a, "eclipse", "search"), "nothing")
+    does(mut a, .Do(.Settings))
+    add_arch(mut a)
+    does(mut a, .Back)
+    assert asked(a, "eclipse", "search") != std.u64.MAX
+}
+
+test "an addon that had nothing is asked again once it is added again" {
+    let a = holding([])?
+    does(mut a, .Do(.Settings))
+    add_arch(mut a)
+    a.open_shelf(Shelf { id: "eclipse:arch:al1", kind: "album", name: "Empty" })
+    fails(mut a, asked(a, "eclipse", "album"), "nothing")
+    does(mut a, .Back)
+    add_arch(mut a)
+    a.open_shelf(Shelf { id: "eclipse:arch:al1", kind: "album", name: "Empty" })
+    assert asked(a, "eclipse", "album") != std.u64.MAX
 }

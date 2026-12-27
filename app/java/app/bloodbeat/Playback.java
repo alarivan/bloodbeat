@@ -3,12 +3,14 @@ package app.bloodbeat;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.Timeline;
 import androidx.media3.common.util.Util;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -32,8 +34,18 @@ import java.util.List;
 final class Playback {
     /** How often a playing song says how far it is. */
     private static final int TELL_MS = 500;
+    /** How often a playing song's place is written down. */
+    private static final long KEEP_MS = 10_000;
     private static final Handler main = new Handler(Looper.getMainLooper());
-    private static final Runnable telling = Playback::tell;
+    private static final Runnable telling = Playback::tell, keeping = Playback::keepQueue;
+    private static long kept;
+    /** The song that stood when the queue was taken up, and its length then: the player has it only once it is prepared. */
+    private static String stoodId = "";
+    private static long stoodLength;
+    /** A queue was taken up that may hold what has gone since: it leaves once its folder is read. */
+    private static boolean staleSongs, staleCasts;
+    /** The queue is being taken up: what is written down stays as it is until something changes it. */
+    private static boolean taking;
     private static ExoPlayer player;
     private static Context app;
     private static DefaultMediaSourceFactory local;
@@ -50,6 +62,64 @@ final class Playback {
 
     static void unshuffled(String[] ids) {
         unshuffled = ids;
+        keepSoon();
+    }
+
+    /**
+     * The queue that was left when the app ended, paused where it was. Nothing is prepared: no song is asked for, and
+     * nothing sounds, until Play. Main thread only.
+     */
+    static void restore(Context context) {
+        if (player != null) return;
+        Context on = context.getApplicationContext();
+        Resume.Saved saved = Resume.read(on);
+        if (saved == null) return;
+        boolean phones = Music.standIn(on, saved.songs());
+        JSONArray online = new JSONArray();
+        for (int i = 0; i < saved.songs().length(); i++) {
+            JSONObject song = saved.songs().optJSONObject(i);
+            String id = song.optString("id");
+            if (!cast(id) && !id.startsWith("phone:")) online.put(song);
+        }
+        // Asked only of the sources that are on now, with the key there is now.
+        String[] orders = online.length() == 0 ? new String[0] : Talks.renewed(Kept.now(on), online.toString().getBytes(StandardCharsets.UTF_8));
+        List<String> lines = new ArrayList<>(), ids = new ArrayList<>();
+        int next = 0;
+        for (int i = 0; i < saved.songs().length(); i++) {
+            JSONObject song = saved.songs().optJSONObject(i);
+            String id = song.optString("id"), line = id;
+            if (cast(id)) {
+                if (!Podcasts.standIn(on, id, song.optString("title"), song.optString("artist"))) continue;
+            } else if (id.startsWith("phone:")) {
+                if (!phones) continue;
+            } else {
+                if (next >= orders.length) continue;
+                line = orders[next++];
+            }
+            lines.add(line);
+            ids.add(id);
+        }
+        if (lines.isEmpty()) return;
+        String[] all = ids.toArray(new String[0]);
+        int at = Arrangement.place(all, saved.id(), saved.at());
+        long ms = saved.ms();
+        if (at < 0) {
+            at = Math.max(0, Math.min(saved.at(), all.length - 1));
+            ms = 0;
+        }
+        // Played to its end: Play begins it again, as it would have without the restart.
+        if (saved.length() > 0 && ms >= saved.length()) ms = 0;
+        make(on);
+        unshuffled = saved.order();
+        repeating = saved.repeat();
+        stoodId = all[at];
+        stoodLength = all[at].equals(saved.id()) ? saved.length() : 0;
+        staleSongs = staleCasts = true;
+        taking = true;
+        // An episode goes on from its own mark, which `Podcasts.follow` seeks to.
+        player.setMediaSources(items(lines.toArray(new String[0])), at, cast(all[at]) ? 0 : ms);
+        taking = false;
+        repeatFor(all[at]);
     }
 
     static void start(Context context, String[] songs, int at) {
@@ -160,8 +230,22 @@ final class Playback {
         Podcasts.follow(player);
         player.addListener(new Player.Listener() {
             @Override public void onEvents(Player p, Player.Events events) {
+                if (events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_REPEAT_MODE_CHANGED)) keepPlace();
                 tell();
                 Video.show();
+            }
+
+            @Override public void onTimelineChanged(Timeline timeline, int reason) {
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && !taking) keepSoon();
+            }
+
+            // Without a screen the folders are read once it is played, not for every look at the queue.
+            @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
+                if (play && staleSongs && Phone.screenless()) {
+                    Music.read(app);
+                    Podcasts.read(app);
+                }
             }
 
             @Override public void onMediaItemTransition(MediaItem song, int reason) {
@@ -219,9 +303,38 @@ final class Playback {
         player.clearMediaItems();
     }
 
+    /** One write of the queue for all the changes made to it at once. */
+    private static void keepSoon() {
+        main.removeCallbacks(keeping);
+        main.post(keeping);
+    }
+
+    private static void keepQueue() {
+        if (player == null) return;
+        Resume.queue(app, player, unshuffled);
+        keepPlace();
+    }
+
+    private static void keepPlace() {
+        if (player == null || player.getCurrentMediaItem() == null) return;
+        kept = SystemClock.elapsedRealtime();
+        String id = player.getCurrentMediaItem().mediaId;
+        Resume.place(app, player.getCurrentMediaItemIndex(), id, Math.max(0, player.getCurrentPosition()), length(id), repeating);
+    }
+
+    /** 0 when it is not known. */
+    private static long length(String id) {
+        long length = player.getDuration();
+        if (length != C.TIME_UNSET) return length;
+        return id.equals(stoodId) ? stoodLength : 0;
+    }
+
     /** Swiped away from the recent apps while nothing plays. */
     static void end() {
         main.removeCallbacks(telling);
+        if (main.hasCallbacks(keeping)) keepQueue();
+        else keepPlace();
+        main.removeCallbacks(keeping);
         if (player != null) player.release();
         player = null;
         unshuffled = new String[0];
@@ -229,10 +342,13 @@ final class Playback {
 
     /** The music was read anew: a song no longer on the phone is passed over, as the screen has no name for it. */
     static void read() {
+        if (staleSongs) {
+            staleSongs = false;
+            leave(false);
+        }
         // Counted, as a repeated queue of songs that are all gone would go round for ever.
         int left = player == null ? 0 : player.getMediaItemCount();
-        while (player != null && player.getCurrentMediaItem() != null && !Sound.online(player.getCurrentMediaItem())
-                && !Music.has(player.getCurrentMediaItem().mediaId) && !Podcasts.has(player.getCurrentMediaItem().mediaId)) {
+        while (player != null && player.getCurrentMediaItem() != null && gone(player.getCurrentMediaItem())) {
             if (!player.hasNextMediaItem() || --left <= 0) {
                 clear();
                 break;
@@ -240,6 +356,38 @@ final class Playback {
             player.seekToNextMediaItem();
         }
         shown();
+    }
+
+    /** The podcasts' folder was read. */
+    static void listed() {
+        if (!staleCasts) return;
+        staleCasts = false;
+        leave(true);
+        shown();
+    }
+
+    /** What went while the app was off leaves a queue taken up; the rest stays, also when what stands was the last. */
+    private static void leave(boolean casts) {
+        if (player == null) return;
+        int stands = player.getCurrentMediaItemIndex();
+        for (int i = player.getMediaItemCount() - 1; i >= 0; i--) {
+            MediaItem item = player.getMediaItemAt(i);
+            if (i != stands && cast(item.mediaId) == casts && gone(item)) player.removeMediaItem(i);
+        }
+        MediaItem item = player.getCurrentMediaItem();
+        if (item == null || cast(item.mediaId) != casts || !gone(item)) return;
+        int at = player.getCurrentMediaItemIndex(), count = player.getMediaItemCount();
+        if (count == 1) {
+            clear();
+            return;
+        }
+        // Of the last one, the one before takes the place.
+        if (at == count - 1) player.seekTo(at - 1, 0);
+        player.removeMediaItem(at);
+    }
+
+    private static boolean gone(MediaItem item) {
+        return cast(item.mediaId) ? Podcasts.gone(item.mediaId) : !Sound.online(item) && !Music.has(item.mediaId);
     }
 
     /** A screen drawn anew knows the phone's songs, but not the queue an older screen made, nor its online songs. */
@@ -276,7 +424,6 @@ final class Playback {
             Phone.tell(Phone.NOW, new byte[28]);
             return;
         }
-        long length = player.getDuration();
         boolean on = !Util.shouldShowPlayButton(player);
         boolean waits = player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING;
         byte[] id = song.mediaId.getBytes(StandardCharsets.UTF_8);
@@ -287,11 +434,14 @@ final class Playback {
         // Nothing comes after it; one repeated comes again, and `hasNextMediaItem` does not count that.
         boolean last = player.getRepeatMode() != Player.REPEAT_MODE_ONE && !player.hasNextMediaItem();
         Phone.tell(Phone.NOW, ByteBuffer.allocate(28 + named + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
-                .putLong(Math.max(0, player.getCurrentPosition())).putLong(length == C.TIME_UNSET ? 0 : length)
+                .putLong(Math.max(0, player.getCurrentPosition())).putLong(length(song.mediaId))
                 // Whether it has a picture, decoded or not, rides with whether it plays.
                 .put((byte) ((on ? 1 : 0) | (player.getCurrentTracks().containsType(C.TRACK_TYPE_VIDEO) ? 2 : 0)))
                 .put((byte) (last ? 1 : 0)).put((byte) (waits ? 1 : 0))
                 .put((byte) named).put(source, 0, named).put(id).array());
-        if (player.isPlaying()) main.postDelayed(telling, TELL_MS);
+        if (player.isPlaying()) {
+            if (SystemClock.elapsedRealtime() - kept >= KEEP_MS) keepPlace();
+            main.postDelayed(telling, TELL_MS);
+        }
     }
 }

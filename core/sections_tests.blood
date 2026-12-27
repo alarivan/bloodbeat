@@ -582,3 +582,26 @@ test "Library begins under the clock, and another order or shape is read from it
     does(mut a, .Covers(true))
     assert a.pages[0].list.offset() == 0
 }
+
+test "a screen made anew comes back to the saved songs, the grid and Library's list where they were" {
+    let a = holding(made(40, 1))?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, songs: [far("youtube:s$i", "Saved $i", "B", 1000) for i in 0..30] }))
+    a.go(.Saved)
+    let _ = a.scroll(300.0)
+    let _ = a.scroll(-600.0)
+    let saved = a.pages[1].list.offset()
+    let stood = a.stood()
+    let b = holding(made(40, 1))?
+    let _ = b.recall(a.written())
+    b.stand(stood)
+    assert b.go_back() && b.top_place() is .Saved && b.pages[1].list.offset() == saved
+    // Library read down its list, and by name.
+    does(mut a, .Part(.All))
+    does(mut a, .Sorted(.Name))
+    let _ = a.scroll(-900.0)
+    let at = a.pages[0].list.offset()
+    let c = holding(made(40, 1))?
+    let _ = c.recall(a.written())
+    c.stand(a.stood())
+    assert c.go_back() && c.pages[0].list.offset() == at
+}

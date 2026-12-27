@@ -79,6 +79,20 @@ fn App.orders(a: App, id: str) -> str {
     std.json.encode(bloodbeat.sources.Order { song: move song, ask: move ask })
 }
 
+/// What the player is given for online songs of a queue it takes up again after the app ended, a line each. By what is
+/// written down now: a source switched off since is not asked. `songs` is their JSON.
+pub fn orders(kept: str, songs: str) -> str {
+    let a = App.new()
+    let _ = a.recall(kept)
+    let all = try { std.json.decode<Vec<bloodbeat.sources.Song>>(songs)? } catch { std.json.Bad { .. } => return "" }
+    let lines: Vec<str> = []
+    for t in all {
+        let _ = a.meet(t)
+        lines.push(a.orders(t.id))
+    }
+    std.text.join(lines, "\n")
+}
+
 /// Whom to ask for the sound of a song that is not on the phone, in that order.
 fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
     let id = song.id
@@ -234,18 +248,52 @@ fn App.typing_query(mut a: App) {
 
 fn App.start_search(mut a: App) {
     a.type_at = .None
-    if a.kept.youtube {
+    a.ask_search()
+    a.repage(.Search, false)
+}
+
+/// Asks each source that is on and searches, that has not been asked for these words.
+fn App.ask_search(mut a: App) {
+    if a.kept.youtube && !a.batches.any({ b => b.source == "youtube" }) {
         let n = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: a.search_text.clone() })
         a.batches.push(SearchBatch { n, source: "youtube" })
     }
     let addons = [s.addon.clone() for s in a.kept.addons if s.on && s.addon.searches]
     for addon in addons {
+        if a.batches.any({ b => b.addon is .Some(x) && x.id == addon.id }) { continue }
         let n = a.question(bloodbeat.sources.Question { source: "eclipse", what: "search", text: a.search_text.clone(), addon: .Some(addon.clone()) })
         a.batches.push(SearchBatch { n, source: "eclipse", addon: .Some(addon.clone()) })
     }
-    a.seeks = !a.batches.is_empty()
-    a.repage(.Search, false)
+    a.seeks = a.batches.any({ b => b.n != 0 })
 }
+
+/// A source was switched on or off, added or taken out. What only it could play goes at once, from Search and from the
+/// open pages; one newly there is asked for the words in Search, and for the pages that found it off.
+fn App.sources_changed(mut a: App) {
+    if !a.search_text.is_empty() {
+        // While the words are still being typed, all that are on will be asked.
+        if a.type_at is .None { a.ask_search() }
+        a.merge_hits(false)
+    }
+    let off: Vec<str> = []
+    let albums: Vec<Place> = []
+    for p in a.pages.view_of() {
+        if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) && s.trouble == "off" { off.push(id.clone()) }
+        // The rest of an album of the library may have come while its source was off.
+        if p.place is .Album(_) { albums.push(p.place.clone()) }
+    }
+    for id in off { a.ask_shelf(id) }
+    for place in albums { a.ask_whole(place) }
+    a.lay_anew()
+}
+
+/// Whether the source that was asked for this batch is on.
+fn App.batch_on(a: App, b: SearchBatch) -> bool {
+    hears(a, bloodbeat.sources.Question { source: b.source.clone(), what: "search", addon: b.addon.clone() })
+}
+
+/// Whether something that is on can open what a source has under this id; a name alone is looked for elsewhere.
+fn App.opens(a: App, what: str, id: str) -> bool { id.is_empty() || a.for_source(what, id).is_some() }
 
 fn App.end_of_search(mut a: App, dy: f32) -> bool {
     if !(a.top_place() is .Search) || dy >= 0.0 || a.seeks || a.type_at is .Some(_) { return false }
@@ -254,8 +302,11 @@ fn App.end_of_search(mut a: App, dy: f32) -> bool {
     a.ask_more()
 }
 
-/// Whether a source's further songs did not come.
-fn App.missed(a: App) -> bool { a.batches.any({ b => !b.missed.is_empty() }) }
+/// Whether further songs of a source that is on did not come.
+fn App.missed(a: App) -> bool {
+    for b in a.batches { if !b.missed.is_empty() && a.batch_on(b) { return true } }
+    false
+}
 
 /// Asks the first source that has more for it.
 fn App.ask_more(mut a: App) -> bool {
@@ -263,8 +314,9 @@ fn App.ask_more(mut a: App) -> bool {
         let batch = a.batches.view_of()[i]
         if batch.more.is_empty() { continue }
         let q = bloodbeat.sources.Question { source: batch.source.clone(), what: "more", text: batch.more.clone(), addon: batch.addon.clone() }
-        a.batches[i].more = ""
+        // One switched off keeps what it has left to ask.
         if !hears(a, q) { continue }
+        a.batches[i].more = ""
         let n = a.question(move q)
         a.batches[i].n = n
         a.seeks = true
@@ -326,11 +378,13 @@ fn App.merge_hits(mut a: App, more: bool) {
     out.albums = own.albums.clone()
     out.artists = own.artists.clone()
     for batch in a.batches {
-        if !batch.more.is_empty() && out.more.is_empty() { out.more = batch.more.clone() }
-        merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, batch.found.songs)
-        for x in batch.found.albums { if !out.albums.any({ y => y.id == x.id }) { out.albums.push(x.clone()) } }
-        for x in batch.found.artists { if !out.artists.any({ y => y.id == x.id }) { out.artists.push(x.clone()) } }
-        for x in batch.found.lists { if !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
+        // Of one that is off, only what another that is on can play or open.
+        let on = a.batch_on(batch)
+        if on && !batch.more.is_empty() && out.more.is_empty() { out.more = batch.more.clone() }
+        merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, [s.clone() for s in batch.found.songs if on || (a.places.lookup(s.id) is .Some(i) && a.playable(i))])
+        for x in batch.found.albums { if (on || a.opens("album", x.id)) && !out.albums.any({ y => y.id == x.id }) { out.albums.push(x.clone()) } }
+        for x in batch.found.artists { if (on || (!x.id.is_empty() && a.opens("artist", x.id))) && !out.artists.any({ y => y.id == x.id }) { out.artists.push(x.clone()) } }
+        for x in batch.found.lists { if (on || a.opens("list", x.id)) && !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
     }
     a.hits = move out
     a.rank(folded, old, more)
@@ -345,8 +399,11 @@ fn App.receive_search(mut a: App, i: u64, q: bloodbeat.sources.Question, answer:
             if answer.found.more != q.text || q.what != "more" { a.batches[i].more = answer.found.more.clone() }
             append_hits(mut a.batches[i].found, answer.found)
         }
+        a.batches[i].n = 0
+    } else {
+        // Switched off while it was out: it is asked anew when it is on again.
+        let _ = a.batches.remove(i) catch { std.NotFound { .. } => return }
     }
-    a.batches[i].n = 0
     a.seeks = a.batches.any({ b => b.n != 0 })
     a.found(q.what == "more")
 }
@@ -640,11 +697,10 @@ fn App.ask_about(mut a: App, place: Place) {
     let _ = a.question(bloodbeat.sources.Question { source: "deezer", what: "about", text: move id, song: .Some(move song) })
 }
 
-/// A failure says nothing; without a connection it is asked again at the next opening.
+/// A failure says nothing, and it is asked again at the next opening; what the catalogue has not got is not.
 fn App.receive_about(mut a: App, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
-    if answer.trouble == "offline" { let _ = a.abouts.shift_remove(q.text); return }
+    if !answer.trouble.is_empty() && answer.trouble != "nothing" { let _ = a.abouts.shift_remove(q.text); return }
     let .Some(said) = answer.found.about else { return }
-    if !a.abouts.contains(q.text) { return }
     a.abouts.insert(q.text.clone(), said.clone())
     a.repage(.Album(q.text.clone()), false)
     a.repage(.Far(q.text.clone()), false)
@@ -873,7 +929,7 @@ fn App.to_named(mut a: App, x: bloodbeat.sources.Artist) {
         if a.artist_question is .Some(old) { let _ = a.questions.remove(old) }
         a.artist_question = .Some(n)
     } else if a.artists.any({ y => y.name == name }) { a.go(.Artist(name)) }
-    else { a.done("No page for $name", .None, .None) }
+    else { a.failed("No page for $name") }
 }
 
 fn App.receive(mut a: App, n: u64, text: str) {
@@ -894,7 +950,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
         let name = s.1.clone()
         a.sought = .None
         if hears(a, q) && answer.trouble.is_empty() && !answer.found.artists.is_empty() { a.play_shelf(artist_shelf(answer.found.artists[0])) }
-        else { a.done("Could not play $name", .None, .None) }
+        else { a.failed("Could not play $name") }
         return
     }
     if q.what == "about" { return a.receive_about(q, answer) }
@@ -903,7 +959,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
     if a.artist_question == .Some(n) {
         a.artist_question = .None
         if hears(a, q) && answer.trouble.is_empty() && !answer.found.artists.is_empty() { a.open_shelf(artist_shelf(answer.found.artists[0])) }
-        else { a.done("No page for ${q.text}", .None, .None) }
+        else { a.failed("No page for ${q.text}") }
         return
     }
     if q.what == "check" && a.key_question == .Some(n) {
@@ -911,9 +967,9 @@ fn App.receive(mut a: App, n: u64, text: str) {
         if answer.trouble.is_empty() || answer.trouble == "offline" {
             a.kept.torbox = q.key.clone()
             a.wishes.push(.Keep)
-            // What the pages offer goes by the sources that are on: each change of those lays them anew.
-            a.lay_anew()
-        } else { a.done("That key does not work", .None, .None) }
+            // What the pages offer goes by the sources that are on.
+            a.sources_changed()
+        } else { a.failed("That key does not work") }
         return
     }
     if q.what == "manifest" {
@@ -926,9 +982,20 @@ fn App.receive(mut a: App, n: u64, text: str) {
             a.forget({ u => u.addon is .Some(gone) && gone.1.addon.id == addon.id })
             a.wishes.push(.Keep)
             a.forget_catalogs(addon.id)
+            // With another address it may have what it had not.
+            let its = [k.clone() for k in a.shelves.keys_view() if bloodbeat.sources.eclipse.parts(k) is .Some((of, _)) && of == addon.id]
+            for key in its {
+                if a.shelves.remove(key) is .Some(s) {
+                    if s.trouble == "nothing" { s.trouble = "off" }
+                    a.shelves.insert(key.clone(), move s)
+                }
+            }
             a.home_laid_anew()
-            a.lay_anew()
-        } else { a.done("No addon there", .None, .None) }
+            // And Search asks it anew.
+            for b in a.batches { if b.n != 0 && b.addon is .Some(x) && x.id == addon.id { let _ = a.questions.remove(b.n) } }
+            a.batches.retain({ b => !(b.addon is .Some(x) && x.id == addon.id) })
+            a.sources_changed()
+        } else { a.failed("No addon there") }
         return
     }
     if a.loading.lookup(q.text) == .Some(n) { a.receive_shelf(q, answer) }
@@ -939,7 +1006,7 @@ fn App.trouble_on(a: App, p: Page) -> str {
     let trouble = "nothing"
     if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) { trouble = s.trouble.clone() }
     if p.place is .Search {
-        for b in a.batches { if !b.trouble.is_empty() && b.trouble != "nothing" && trouble != "offline" { trouble = b.trouble.clone() } }
+        for b in a.batches { if a.batch_on(b) && !b.trouble.is_empty() && b.trouble != "nothing" && trouble != "offline" { trouble = b.trouble.clone() } }
     }
     trouble
 }
@@ -952,6 +1019,7 @@ fn App.says(a: App, p: Page) -> str {
     if p.place is .Artist(_) || (a.artist_page(p.place) && !p.songs.is_empty()) { return "The rest of this artist could not be fetched." }
     if p.place is .Search && a.missed() { return "More songs could not be fetched." }
     if p.place is .Search && !a.ranked.is_empty() { return "No source answered. This is what you have yourself." }
+    if p.place is .Library | .Home && a.reading == .Gone { return unreadable(a.folder) }
     if p.place is .Home { return "What you play will stand here. Start with the music you have, or search online." }
     if p.place is .Library {
         return if a.reading == .Waiting { "" } else if a.folder.is_empty() { "Nothing here yet. Bloodbeat only sees the folder you choose." } else if a.reading == .Busy { "Reading ${a.folder}" } else if a.phone_count == 0 { "No music in ${a.folder}" } else { "Nothing here yet" }
@@ -964,10 +1032,15 @@ fn App.says(a: App, p: Page) -> str {
     }
 }
 
+fn unreadable(folder: str) -> str { "Cannot read $folder. Was it moved, or its card taken out?" }
+
 /// What a tap can do about it, in words with a sign; no words when nothing can.
 fn App.remedy(a: App, p: Page) -> (str, Sign) {
-    if p.place is .Library && a.part == .Podcasts { return if a.casts.folder.is_empty() { ("Choose a podcast folder", .Folder) } else { ("", .Folder) } }
+    if p.place is .Cast(_) || (p.place is .Library && a.part == .Podcasts) {
+        return if a.casts.folder.is_empty() { ("Choose a podcast folder", .Folder) } else if a.casts.gone { ("Choose it again", .Folder) } else { ("", .Folder) }
+    }
     if p.place is .Library | .Home {
+        if a.reading == .Gone { return ("Choose it again", .Folder) }
         if a.reading != .Done || a.phone_count > 0 { return ("", .Folder) }
         return (if a.folder.is_empty() { "Choose your music folder" } else { "Choose another folder" }, .Folder)
     }
@@ -991,7 +1064,7 @@ fn App.retry(mut a: App) {
     } else if place is .Artist(_) {
         a.ask_whole(place)
         a.repage(place, false)
-    } else { a.wishes.push(if a.part == .Podcasts { .AskPodcasts } else { .Ask }) }
+    } else { a.wishes.push(if a.part == .Podcasts || place is .Cast(_) { .AskPodcasts } else { .Ask }) }
 }
 
 fn App.set_option(mut a: App, value: Setting) {
@@ -1000,11 +1073,13 @@ fn App.set_option(mut a: App, value: Setting) {
     match value {
         .Folder => a.wishes.push(.Ask)
         .Podcasts => a.wishes.push(.AskPodcasts)
-        .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep); a.lay() }
+        .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep); a.sources_changed() }
         .Similar => a.act(.Continue)
         .LeftHand => { a.kept.left = !a.kept.left; a.wishes.push(.Keep) }
-        .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep); a.lay() }
+        .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep); a.sources_changed() }
         .TorBox | .NewAddon => {
+            // A key is hidden as a password is: masked, without suggestions, and not read out.
+            a.field.keyboard = if value == .TorBox { .Password } else { .Link }
             a.field.set("", 0, 0)
             a.rise()
             a.naming = .Some(Naming { what: if value == .TorBox { .Key } else { .Address }, list: .None, songs: [] })
@@ -1016,7 +1091,7 @@ fn App.submit_source(mut a: App, what: Typing, text: str) {
     if what == .Key {
         if a.key_question is .Some(n) { let _ = a.questions.remove(n); a.key_question = .None }
         if text.is_empty() {
-            if !a.kept.torbox.is_empty() { a.kept.torbox = ""; a.wishes.push(.Keep); a.lay() }
+            if !a.kept.torbox.is_empty() { a.kept.torbox = ""; a.wishes.push(.Keep); a.sources_changed() }
         } else {
             let n = a.question(bloodbeat.sources.Question { source: "torbox", what: "check", key: text.clone() })
             a.key_question = .Some(n)
@@ -1025,7 +1100,7 @@ fn App.submit_source(mut a: App, what: Typing, text: str) {
         let address = if text.contains("://") { text.clone() } else { "https://$text" }
         if bloodbeat.sources.eclipse.addon(address) is .Some(addon) {
             let _ = a.question(bloodbeat.sources.Question { source: "eclipse", what: "manifest", text: address.clone(), addon: .Some(addon.clone()) })
-        } else { a.done("No addon there", .None, .None) }
+        } else { a.failed("No addon there") }
     }
     a.shut_now()
 }
@@ -1037,7 +1112,7 @@ fn App.remove_addon(mut a: App, i: u64) {
     a.shut_now()
     a.wishes.push(.Keep)
     // Its catalogs leave Home too.
-    a.lay()
+    a.sources_changed()
 }
 
 /// What the held song's sheet saves: a song that is not on the phone.

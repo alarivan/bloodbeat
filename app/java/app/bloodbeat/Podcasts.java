@@ -57,10 +57,14 @@ final class Podcasts {
     private static volatile Context app;
     /** A newer reading ends the one before it. */
     private static volatile int turn;
+    /** What {@link #items} holds is all there is. */
+    private static volatile boolean listed;
     private static volatile String folder = "";
     /** The episodes as the player takes them, and their lengths, by their ids. */
     private static volatile Map<String, MediaItem> items = Map.of();
     private static volatile Map<String, Long> lengths = Map.of();
+    /** Those of a queue taken up again, which {@link #items} may not have yet, or not now. */
+    private static final Map<String, MediaItem> stood = new ConcurrentHashMap<>();
     /** Where each was left, or {@link Rules#HEARD}; loaded when first asked for. */
     private static Map<String, Long> marks;
     /**
@@ -108,6 +112,8 @@ final class Podcasts {
     private static List<Episode> episodes = List.of();
     private static Map<String, Length> measured = new HashMap<>();
     private static boolean reading;
+    /** The folder could not be read the last time. */
+    private static boolean unreadable;
     private static String told = "";
 
     private Podcasts() {}
@@ -126,7 +132,9 @@ final class Podcasts {
      */
     static boolean choose(Context context, Intent chosen) {
         Uri tree = chosen.getData(), old = tree(context), music = Music.tree(context);
-        if (music != null && Objects.equals(music.getAuthority(), tree.getAuthority())
+        // One that is gone, its leave with it, holds nothing any more.
+        boolean held = context.getContentResolver().getPersistedUriPermissions().stream().anyMatch(p -> p.getUri().equals(music));
+        if (held && Objects.equals(music.getAuthority(), tree.getAuthority())
                 && Rules.within(DocumentsContract.getTreeDocumentId(tree), DocumentsContract.getTreeDocumentId(music))) return false;
         ContentResolver resolver = context.getContentResolver();
         resolver.takePersistableUriPermission(tree, chosen.getFlags() & BOTH);
@@ -170,8 +178,25 @@ final class Podcasts {
         return items.containsKey(id);
     }
 
+    /** Not in the folder that was read; one not read yet, or not readable, says nothing of what is in it. */
+    static boolean gone(String id) {
+        return listed && !items.containsKey(id);
+    }
+
+    /** Before the folder is read: an episode of a queue taken up again. False where no folder is chosen. */
+    static boolean standIn(Context context, String id, String title, String artist) {
+        // The player's marks ask it for the file's size before anything is read.
+        app = context.getApplicationContext();
+        Uri tree = tree(context);
+        if (tree == null) return false;
+        stood.put(id, new MediaItem.Builder().setMediaId(id).setUri(uri(tree, id))
+                .setMediaMetadata(new MediaMetadata.Builder().setTitle(title).setArtist(artist).build()).build());
+        return true;
+    }
+
     static MediaItem item(String id) {
         MediaItem found = items.get(id);
+        if (found == null) found = stood.get(id);
         // One that is gone keeps its place in the queue and fails to open.
         return found != null ? found : new MediaItem.Builder().setMediaId(id).setUri("file:///gone").build();
     }
@@ -187,6 +212,8 @@ final class Podcasts {
         Uri tree = tree(app);
         if (!Objects.equals(tree, of)) {
             of = tree;
+            listed = false;
+            unreadable = false;
             dirs = List.of();
             episodes = List.of();
             measured = tree == null ? new HashMap<>() : recall(app, tree);
@@ -194,7 +221,10 @@ final class Podcasts {
         folder = tree == null ? "" : Music.name(app, tree);
         reading = tree != null && episodes.isEmpty();
         tell(app, true);
-        if (tree == null) return;
+        if (tree == null) {
+            listed = true;
+            return;
+        }
         List<Dir> foundDirs = new ArrayList<>();
         List<Episode> found = new ArrayList<>();
         // A card taken out, or the leave gone: the list is empty, and what was kept stays.
@@ -203,7 +233,10 @@ final class Podcasts {
         dirs = read ? foundDirs : List.of();
         episodes = read ? found : List.of();
         reading = false;
+        unreadable = !read;
         tell(app, false);
+        listed = read;
+        if (read) main.post(Playback::listed);
         ArrayDeque<Episode> left = new ArrayDeque<>();
         for (Episode e : episodes) {
             Length known = measured.get(e.id);
@@ -311,7 +344,7 @@ final class Podcasts {
                 found.put(e.id, new MediaItem.Builder().setMediaId(e.id).setUri(uri(of, e.id))
                         .setMediaMetadata(new MediaMetadata.Builder().setTitle(e.title).setArtist(names.getOrDefault(e.dir, folder)).build()).build());
             }
-            all = new JSONObject().put("folder", folder).put("reading", reading).put("dirs", in).put("episodes", list).toString();
+            all = new JSONObject().put("folder", folder).put("reading", reading).put("gone", unreadable).put("dirs", in).put("episodes", list).toString();
         } catch (JSONException e) {
             throw new AssertionError(e);
         }

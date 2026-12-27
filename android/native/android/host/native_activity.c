@@ -137,6 +137,9 @@ typedef struct BloodAndroidHost {
     bool                        wants_frame;
     bool                        frame_posted;
     bool                        retry;
+    // Bloodbeat's own, not in Blood 0.0.22: see `view_event` in view_jni.inc.
+    uint8_t                     remakes;
+    int64_t                     remake_ns;
     bool                        window_focused;
     bool                        wants_keyboard;
     bool                        keyboard_open;

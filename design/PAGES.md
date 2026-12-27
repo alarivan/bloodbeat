@@ -27,6 +27,9 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   says the kind. A playlist shows four of its covers.
 - **The foot,** from its top: what can be done with the page; what plays; the places. What plays and the places are always there.
   The search has its field over what plays.
+- **A screen made anew is where the last one was** (27 December 2026): after another text size, display size or language, or
+  when Android dropped the screen while the app was away, the same page stands there, scrolled as it was, an open player open.
+  Sheets and menus do not come back.
 - **The places,** each with its sign and its word: Home, Search, Library, Songs, More. The one one is at is white with its sign filled; a
   page gone into belongs to the place it was opened from. The app begins with Home.
 - **What can be done with the page** has a row of its own over what plays, only on pages that were gone into: Back, Save or Saved
@@ -64,7 +67,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   - **Removals add up:** songs out of playlists and the queue, playlists, episodes, addons and what was taken out of the library.
     "2 removed", ten seconds from the last, and one Undo brings all of them back to where they were. Anything else done takes the
     card's place, and they stay done.
-  - What cannot be taken back is said on the same card, without Undo and for six seconds; a failure has a red mark.
+  - What cannot be taken back is said on the same card, without Undo and for six seconds; a failure has a red mark. A failure
+    never takes a way back away: it is said once that has gone. Under a sheet its time runs only once the sheet is shut.
   - **One exception, the owner's wish (27 December 2026): taking something out of Recent on Search has no card and no Undo.**
 - **There is always a picture:** where a song has no cover, or it has not come yet, a note stands in its place, a microphone for an
   episode. While an episode plays, a small microphone stands after the folder's name and in the player before "From …", with no word
@@ -81,6 +85,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   the place of its number, and its name in the page's colour.
 - **An artist's name opens the artist's page wherever it stands:** in the player, on what plays, in the lists, on albums and under
   their covers. Back returns. Where there are several, a sheet offers them. In a list the rest of the row still plays the song.
+  Where the page has to be looked for at a source and he goes on to something else meanwhile, it does not open over that.
 - Each song has three dots beside it (48 dp wide, as tall as its row; "Options for" and its title to a screen reader), except
   what plays on top of Up next when it leads nowhere and what stands in Recent, where there is a cross instead. The dots bring up
   its sheet: to the artist, to the album, out of this playlist or the queue, Save, Add to list, Play next. Holding a song opens
@@ -224,6 +229,11 @@ is 488 dp wide they stand in one row.
 - The player comes up from the bottom edge and goes back down, over the page it was opened from, in a third of a second,
   however it is opened or shut. A slide up on what plays brings it with the finger, and a slide down on the cover, the names
   or the rows takes it; let go, it goes on or back. The cover goes with the finger sideways, to the song before or after.
+- **The queue stays** when the app ends or the phone restarts (27 December 2026): the songs, the one that plays and where in it,
+  their mixed order and repeat. It stands paused there, in the player and in Android's media controls, and never starts to
+  sound by itself. Play on a headset, a car or in the controls goes on from there, also with the app not running; only Android's
+  own "Force stop" keeps it silent until the app is opened. A song from a source is asked for only when Play is pressed, of the
+  sources that are on by then. Songs that have gone from the phone meanwhile leave the queue, the rest stays.
 - Previous goes to the start of the song, or to the song before within its first three seconds. A slide always changes song.
 - Shuffle mixes what comes after the song that plays. With Repeat All every other song comes again, so it mixes all of them,
   the played ones too (27 December 2026): the one playing goes to the top of Up next and all that come are under it. Repeat All
@@ -244,6 +254,9 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
   address. A held one can be removed, with Undo. The separate Podcast folder needs write access for episode deletion.
 - **The app never looks for music on the phone.** It has none until a folder is chosen, in Android's own list of folders,
   and sees nothing outside it. A part of the library with nothing in it has a button for it.
+- **A folder that is gone or cannot be read says so** (27 December 2026): Songs and Library say "Cannot read …" with "Choose
+  it again" over what was read last, Podcasts in place of its episodes, Settings in the folder's row. Nothing kept is thrown
+  away, and it all works again once the folder can be read. A folder that is only slow is not gone.
 - This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), and Left
   hand (off: the right hand). Not built: Computer (when the library last synced; a tap syncs), Download on Wi-Fi only (on).
 - **Left hand** mirrors the screen at once, for every page, and stays so: the page's actions, what plays, the places and More, the

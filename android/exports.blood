@@ -60,7 +60,8 @@ const FOUND: i32 = 5
 const SILENT: i32 = 6
 /// The player's queue, for a screen that did not make it: `bloodbeat.core.Queued` as JSON.
 const QUEUED: i32 = 7
-/// The folder the music comes from: `1` while it is being read, else `0`, then its name; no name when none is chosen.
+/// The folder the music comes from: `1` while it is being read, `2` when it cannot be, else `0`, then its name; no name when
+/// none is chosen.
 const FOLDER: i32 = 8
 /// The podcasts' folder: `bloodbeat.core.Podcasts` as JSON.
 const PODCASTS: i32 = 9
@@ -114,16 +115,24 @@ pub fn jni_on_load(vm: u64, _reserved: u64) -> i32 {
 }
 
 @export("blood_android_open")
-pub fn open(_snapshot: [u8]) -> u64 {
-    std.hot.box_new<Phone>(Phone { app: bloodbeat.core.App.new(), surface: ui.android.Surface.new<bloodbeat.core.Msg>(512, .Dark) })
+pub fn open(snapshot: [u8]) -> u64 {
+    let app = bloodbeat.core.App.new()
+    if snapshot.len() > 0 { app.stand(std.text.from_utf8_slice(snapshot) ?? "") }
+    std.hot.box_new<Phone>(Phone { app: move app, surface: ui.android.Surface.new<bloodbeat.core.Msg>(512, .Dark) })
 }
 
 @export("blood_android_close")
 pub fn close(handle: u64) -> bool { std.hot.try_box_drop<Phone>(handle) }
 
-/// Nothing is worth keeping yet.
+/// Where the screen stands, for the next one; its size when `out` has no room.
 @export("blood_android_snapshot")
-pub fn snapshot(_handle: u64, mut _out: [u8]) -> u64 { 0 }
+pub fn snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(p) = std.hot.try_box_take<Phone>(handle) else { return 0 }
+    defer { std.hot.box_put<Phone>(handle, move p) }
+    let all = std.bytes.of_str(p.app.stood())
+    if out.len() >= all.len() { for i in 0..all.len() { out[i] = all[i] } }
+    all.len()
+}
 
 /// What a screen reader finds on the screen; its size when `out` has no room.
 @export("blood_android_reader")
@@ -163,7 +172,8 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             if a == NOW { playing(mut p, text) }
             if a == KEPT { kept(mut p, text) }
             if a == FOLDER && text.len() > 0 {
-                p.app.folder_is(std.text.from_utf8_slice(text[1..text.len()]) ?? "", text[0] == '1')
+                let name = std.text.from_utf8_slice(text[1..text.len()]) ?? ""
+                if text[0] == '2' { p.app.folder_gone(name) } else { p.app.folder_is(name, text[0] == '1') }
                 p.surface.inner.window.invalidate()
             }
             if a == PODCASTS {
@@ -211,6 +221,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
         } else if kind == ui.android.EV_ACCESS {
             let _ = p.surface.reader_enabled(ev)
         } else if kind == ui.android.EV_ACCESS_ACTION {
+            p.app.stay()
             if mods == ui.android.SCROLL_FORWARD || mods == ui.android.SCROLL_BACKWARD {
                 if p.app.turn(mods == ui.android.SCROLL_FORWARD) { p.surface.inner.window.invalidate() }
             }
@@ -219,6 +230,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
         } else if kind == ui.android.EV_SUBMIT {
             submit(mut p, text)
         } else if kind != ui.android.EV_PINCH && kind != ui.android.EV_TEXT_SCALE {
+            if kind == ui.engine.EV_DOWN || kind == ui.engine.EV_KEY { p.app.stay() }
             if kind == ui.engine.EV_DOWN || kind == ui.engine.EV_MOVE || kind == ui.engine.EV_UP { p.app.x = a.to_f32() / 16.0 }
             let typed = p.surface.inner.window.focused() == bloodbeat.core.query_id()
             // The keyboard goes with the finger's lift or its first scroll: the page may move then, not under the finger.
@@ -267,6 +279,8 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 for key in p.app.wanted() { Bridge.cover(std.bytes.of_str(key)) }
             }
         }
+        // A screen made anew goes back where the one before stood, once it is told what its pages show.
+        if p.app.go_back() { p.surface.inner.window.invalidate() }
         for wish in p.app.wishes {
             match wish {
                 .Start(at) => Bridge.start(lines(p.app, p.app.queue), at)
@@ -447,6 +461,13 @@ fn opening(data: [u8]) -> Talking {
 @export("bloodbeat_talk_open")
 pub fn talk_open(question: [u8]) -> u64 {
     std.hot.box_new<Talking>(opening(question))
+}
+
+/// The orders of online songs for a player that takes up a queue again, to be read with `says` like a talk's.
+@export("bloodbeat_talk_orders")
+pub fn talk_orders(kept: [u8], songs: [u8]) -> u64 {
+    let lines = bloodbeat.core.orders(std.text.from_utf8_slice(kept) ?? "", std.text.from_utf8_slice(songs) ?? "")
+    std.hot.box_new<Talking>(Talking { talk: .None, says: std.bytes.of_str(lines) })
 }
 
 @export("bloodbeat_talk_says")

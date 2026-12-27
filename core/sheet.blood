@@ -262,11 +262,12 @@ fn naming(a: App, mut v: ui.View<Msg>, n: Naming, look: Look) {
             let key = v.style(ui.Style { bg: fill(look.ink.key), radius: CORNER })
             v.stack("done", ui.Box { w: .Fixed(DONE), h: .Fixed(KEY), style: key }) { mut v =>
                 let word = ink(mut v, look.ink.on_key, T_NAME, ui.FACE_SEMIBOLD, .Center)
+                let says = match n.what { .Address => "Add", .Name => if n.list is .Some(_) { "Save" } else { "Make" }, _ => "Save" }
                 v.col("mark", ui.Box { h: .Fixed(KEY), justify: .Center }) { mut v =>
-                    v.text_box("says", match n.what { .Address => "Add", .Name => if n.list is .Some(_) { "Save" } else { "Make" }, _ => "Save" }, .Fill, .Fixed(L_NAME), word)
+                    v.text_box("says", says, .Fill, .Fixed(L_NAME), word)
                 }
                 v.decorative()
-                v.button_box("press", "Done", .Fixed(DONE), .Fixed(KEY), look.press, .Named)
+                v.button_box("press", says, .Fixed(DONE), .Fixed(KEY), look.press, .Named)
             }
         }
     }
@@ -276,7 +277,8 @@ fn naming(a: App, mut v: ui.View<Msg>, n: Naming, look: Look) {
 fn name_field(a: App, mut v: ui.View<Msg>, look: Look) {
     let bottom = a.bottom + SHEET_END + (TYPED - KEY) / 2.0 - (a.full() - a.out())
     let pad = a.sided(SIDES + 10.0, 0.0, SIDES + DONE + 2.0 * PAD, std.num.max<f32>(bottom, 0.0))
-    v.col("naming", ui.Box { h: .Fill, justify: .End, pad }) { mut v => editor(mut v, a.field, "name", "Name") }
+    let label = if a.naming is .Some(n) && n.what == .Key { "TorBox key" } else if a.naming is .Some(n) && n.what == .Address { "Address" } else { "Name" }
+    v.col("naming", ui.Box { h: .Fill, justify: .End, pad }) { mut v => editor(mut v, a.field, "name", label) }
     if a.field.value.is_empty() { field_hint(mut v, a.field, pad, if a.naming is .Some(n) && n.what == .Address { "https://" } else { "" }, look) }
 }
 

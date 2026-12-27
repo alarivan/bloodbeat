@@ -5,18 +5,43 @@ import android.content.Context;
 import android.content.Intent;
 
 import androidx.media3.common.ForwardingSimpleBasePlayer;
+import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.Util;
 import androidx.media3.session.CacheBitmapLoader;
+import androidx.media3.session.MediaLibraryService;
 import androidx.media3.session.MediaSession;
-import androidx.media3.session.MediaSessionService;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 
-/** Keeps the music going outside the app, with its notification, the lock screen's controls and the buttons of headsets. */
-public final class Session extends MediaSessionService {
-    private MediaSession session;
+/**
+ * Keeps the music going outside the app, with its notification, the lock screen's controls and the buttons of headsets.
+ * A library service only so that Android's media controls offer it again after a restart of the phone.
+ */
+public final class Session extends MediaLibraryService {
+    private MediaLibrarySession session;
+
+    /** Other apps may not look into the queue; the system, headsets, cars and the notification may. */
+    private final MediaLibrarySession.Callback callback = new MediaLibrarySession.Callback() {
+        @Override public ListenableFuture<MediaSession.ConnectionResult> onConnectAsync(MediaSession to, MediaSession.ControllerInfo from) {
+            boolean known = from.isTrusted() || from.getPackageName().equals(getPackageName());
+            return Futures.immediateFuture(known ? new MediaSession.ConnectionResult.AcceptedResultBuilder(to, from).build()
+                    : MediaSession.ConnectionResult.reject());
+        }
+
+        /** Asked after a restart, for what the media controls show before it is played. */
+        @Override public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(MediaSession of,
+                MediaSession.ControllerInfo from, boolean forPlayback) {
+            Player player = of.getPlayer();
+            MediaItem item = player.getCurrentMediaItem();
+            if (item == null) return Futures.immediateFailedFuture(new UnsupportedOperationException());
+            // A library's items say what they are.
+            MediaItem said = item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setIsBrowsable(false).setIsPlayable(true).build()).build();
+            return Futures.immediateFuture(new MediaSession.MediaItemsWithStartPosition(ImmutableList.of(said), 0, player.getCurrentPosition()));
+        }
+    };
 
     static void begin(Context context) {
         context.startService(new Intent(context, Session.class));
@@ -24,11 +49,19 @@ public final class Session extends MediaSessionService {
 
     @Override public void onCreate() {
         super.onCreate();
-        // A process started anew has no music to go on with.
-        if (Playback.player() == null) return;
+        // A process started anew takes up the queue that was left.
+        Playback.restore(this);
+        open();
+    }
+
+    /** The session, once there is a player: a service only bound may have been made before there was one. */
+    private void open() {
+        if (session != null || Playback.player() == null) return;
         PendingIntent back = PendingIntent.getActivity(this, 0, getPackageManager().getLaunchIntentForPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE);
-        session = new MediaSession.Builder(this, outside(Playback.player())).setSessionActivity(back)
+        session = new MediaLibrarySession.Builder(this, outside(Playback.player()), callback).setSessionActivity(back)
                 .setBitmapLoader(new CacheBitmapLoader(Covers.forSession(this))).build();
+        // One that stands paused and was not played yet is in the controls too.
+        setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_ALWAYS);
         addSession(session);
     }
 
@@ -53,11 +86,12 @@ public final class Session extends MediaSessionService {
         };
     }
 
-    @Override public MediaSession onGetSession(MediaSession.ControllerInfo controller) {
+    @Override public MediaLibrarySession onGetSession(MediaSession.ControllerInfo controller) {
         return session;
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        open();
         super.onStartCommand(intent, flags, startId);
         if (session == null) stopSelf();
         return START_NOT_STICKY;
@@ -72,9 +106,12 @@ public final class Session extends MediaSessionService {
     }
 
     @Override public void onDestroy() {
-        if (session != null) session.release();
-        session = null;
-        Playback.end();
+        // One that was only looked at, before there was a player, has none to end.
+        if (session != null) {
+            session.release();
+            session = null;
+            Playback.end();
+        }
         super.onDestroy();
     }
 }
