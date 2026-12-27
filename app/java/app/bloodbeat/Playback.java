@@ -165,6 +165,8 @@ final class Playback {
             }
 
             @Override public void onMediaItemTransition(MediaItem song, int reason) {
+                // An episode may stand before or after music in one queue.
+                if (song != null) repeatFor(song.mediaId);
                 player.setWakeMode(Sound.online(song) ? C.WAKE_MODE_NETWORK : C.WAKE_MODE_LOCAL);
             }
 
