@@ -668,7 +668,7 @@ test "a Russian title is found by its own letters, in any case" {
     assert a.pages[top(a)].rows.contains(Row.Song(0))
 }
 
-fn add_arch(mut a: App) fails { std.json.Bad } {
+fn add_arch(mut a: App) {
     does(mut a, .Set(.NewAddon))
     name(mut a, "arch.example")
     let n = asked(a, "eclipse", "manifest")
@@ -678,17 +678,23 @@ fn add_arch(mut a: App) fails { std.json.Bad } {
 test "an addon added again while its removal can still be undone is there once" {
     let a = holding([])?
     does(mut a, .Do(.Settings))
-    add_arch(mut a)?
+    add_arch(mut a)
     a.remove_addon(0)
-    add_arch(mut a)?
+    add_arch(mut a)
     does(mut a, .Undo)
     assert a.kept.addons.len() == 1
 }
 
-fn finder(id: str, resolves: bool, isrcs: bool) -> bloodbeat.sources.eclipse.Addon {
+/// An addon that finds a song by its names, and one that does by its ISRC.
+fn finder(id: str) -> bloodbeat.sources.eclipse.Addon {
     let x = addon(id)
-    x.resolves = resolves
-    x.isrcs = isrcs
+    x.resolves = true
+    x
+}
+
+fn coder(id: str) -> bloodbeat.sources.eclipse.Addon {
+    let x = addon(id)
+    x.isrcs = true
     x
 }
 
@@ -700,7 +706,7 @@ fn asked_of(a: App, id: str) -> Vec<str> fails { std.json.Bad } {
 test "a song only a catalogue names is asked of the addons that can find one, after YouTube" {
     let a = holding([])?
     let songs: Vec<Entry> = [Entry { id: "deezer:1", title: "Creep", artist: "Radiohead", isrc: "GB1" }, Entry { id: "deezer:2", title: "Nude", artist: "Radiohead" }]
-    let kept = Kept { next: 2, youtube: false, lists: [Playlist { id: 1, name: "Mix", songs: move songs }], addons: [Source { addon: finder("names", true, false) }, Source { addon: finder("codes", false, true) }, Source { addon: addon("plain") }, Source { addon: finder("off", true, true), on: false }] }
+    let kept = Kept { next: 2, youtube: false, lists: [Playlist { id: 1, name: "Mix", songs: move songs }], addons: [Source { addon: finder("names") }, Source { addon: coder("codes") }, Source { addon: addon("plain") }, Source { addon: finder("off"), on: false }] }
     let _ = a.recall(std.json.encode<Kept>(kept))
     assert asked_of(a, "deezer:1")? == ["names", "codes"] && asked_of(a, "deezer:2")? == ["names"]
     a.kept.youtube = true
@@ -734,7 +740,7 @@ test "with nothing on that can play them, a catalogue's songs, records and artis
     does(mut a, .Do(.Play))
     assert a.queue == ["phone:1"]
     // An addon that finds songs brings them all back.
-    a.kept.addons = [Source { addon: finder("names", true, false) }]
+    a.kept.addons = [Source { addon: finder("names") }]
     a.repage(.Artist("Björk"), false)
     does(mut a, .Piece(.Albums))
     assert a.pages[1].tiles.len() == 2 && a.pages[1].albums.len() == 2
