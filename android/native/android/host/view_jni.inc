@@ -119,8 +119,11 @@ static jint view_event(JNIEnv *env, jclass cls, jlong token, jint kind, jint mod
                 blood_android_fixed16_px(s->height_px, s->scale), time_ns, reduced, NULL, 0);
             view_check_trap();
         }
-        flags = blood_android_event(s->handle, kind, mods, a, b, time_ns, reduced,
-                                    (const uint8_t *)bytes, len);
+        // Bloodbeat's own, not in Blood 0.0.22: without a renderer nothing can be measured, and a guess would be kept.
+        if (!(kind == BLOOD_ANDROID_EV_TICK && s->window && !s->renderer)) {
+            flags = blood_android_event(s->handle, kind, mods, a, b, time_ns, reduced,
+                                        (const uint8_t *)bytes, len);
+        }
         s->surface_live = NULL;
         s->view_env = NULL;
         s->event_in_flight = false;

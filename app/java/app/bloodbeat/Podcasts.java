@@ -132,7 +132,9 @@ final class Podcasts {
      */
     static boolean choose(Context context, Intent chosen) {
         Uri tree = chosen.getData(), old = tree(context), music = Music.tree(context);
-        if (music != null && Objects.equals(music.getAuthority(), tree.getAuthority())
+        // One that is gone, its leave with it, holds nothing any more.
+        boolean held = context.getContentResolver().getPersistedUriPermissions().stream().anyMatch(p -> p.getUri().equals(music));
+        if (held && Objects.equals(music.getAuthority(), tree.getAuthority())
                 && Rules.within(DocumentsContract.getTreeDocumentId(tree), DocumentsContract.getTreeDocumentId(music))) return false;
         ContentResolver resolver = context.getContentResolver();
         resolver.takePersistableUriPermission(tree, chosen.getFlags() & BOTH);

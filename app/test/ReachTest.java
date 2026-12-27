@@ -35,6 +35,7 @@ public final class ReachTest {
     };
 
     private static final Reach.Own NONE = null;
+    private static final Reach.Own LOCAL = new Reach.Own("127.0.0.1", 18781, true);
     private static final Reach.Own HOME = new Reach.Own("192.168.1.50", 3000, true);
     private static final Reach.Own NAMED = new Reach.Own("nas.local", 8080, true);
     private static final Reach.Own TAIL = new Reach.Own("100.100.7.7", 80, true);
@@ -83,9 +84,14 @@ public final class ReachTest {
         yes("http://nas.local:8080/a.mp3", NAMED);
         yes("http://192.168.1.50:8080/a.mp3", NAMED);
         yes("http://NAS.local:8080/a.mp3", NAMED);
-        // Not another machine, another port, or another source's addon.
-        no("http://192.168.1.50/admin", HOME);
-        no("http://192.168.1.50:3001/a", HOME);
+        // Its own machine at another port, as a music server beside it, or https in place of http.
+        yes("http://192.168.1.50:4533/a.mp3", HOME);
+        yes("https://nas.local/manifest.json", NAMED);
+        // On the phone itself only its own port.
+        yes("http://127.0.0.1:18781/a", LOCAL);
+        no("http://127.0.0.1:18799/lamp/on", LOCAL);
+        no("http://localhost:8080/a", LOCAL);
+        // Not another machine, or another source's addon.
         no("http://192.168.1.1:3000/a", HOME);
         no("http://192.168.1.50:3000/a", PUBLIC);
         no("http://192.168.1.50:3000/a", NONE);
@@ -113,6 +119,18 @@ public final class ReachTest {
         expect(false, "https://addon.example/a", "http://192.168.1.1/b", PUBLIC);
         expect(false, "http://192.168.1.50:3000/a", "http://192.168.1.1/b", HOME);
         expect(false, "http://addon.example/a", "http://１２７.0.0.1:18799/lamp/on", PUBLIC);
+        // A name is at home only when all it leads to is.
+        for (String name : new String[] {"nas.local", "nas.example", "both.example", "addon.example"}) {
+            boolean home = name.startsWith("nas");
+            try {
+                if (Reach.home(LOOKUP.of(name), List.of()) != home) {
+                    failed++;
+                    System.out.println("expected at home " + home + ": " + name);
+                }
+            } catch (UnknownHostException e) {
+                throw new AssertionError(e);
+            }
+        }
         if (failed != 0) throw new AssertionError(failed + " wrong");
         System.out.println("ok");
     }

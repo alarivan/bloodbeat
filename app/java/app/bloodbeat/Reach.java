@@ -56,9 +56,18 @@ final class Reach {
         if (from != null && from.getProtocol().equals("https") && !to.getProtocol().equals("https")) return false;
         InetAddress[] found = names.of(to.getHost());
         if (!inward(found, near)) return true;
-        if (own == null || !own.home() || port(to) != own.port()) return false;
-        // Its own name, or another name or the number of the same machine.
+        if (own == null || !own.home()) return false;
+        // Its own machine, at whatever port: its music may come from another program there. Not on the phone itself,
+        // where only its own port is its own.
+        for (InetAddress a : found) if ((a.isLoopbackAddress() || a.isAnyLocalAddress()) && port(to) != own.port()) return false;
+        // By its name, or another name or the number of the same machine.
         return to.getHost().equals(own.host()) || Arrays.asList(names.of(own.host())).containsAll(Arrays.asList(found));
+    }
+
+    /** Whether a name is at home: every answer is. One that also leads elsewhere could be pointed home at will. */
+    static boolean home(InetAddress[] found, List<Net> near) {
+        for (InetAddress a : found) if (!inward(a, near)) return false;
+        return found.length > 0;
     }
 
     /** Whether any of these is on the phone or in a home network. */

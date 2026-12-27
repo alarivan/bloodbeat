@@ -1324,7 +1324,7 @@ impl ui.App<Msg> for App {
                     _ => a.picking = .Some(move p)
                 }
             }
-            .Fold => if a.open() { a.shut() } else if !(of_song(a.top_place()) && a.sheet_acts().is_empty()) { a.fold.go(1.0, a.clock) }
+            .Fold => if a.open() { a.shut() } else if !(of_song(a.top_place()) && a.sheet_acts().is_empty()) { a.moved_on(); a.fold.go(1.0, a.clock) }
             .Away => { a.shut(); a.put_away(a.nav.to > 0.5) }
             .Shut => if a.open() { a.shut() }
             .Part(part) => a.turn_to(part)

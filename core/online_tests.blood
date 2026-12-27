@@ -943,6 +943,31 @@ test "an album of the library whose source was off when its rest came is asked a
     assert asked(a, "youtube", "album") != std.u64.MAX
 }
 
+test "an awaited artist's page is given up for a menu, a song's sheet and the player put down" {
+    for way in [0u64, 1, 2] {
+        let a = holding([own(1, "Venus", "Me", 1000)])?
+        settled(mut a, true, "", [])
+        does(mut a, .Part(.Songs))
+        a.to_named(bloodbeat.sources.Artist { id: "", name: "Sade" })
+        let n = asked(a, "youtube", "search")
+        if way == 0 { does(mut a, .More(0)) } else if way == 1 { does(mut a, .Fold) } else { a.close_player() }
+        answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UCs", name: "Sade" }] })
+        assert !(a.top_place() is .Far(_))
+    }
+}
+
+test "Search asks an addon added again for its words anew" {
+    let a = holding([])?
+    settled(mut a, false, "", [Source { addon: addon("arch") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "venus")
+    fails(mut a, asked(a, "eclipse", "search"), "nothing")
+    does(mut a, .Do(.Settings))
+    add_arch(mut a)
+    does(mut a, .Back)
+    assert asked(a, "eclipse", "search") != std.u64.MAX
+}
+
 test "an addon that had nothing is asked again once it is added again" {
     let a = holding([])?
     does(mut a, .Do(.Settings))

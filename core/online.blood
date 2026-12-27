@@ -991,6 +991,9 @@ fn App.receive(mut a: App, n: u64, text: str) {
                 }
             }
             a.home_laid_anew()
+            // And Search asks it anew.
+            for b in a.batches { if b.n != 0 && b.addon is .Some(x) && x.id == addon.id { let _ = a.questions.remove(b.n) } }
+            a.batches.retain({ b => !(b.addon is .Some(x) && x.id == addon.id) })
             a.sources_changed()
         } else { a.failed("No addon there") }
         return

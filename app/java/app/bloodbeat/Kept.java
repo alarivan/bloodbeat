@@ -44,6 +44,7 @@ final class Kept {
         } catch (JSONException | MalformedURLException e) {
             // Nothing written yet, or nothing that can be read: there is no addon to know.
         }
+        Http.app = app.getApplicationContext();
         Http.notes = app.getSharedPreferences("reach", Context.MODE_PRIVATE);
         Http.addons = all;
     }

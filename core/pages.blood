@@ -578,6 +578,7 @@ fn App.come_back_to(mut a: App) {
 
 /// Puts the player away, whatever of it is open.
 fn App.close_player(mut a: App) {
+    a.moved_on()
     a.shut_now()
     // The queue is still to be seen while the player goes.
     while of_song(a.top_place()) { a.pops() }

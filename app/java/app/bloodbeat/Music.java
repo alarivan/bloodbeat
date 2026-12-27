@@ -23,6 +23,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.nio.file.Files;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.Collator;
@@ -103,6 +104,15 @@ final class Music {
         Uri casts = Podcasts.tree(app);
         Uri held = app.getContentResolver().getPersistedUriPermissions().stream().map(UriPermission::getUri)
                 .filter(u -> !u.equals(casts)).findFirst().orElse(null);
+        // Renamed or deleted before this version kept the address: what was read of it says which it was.
+        if (held == null) {
+            try {
+                byte[] read = Files.readAllBytes(file(app).getBaseFile().toPath());
+                held = Uri.parse(new JSONObject(new String(read, StandardCharsets.UTF_8)).getString("folder"));
+            } catch (IOException | JSONException e) {
+                // Nothing was ever read: none was chosen.
+            }
+        }
         if (held != null) kept.edit().putString("tree", held.toString()).apply();
         return held;
     }

@@ -1,6 +1,10 @@
 package app.bloodbeat;
 
+import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -144,6 +148,21 @@ final class Http {
     /** For each addon asked so far, whether its name led home when it was first seen. */
     static volatile SharedPreferences notes;
 
+    /** Set with {@link #notes}, to say a word with. */
+    static volatile Context app;
+    private static final Set<String> hinted = ConcurrentHashMap.newKeySet();
+
+    /**
+     * An addon's own name leads home, though it did not when it was added or first asked, maybe away from home: once, he
+     * is told what to do about it, if it is his.
+     */
+    private static void hint(String host) {
+        Context on = app;
+        if (on == null || !hinted.add(host)) return;
+        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(on,
+                host + " now leads into your home network. If it is yours, add the addon again at home.", Toast.LENGTH_LONG).show());
+    }
+
     /** An addon's host and port, the host as {@link Reach#spelled}. */
     static String authority(URL url) throws MalformedURLException {
         URL spelled = Reach.spelled(url);
@@ -163,7 +182,7 @@ final class Http {
         if (noted != null && noted.contains(at)) return new Reach.Own(host, port, noted.getBoolean(at, false));
         boolean home;
         try {
-            home = Reach.inward(InetAddress.getAllByName(host), near());
+            home = Reach.home(Wire.lookup(host), near());
         } catch (UnknownHostException e) {
             return null;
         }
@@ -205,7 +224,10 @@ final class Http {
             url = Reach.spelled(url);
             // shortcut: the name is looked up here and again by the connection, so a name whose answer changes between the
             // two gets through; asking by the looked-up number would break TLS.
-            if (!Reach.may(from, url, addon, InetAddress::getAllByName, near())) throw new Refused();
+            if (!Wire.lets(url) && !Reach.may(from, url, addon, Wire::lookup, near())) {
+                if (addon != null && !addon.home() && url.getHost().equals(addon.host())) hint(addon.host());
+                throw new Refused();
+            }
             HttpURLConnection conn = (HttpURLConnection) Wire.to(url).openConnection();
             boolean stays = false;
             try {
