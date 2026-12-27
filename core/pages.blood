@@ -4,7 +4,7 @@ namespace bloodbeat.core
 /// Known by what stays the same when the music is read anew.
 @derive(Eq)
 pub enum Place {
-    Library, Album(str), Artist(str), List(u64), Player, Queue, Words, Search, Settings
+    Home, Library, Album(str), Artist(str), List(u64), Player, Queue, Words, Search, Settings
     /// An album, artist or playlist at a source, by its id: a `Shelf`.
     Far(str)
     /// A directory of the podcasts, by its id, gone to from an episode; the chosen folder's page is the Library's.
@@ -42,6 +42,12 @@ enum Row {
     Says
     Press
     Set(Setting)
+    /// Of a catalog of Home, by its place in `Page.catalogs`: Show more, what is said when it did not come, and Try again.
+    Longer(u64)
+    Unreached(u64)
+    Again(u64)
+    /// The way to Search from a Home with nothing played yet.
+    Find
     /// Nothing is in this directory.
     Empty
     /// What else is known of an album; about this many dp high.
@@ -75,6 +81,9 @@ struct Page {
     /// Of an artist: the part shown, those there are, whether all of one's own are, and the line under the name.
     piece: Piece = .Popular
     pieces: Vec<Piece> = []
+    /// Of Home: the catalogs shown, and which of `songs` are each one's.
+    catalogs: Vec<str> = []
+    runs: Vec<(u64, u64)> = []
     whole: bool = false
     says: str = ""
 }
@@ -201,6 +210,7 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
     let p = Page { place: place.clone(), list: empty_list(), piece, whole }
     match place {
         .Player | .Words => {}
+        .Home => a.home_rows(mut p)
         .Queue => {
             a.queue_rows(mut p)
             for i in 0..p.songs.len() { p.rows.push(.Song(i)) }
@@ -311,11 +321,13 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else { SECT }
         .Rail(i) => p.sects[i].wide + RAIL
         .Yours => 58.0
-        .More(_) => 48.0
+        .More(_) | .Longer(_) => 48.0
         .Order => 56.0
         .Best => 84.0
-        .Wait | .Says | .Empty => ROW
-        .Press => 66.0
+        // Home's words take up to three lines.
+        .Says => if p.place is .Home { 76.0 } else { ROW }
+        .Wait | .Empty | .Unreached(_) => ROW
+        .Press | .Find | .Again(_) => 66.0
         .Set(_) => 58.0
         .Pick(_) => SHEET_ROW
     }
@@ -424,6 +436,7 @@ fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
     if !reset { for s in mut fresh.sects { for x in old.sects { if x.id == s.id && x.count > 0 && s.count > 0 { s.along = std.num.min<f32>(x.along, a.rail_end(s)) } } } }
     // Where a catalogue adds songs, the first one on the screen stays where it is, whatever came above it.
     if fresh.place is .Album(_) | .Artist(_) | .Far(_) && offset > 0 && old.songs != fresh.songs && a.hold_song(old, mut fresh, was.anchor, offset) { return }
+    if !reset && fresh.place is .Home && offset > 0 && a.hold_part(old, mut fresh, was.anchor, offset) { return }
     let _ = old.list.scroll_by(1.0e7)
     let from_end = old.list.offset() - offset
     // Search is read from its end, where the best is.
@@ -467,7 +480,7 @@ fn App.repage(mut a: App, place: Place, reset: bool) {
         if a.pages[n].place != place { continue }
         let .Some(p) = a.page_as(place, a.pages[n].piece, a.pages[n].whole) else { return }
         // Where songs come and go under an open menu, it stays with its song.
-        let follows = place is .Search | .Album(_) | .Artist(_) | .Far(_)
+        let follows = place is .Home | .Search | .Album(_) | .Artist(_) | .Far(_)
         let held = if n == top && follows && a.held is .Some(i) && i < a.pages[n].songs.len() { a.pages[n].songs[i] } else { GONE }
         let old = std.mem.replace(mut a.pages[n], Page { place: .Player, list: empty_list() })
         a.restore_position(mut old, mut p, reset)
@@ -505,6 +518,7 @@ fn App.go(mut a: App, place: Place) {
     if place is .Queue | .Words && a.top_place() is .Queue | .Words { a.pops() }
     // The playlist under this page has its handles no more.
     if a.orders { a.orders = false; a.lay() }
+    if place is .Home { a.home_shown() }
     let .Some(p) = a.page(place) else { return }
     if place is .Search { let _ = p.list.scroll_by(1.0e7) }
     a.pages.push(move p)
@@ -536,10 +550,16 @@ fn App.leave(mut a: App) {
     let words = a.top_place() is .Words
     a.words_shown(words)
     if place is .Search { a.clear_search(); a.search_text = "" }
-    if place is .Far(id) && !a.pages.any({ p => p.place == place }) && a.loading.remove(id) is .Some(n) {
+    if place is .Far(id) && id != a.awaited && !a.pages.any({ p => p.place == place }) && a.loading.remove(id) is .Some(n) {
         let _ = a.questions.remove(n)
     }
+    a.come_back_to()
+}
+
+/// The page under what was left is to be seen again, as things are by now.
+fn App.come_back_to(mut a: App) {
     if a.top_place() is .Search { a.repage(.Search, false) }
+    if a.top_place() is .Home { a.home_shown(); a.repage(.Home, false) }
 }
 
 /// Puts the player away, whatever of it is open.
@@ -547,12 +567,13 @@ fn App.close_player(mut a: App) {
     a.shut_now()
     a.pages.retain({ p => !of_song(p.place) })
     a.words_shown(false)
-    if a.top_place() is .Search { a.repage(.Search, false) }
+    a.come_back_to()
 }
 
 /// The page's name, where it stands over its rows.
 fn App.titled(a: App, p: Page) -> str {
     match p.place {
+        .Home => "Home"
         .Library => a.part.name()
         .Settings => "Settings"
         .Search => "Search"
@@ -576,17 +597,28 @@ fn App.reroom(mut a: App) {
 }
 
 /// Opens a part of the library from its start.
-fn App.turn_to(mut a: App, part: Part) {
+fn App.turn_to(mut a: App, part: Part) { a.restart(part, .Library) }
+
+/// Opens Home from its start.
+fn App.turn_home(mut a: App) { a.restart(.All, .Home) }
+
+/// Begins anew with one of the places, at its start.
+fn App.restart(mut a: App, part: Part, place: Place) {
     a.shut_now()
     a.unroll = Unroll {}
     a.clear_search()
     a.search_text = ""
     let requests = std.mem.take(mut a.loading)
-    for n in requests.values_view() { let _ = a.questions.remove(n) }
+    let ids = [id.clone() for id in requests.keys_view()]
+    for id in ids {
+        let .Some(n) = requests.lookup(id) else { continue }
+        // What is held to be played is still wanted.
+        if id == a.awaited { a.loading.insert(id.clone(), n) } else { let _ = a.questions.remove(n) }
+    }
     a.part = part
     a.orders = false
     a.pages = []
-    a.go(.Library)
+    a.go(place)
 }
 
 /// The row under `y`, of the page on top.

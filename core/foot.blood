@@ -5,9 +5,9 @@ namespace bloodbeat.core
 /// The room the sound's source keeps on the artist's line: this much at the most, and never more than half.
 const SOURCE: f32 = 110.0
 
-/// The places on the bottom row; a page of Home will stand before them.
+/// The places on the bottom row.
 @derive(Copy, Eq)
-enum Spot { Search, Library, Songs, More }
+enum Spot { Home, Search, Library, Songs, More }
 
 fn foot(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
     let out = if a.sheeted() { 0.0 } else { a.out() }
@@ -226,6 +226,7 @@ fn App.spot(a: App) -> Option<Spot> {
     if a.open() && !a.sheeted() { return .Some(.More) }
     for i in 0..a.pages.len() {
         match a.pages[a.pages.len() - 1 - i].place {
+            .Home => return .Some(.Home)
             .Search => return .Some(.Search)
             .Settings => return .None
             .Library => return .Some(if a.part == .Songs { .Songs } else { .Library })
@@ -240,9 +241,10 @@ fn nav(a: App, mut v: ui.View<Msg>, look: Look) {
     let at = a.spot()
     let shown = v.style(ui.Style { opacity: a.nav.at, clip_children: true })
     v.row("places", ui.Box { h: .Fixed(NAV * a.nav.at), style: shown }) { mut v =>
-        for spot in [Spot.Search, .Library, .Songs, .More] {
+        for spot in [Spot.Home, .Search, .Library, .Songs, .More] {
             let on = at == .Some(spot)
             let (name, sign, msg): (str, Sign, Msg) = match spot {
+                .Home => ("Home", .Home, .Home)
                 .Search => ("Search", .Search, .Do(.Search))
                 .Library => ("Library", .Library, .Part(.All))
                 .Songs => ("Songs", .Song, .Part(.Songs))

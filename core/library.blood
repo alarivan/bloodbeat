@@ -49,6 +49,9 @@ pub struct Kept {
     pub sound_only: bool = false
     /// The parts of pages that were folded or opened by hand.
     pub folds: Vec<Folded> = []
+    /// The albums, artists and playlists played last, the newest first: `kind` is `album`, `artist`, `list` or, of
+    /// one's own playlists, `mix`.
+    pub played: Vec<Late> = []
 }
 
 /// An addon, and whether it is asked.
@@ -115,14 +118,19 @@ pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
 
 /// What was written down came. False when it cannot be read: it must not be written over.
 pub fn App.recall(mut a: App, data: str) -> bool {
+    a.recalled = true
     let kept = try { std.json.decode<Kept>(data)? } catch { std.json.Bad { .. } => return false }
     a.shut_now()
     a.kept = move kept
     // What was done before cannot be taken back over what came.
     a.undo = .None
+    if a.top_place() is .Home { a.home_shown() }
     a.library_changed()
     true
 }
+
+/// Nothing was written down yet.
+pub fn App.nothing_kept(mut a: App) { a.recalled = true }
 
 pub fn App.written(a: App) -> str { std.json.encode<Kept>(a.kept) }
 

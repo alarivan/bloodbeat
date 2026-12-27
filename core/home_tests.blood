@@ -1,0 +1,363 @@
+namespace bloodbeat.core
+
+/// An app on an upright phone with a music folder and these songs, on Home, with nothing written down before.
+fn at_home(songs: Vec<bloodbeat.sources.Song>) -> App fails { std.json.Bad } {
+    let a = App.new()
+    a.fit(412.0, 900.0, 40.0, 20.0)
+    a.nothing_kept()
+    a.folder_is("Music", false)
+    let _ = a.music(json(songs))?
+    a
+}
+
+/// The names on the tiles of the part called `part`, in their order.
+fn shown_in(a: App, part: str) -> Vec<str> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let i = part_of(a, part)
+    if i == std.u64.MAX { return [] }
+    let s = p.sects.view_of()[i]
+    let out: Vec<str> = []
+    for k in s.from..s.from + s.count {
+        out.push(match p.tiles[k] {
+            .Album(x) => a.albums[x].title.clone()
+            .Artist(x) => a.artists[x].name.clone()
+            .List(x) => a.kept.lists[x].name.clone()
+            .FarAlbum(x) => p.albums[x].title.clone()
+            .FarArtist(x) => p.artists[x].name.clone()
+            .FarList(x) => p.lists[x].name.clone()
+            _ => ""
+        })
+    }
+    out
+}
+
+fn played(a: App) -> Vec<str> { ["${x.kind} ${x.name}" for x in a.kept.played] }
+
+fn radio() -> bloodbeat.sources.eclipse.Addon {
+    let a = addon("radio")
+    a.albums = true
+    a.artists = true
+    a.lists = true
+    a.catalogs = [
+        bloodbeat.sources.eclipse.Row { id: "new", name: "New", kind: "album" },
+        bloodbeat.sources.eclipse.Row { id: "top", name: "Top", kind: "track" },
+        bloodbeat.sources.eclipse.Row { id: "hits", name: "Hits", kind: "track" },
+    ]
+    a
+}
+
+/// At Home with the practice radio on, YouTube off, and these remembered as played.
+fn with_radio(move were: Vec<Late>) -> App fails { std.json.Bad } {
+    let a = at_home(made(2, 2))?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, addons: [Source { addon: radio() }], played: move were }))
+    a
+}
+
+/// The number of the question about the catalog `text`, or its rest.
+fn row_asked(a: App, what: str, text: str) -> u64 {
+    for n in a.questions.keys_view() {
+        if a.questions.get_view(n) is .Some(q) && q.what == what && q.text == text { return n }
+    }
+    std.u64.MAX
+}
+
+fn far_albums(from: u64, to: u64) -> Vec<bloodbeat.sources.Album> {
+    [bloodbeat.sources.Album { id: "eclipse:radio:al$i", title: "Far $i", artist: "B" } for i in from..to]
+}
+
+fn far_songs(row: str, from: u64, to: u64) -> Vec<bloodbeat.sources.Song> {
+    [far("eclipse:radio:$row$i", "Song $row $i", "B", 1000) for i in from..to]
+}
+
+/// Holds the first tile of the part called `part`, long enough.
+fn press_long(mut a: App, part: str) {
+    a.x = SIDES + 10.0
+    let _ = a.down(part_top(a, part) + SECT + 40.0)
+    later(mut a, 500)
+    let _ = a.up()
+}
+
+test "it begins with Home, which with nothing played offers the folder and Search" {
+    let a = App.new()
+    a.fit(412.0, 900.0, 40.0, 20.0)
+    assert a.pages.len() == 1 && a.pages[0].place is .Home && !a.deep()
+    // Nothing is said before the phone said whether there is a folder.
+    assert a.pages[0].rows == [Row.Title]
+    a.folder_is("", false)
+    assert a.pages[0].rows == [Row.Title, Row.Says, Row.Press, Row.Find]
+    does(mut a, .Ask)
+    assert a.wishes == [Wish.Ask]
+    a.folder_is("Music", false)
+    let _ = a.music(json(made(2, 2)))?
+    assert a.pages[0].rows == [Row.Title, Row.Says, Row.Find]
+    does(mut a, .Part(.Songs))
+    does(mut a, .Home)
+    assert a.pages.len() == 1 && a.pages[0].place is .Home && !a.deep()
+}
+
+test "a song that sounds puts its album and artist first, and its playlist when started from it; all is written down" {
+    let a = at_home(made(4, 2))?
+    with_list(mut a, [2, 3])
+    // Still fetching its sound, or not playing: not yet.
+    a.now(Now { id: "phone:0", at: 0, ms: 0, length: 1000, on: true, last: false, waits: true })
+    a.now(Now { id: "phone:0", at: 0, ms: 0, length: 1000, on: false, last: false })
+    assert a.kept.played.is_empty()
+    a.wishes.clear()
+    player_at(mut a, "phone:0", 0)
+    assert played(a) == ["artist Artist 0", "album Record 0"] && a.wishes == [Wish.Keep]
+    a.wishes.clear()
+    player_at(mut a, "phone:0", 0)
+    assert a.wishes.is_empty()
+    open_list(mut a, 0)
+    does(mut a, .Song(0))
+    player_at(mut a, "phone:2", 0)
+    assert played(a) == ["artist Artist 1", "album Record 1", "mix Mix", "artist Artist 0", "album Record 0"]
+    let b = App.new()
+    assert b.recall(a.written()) && played(b) == played(a)
+    // What 0.6 wrote has none of this.
+    assert b.recall("{\"next\":2,\"lists\":[],\"youtube\":false,\"accent\":\"Blue\"}") && b.kept.played.is_empty()
+}
+
+test "nothing is written over what is not read yet" {
+    let a = App.new()
+    a.fit(412.0, 900.0, 40.0, 20.0)
+    let _ = a.music(json(made(1, 1)))?
+    player_at(mut a, "phone:0", 0)
+    assert a.kept.played.is_empty() && !a.wishes.contains(.Keep)
+    a.nothing_kept()
+    player_at(mut a, "phone:0", 0)
+    assert a.kept.played.len() == 2 && a.wishes.contains(.Keep)
+}
+
+test "eight of each kind are kept, one tile each, the last played first" {
+    let a = at_home(made(10, 1))?
+    for i in 0..10 { player_at(mut a, "phone:$i", i) }
+    player_at(mut a, "phone:4", 4)
+    does(mut a, .Home)
+    assert shown_in(a, "Albums") == ["Record 4", "Record 9", "Record 8", "Record 7", "Record 6", "Record 5", "Record 3", "Record 2"]
+    assert shown_in(a, "Artists") == ["Artist 1", "Artist 0", "Artist 2"]
+}
+
+test "Home stands as it was while it is looked at, and is new when it is come back to" {
+    let a = at_home(made(4, 2))?
+    player_at(mut a, "phone:0", 0)
+    player_at(mut a, "phone:2", 2)
+    does(mut a, .Home)
+    assert shown_in(a, "Albums") == ["Record 1", "Record 0"]
+    player_at(mut a, "phone:0", 0)
+    // A foot that grows lays the page anew, in the same order.
+    a.done("Something", .None, .None)
+    assert shown_in(a, "Albums") == ["Record 1", "Record 0"]
+    does(mut a, .Open)
+    does(mut a, .Close)
+    assert shown_in(a, "Albums") == ["Record 0", "Record 1"]
+    player_at(mut a, "phone:2", 2)
+    a.came_back()
+    assert shown_in(a, "Albums") == ["Record 1", "Record 0"]
+}
+
+test "a renumbered album of the phone is found by its names, and a deleted playlist has no tile" {
+    let a = at_home(made(2, 2))?
+    let kept = Kept { played: [
+        Late { kind: "album", id: "phone:Gone/Record 1", name: "Record 1", by: "Artist 1" },
+        Late { kind: "mix", id: "7", name: "Deleted" },
+        Late { kind: "album", id: "phone:Gone/Nowhere", name: "Nowhere", by: "Artist 1" },
+    ] }
+    let _ = a.recall(std.json.encode<Kept>(kept))
+    assert shown_in(a, "Albums") == ["Record 1"] && shown_in(a, "Playlists").is_empty()
+    does(mut a, .Tile(a.pages[0].sects[part_of(a, "Albums")].from))
+    assert a.pages[1].place is .Album(_) && a.pages[1].songs.len() == 2
+}
+
+test "the catalogs are asked when Home is shown, stand folded under their addon's name, and are kept" {
+    let a = with_radio([])?
+    assert a.questions.len() == 3
+    let p = a.pages[0]
+    assert [s.name.clone() for s in p.sects] == ["New", "Top", "Hits"] && p.sects[0].many == "radio" && !a.opened(p.sects[0].id, false)
+    folds(mut a, "New")
+    assert a.pages[0].rows.contains(Row.Squares(3))
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found { albums: far_albums(0, 3) })
+    assert shown_in(a, "New") == ["Far 0", "Far 1", "Far 2"]
+    // Nothing in it: left out.
+    answer(mut a, row_asked(a, "catalog", "top"), bloodbeat.sources.Found {})
+    fails(mut a, row_asked(a, "catalog", "hits"), "nothing")
+    assert [s.name.clone() for s in a.pages[0].sects] == ["New"]
+    does(mut a, .Part(.Songs))
+    does(mut a, .Home)
+    assert a.questions.is_empty() && shown_in(a, "New").len() == 3
+}
+
+test "a catalog that did not come says so, and Try again asks for it alone" {
+    let a = with_radio([])?
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found { albums: far_albums(0, 3) })
+    answer(mut a, row_asked(a, "catalog", "top"), bloodbeat.sources.Found {})
+    fails(mut a, row_asked(a, "catalog", "hits"), "offline")
+    assert a.pages[0].sects[part_of(a, "Hits")].many == "not reached" && a.bar() == 0.0
+    folds(mut a, "Hits")
+    assert a.pages[0].rows.contains(Row.Unreached(1)) && a.pages[0].rows.contains(Row.Again(1))
+    does(mut a, .Again(1))
+    assert a.questions.len() == 1 && row_asked(a, "catalog", "hits") != std.u64.MAX
+    assert a.pages[0].sects[part_of(a, "Hits")].many == "radio" && a.queue.is_empty()
+}
+
+test "an addon that is off or removed takes its catalogs with it" {
+    let a = with_radio([])?
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found { albums: far_albums(0, 3) })
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.Addon(0)))
+    does(mut a, .Back)
+    assert a.pages[0].place is .Home && a.pages[0].sects.is_empty()
+    // What comes from it meanwhile is dropped, and asked again once it is on.
+    answer(mut a, row_asked(a, "catalog", "top"), bloodbeat.sources.Found { songs: far_songs("t", 0, 2) })
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.Addon(0)))
+    does(mut a, .Back)
+    assert shown_in(a, "New").len() == 3 && row_asked(a, "catalog", "top") != std.u64.MAX && row_asked(a, "catalog", "new") == std.u64.MAX
+    a.remove_addon(0)
+    assert a.pages[0].sects.is_empty()
+}
+
+test "a song's sheet on Home stays with its song when an earlier catalog's songs come" {
+    let a = with_radio([])?
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found {})
+    answer(mut a, row_asked(a, "catalog", "hits"), bloodbeat.sources.Found { songs: far_songs("h", 0, 3) })
+    folds(mut a, "Hits")
+    does(mut a, .More(1))
+    answer(mut a, row_asked(a, "catalog", "top"), bloodbeat.sources.Found { songs: far_songs("t", 0, 3) })
+    assert a.held is .Some(i) && a.tracks[a.pages[0].songs[i]].id == "eclipse:radio:h1"
+}
+
+test "a tapped song of a catalog plays on into the rest of that catalog only; Show more shows and then asks" {
+    let a = with_radio([])?
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found {})
+    answer(mut a, row_asked(a, "catalog", "top"), bloodbeat.sources.Found { songs: far_songs("t", 0, 3) })
+    answer(mut a, row_asked(a, "catalog", "hits"), bloodbeat.sources.Found { songs: far_songs("h", 0, 12), more: "100:hits" })
+    folds(mut a, "Top")
+    folds(mut a, "Hits")
+    let shown: u64 = 0
+    for r in a.pages[0].rows { if r is .Song(_) { shown += 1 } }
+    assert shown == 8 && a.pages[0].rows.contains(Row.Longer(1))
+    // The third shown of Hits, after the three of Top.
+    does(mut a, .Song(3 + 2))
+    assert a.pages[0].place is .Home && a.pages.len() == 1 && a.queue.len() == 12 && a.queue[0] == "eclipse:radio:h0" && a.wishes.contains(.Start(2))
+    does(mut a, .Longer(1))
+    assert a.pages[0].rows.contains(Row.Wait) && row_asked(a, "more", "100:hits") != std.u64.MAX
+    fails(mut a, row_asked(a, "more", "100:hits"), "offline")
+    assert a.undo is .Some(u) && u.says == "Could not fetch more of Hits"
+    assert a.pages[0].songs.len() == 15 && a.pages[0].rows.contains(Row.Longer(1))
+    does(mut a, .Longer(1))
+    answer(mut a, row_asked(a, "more", "100:hits"), bloodbeat.sources.Found { songs: far_songs("h", 12, 14) })
+    assert a.pages[0].songs.len() == 17 && a.longer_says(a.pages[0], 1) == "Show 2 more"
+    does(mut a, .Longer(1))
+    assert !a.pages[0].rows.contains(Row.Longer(1)) && a.questions.is_empty()
+}
+
+test "a catalog slid to its end asks for the next, once, and it is put after" {
+    let a = with_radio([])?
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found { albums: far_albums(0, 6), more: "100:new" })
+    folds(mut a, "New")
+    let _ = a.down(part_top(a, "New") + SECT + 40.0)
+    let _ = a.pull(-100.0, 0.0)
+    assert a.questions.len() == 2
+    let _ = a.pull(-5000.0, 0.0)
+    let _ = a.pull(-10.0, 0.0)
+    assert a.questions.len() == 3
+    answer(mut a, row_asked(a, "more", "100:new"), bloodbeat.sources.Found { albums: far_albums(5, 8) })
+    assert shown_in(a, "New").len() == 8 && a.pages[0].sects[part_of(a, "New")].along > 0.0
+}
+
+test "the part at the top of the screen stays put when a catalog above it turns out empty" {
+    let a = with_radio([])?
+    let rows = radio()
+    for id in ["b", "c", "d", "e"] { rows.catalogs.push(bloodbeat.sources.eclipse.Row { id: id.clone(), name: id.clone(), kind: "album" }) }
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, addons: [Source { addon: move rows }] }))
+    for id in ["b", "c", "d", "e"] {
+        answer(mut a, row_asked(a, "catalog", id), bloodbeat.sources.Found { albums: far_albums(0, 3) })
+        folds(mut a, id)
+    }
+    let _ = a.pages[0].list.scroll_to(0)
+    let _ = a.scroll(-part_top(a, "b"))
+    let at = part_top(a, "b")
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found {})
+    assert (part_top(a, "b") - at).abs() < 1.0
+}
+
+test "a held album of one's own plays at once, and the lift is no tap" {
+    let a = at_home(made(4, 2))?
+    player_at(mut a, "phone:0", 0)
+    player_at(mut a, "phone:2", 2)
+    does(mut a, .Home)
+    a.x = SIDES + 10.0
+    let _ = a.down(part_top(a, "Albums") + SECT + 40.0)
+    a.wishes.clear()
+    later(mut a, 500)
+    assert a.wishes == [Wish.Thud, .Start(0)] && a.queue == ["phone:2", "phone:3"] && a.held is .None && !a.open()
+    assert a.up() && a.pages.len() == 1
+    // A finger that slides the row holds nothing.
+    let _ = a.down(part_top(a, "Albums") + SECT + 40.0)
+    let _ = a.pull(-30.0, 0.0)
+    a.wishes.clear()
+    later(mut a, 500)
+    assert !a.wishes.contains(.Thud)
+}
+
+test "what is held and has to be fetched leaves what plays alone until it comes, also from another place" {
+    let a = with_radio([Late { kind: "album", id: "eclipse:radio:al1", name: "Far", by: "B" }])?
+    player_at(mut a, "phone:0", 0)
+    a.wishes.clear()
+    press_long(mut a, "Albums")
+    assert row_asked(a, "album", "eclipse:radio:al1") != std.u64.MAX
+    assert a.wishes.contains(.Thud) && !a.wishes.contains(.Start(0))
+    assert a.pages[0].place is .Home
+    does(mut a, .Part(.Songs))
+    a.wishes.clear()
+    answer(mut a, row_asked(a, "album", "eclipse:radio:al1"), bloodbeat.sources.Found { songs: far_songs("a", 0, 2) })
+    assert a.queue == ["eclipse:radio:a0", "eclipse:radio:a1"]
+    assert a.wishes.contains(.Start(0))
+}
+
+test "what is held and does not come is said, and nothing else starts" {
+    let a = with_radio([Late { kind: "album", id: "eclipse:radio:al1", name: "Far", by: "B" }])?
+    player_at(mut a, "phone:0", 0)
+    a.wishes.clear()
+    press_long(mut a, "Albums")
+    fails(mut a, row_asked(a, "album", "eclipse:radio:al1"), "offline")
+    assert a.undo is .Some(u) && u.says == "Could not play Far"
+    assert !a.wishes.contains(.Start(0)) && a.queue.is_empty() && a.playing == .Some(0)
+}
+
+test "a song started meanwhile is not taken over by what was held before" {
+    let a = with_radio([Late { kind: "album", id: "eclipse:radio:al1", name: "Far", by: "B" }])?
+    press_long(mut a, "Albums")
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(0))
+    let queue = a.queue.clone()
+    answer(mut a, row_asked(a, "album", "eclipse:radio:al1"), bloodbeat.sources.Found { songs: far_songs("a", 0, 2) })
+    assert a.queue == queue
+}
+
+test "a held playlist of an addon is played last once it sounds" {
+    let a = with_radio([Late { kind: "list", id: "eclipse:radio:l1", name: "Mine" }, Late { kind: "mix", id: "9", name: "Gone" }])?
+    press_long(mut a, "Playlists")
+    answer(mut a, row_asked(a, "list", "eclipse:radio:l1"), bloodbeat.sources.Found { songs: far_songs("l", 0, 2) })
+    a.kept.played = []
+    player_at(mut a, "eclipse:radio:l0", 0)
+    assert played(a)[played(a).len() - 1] == "list Mine"
+}
+
+test "an artist whose source is off cannot be held to play, and one known only by name is looked for" {
+    let a = with_radio([Late { kind: "artist", id: "eclipse:gone:x", name: "Away" }])?
+    press_long(mut a, "Artists")
+    assert part_of(a, "Artists") != std.u64.MAX
+    assert a.queue.is_empty()
+    // Folded as it is, the hold found nothing to take hold of.
+    folds(mut a, "Artists")
+    press_long(mut a, "Artists")
+    assert a.undo is .Some(u) && u.says == "Could not play Away"
+    let _ = a.recall(std.json.encode<Kept>(Kept { played: [Late { kind: "artist", id: "", name: "Named" }] }))
+    folds(mut a, "Artists")
+    press_long(mut a, "Artists")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UCn", name: "Named" }] })
+    answer(mut a, asked(a, "youtube", "artist"), bloodbeat.sources.Found { songs: [far("youtube:n1", "One", "Named", 1000)] })
+    assert a.queue == ["youtube:n1"]
+}

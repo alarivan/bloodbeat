@@ -534,9 +534,12 @@ fn App.rail_shown(a: App, s: Sect) -> (u64, u64) {
 /// The finger drags, or what it dragged glides on; `dx` is to the right. A sideways row under the finger takes it, if it began
 /// more to the side than up or down. True when anything moved.
 pub fn App.pull(mut a: App, dx: f32, dy: f32) -> bool {
-    if !a.pulled && (dx != 0.0 || dy != 0.0) {
+    let first = !a.pulled && (dx != 0.0 || dy != 0.0)
+    if first {
         a.pulled = true
         a.pulls = ""
+        // A finger that drags holds nothing.
+        if a.finger is .On { .. } { a.finger = .Off }
         let free = a.finger is .Off && a.picking is .None && a.naming is .None && !a.open()
         if free && dx.abs() > dy.abs() && a.row_at(a.y) is .Some(r) {
             let p = a.pages.view_of()[a.pages.len() - 1]
@@ -548,8 +551,14 @@ pub fn App.pull(mut a: App, dx: f32, dy: f32) -> bool {
     for i in 0..a.pages[n].sects.len() {
         if a.pages[n].sects[i].id != a.pulls { continue }
         let was = a.pages[n].sects[i].along
-        let to = std.num.clamp<f32>(was - dx, 0.0, a.rail_end(a.pages[n].sects[i]))
+        let end = a.rail_end(a.pages[n].sects[i])
+        let to = std.num.clamp<f32>(was - dx, 0.0, end)
         a.pages[n].sects[i].along = to
+        // At the end of a catalog the rest of it is asked for: once as it gets there, and once for each drag begun there.
+        if a.top_place() is .Home && dx < 0.0 && to >= end && (to != was || first) && a.pulls.starts_with("home:eclipse:") {
+            let key = a.pulls[5..a.pulls.len()].clone()
+            a.ask_rest(key)
+        }
         return to != was
     }
     false
@@ -627,13 +636,12 @@ fn linked(mut v: ui.View<Msg>, says: str, w: f32, h: f32, end: bool, look: Look)
 }
 
 /// More of what stands here.
-fn more_row(a: App, mut v: ui.View<Msg>, r: u64, n: u64, look: Look) {
-    let says = "Show $n more"
+fn more_row(a: App, mut v: ui.View<Msg>, r: u64, says: str, msg: Msg, look: Look) {
     let wide = v.measure_text(says, ui.Font.sized(14.0, ui.FACE_MEDIUM)) + 1.0
     v.row_ix(r, ui.Box { h: .Fixed(48.0), pad: ui.Insets.xy(SIDES, 0.0), style: look.row }) { mut v =>
         v.stack("more", ui.Box { w: .Fixed(wide), h: .Fixed(48.0) }) { mut v =>
             linked(mut v, says, wide, 48.0, false, look)
-            v.button_box("press", says, .Fixed(wide), .Fixed(48.0), look.press, .Further)
+            v.button_box("press", says, .Fixed(wide), .Fixed(48.0), look.press, msg)
         }
     }
 }

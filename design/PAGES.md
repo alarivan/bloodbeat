@@ -20,9 +20,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
 - Shape says the kind: a square is an album or a playlist, a circle an artist. A playlist shows four of its covers.
 - **The foot,** from its top: the bar of Undo when there is one; what can be done with the page; what plays; the places. What plays
   and the places are always there. The search has its field over what plays.
-- **The places,** each with its sign and its word: Search, Library, Songs, More. The one one is at is white with its sign filled; a
-  page gone into belongs to the place it was opened from.
-  Home will stand before them once there is such a page.
+- **The places,** each with its sign and its word: Home, Search, Library, Songs, More. The one one is at is white with its sign filled; a
+  page gone into belongs to the place it was opened from. The app begins with Home.
 - **What can be done with the page** has a row of its own over what plays, only on pages that were gone into: Back, Save or Saved
   (where it can be saved), Shuffle, and Play, the one filled button. A directory of podcasts has only Back. On an artist's page a row
   of his parts stands over it.
@@ -83,9 +82,17 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
 A note whose head is a drop of blood, on Bloodypipe's water with its reflection.
 
 ## 1 Home
-Not built. What was played last, newest first: a row of albums, a row of artists, and lowest a row of playlists,
-each scrolling sideways.
-Names under the covers. A tap opens, a hold plays at once.
+What was played last, newest first, in parts that fold: Albums, Artists (folded) and Playlists, each "played lately", as sideways
+rows with the names under the covers, eight at the most. A tap opens, a hold plays at once. Under them the catalogs of the addons that
+are on, one part each in the addons' order, with the addon's name beside the catalog's, folded until they are opened.
+- **Played** is what sounded: a song puts its album and its artist first; a playlist goes first when it was started. Podcasts never.
+- **Nothing reorders while Home is looked at;** what was played meanwhile stands first when it is come to again.
+- **Holding** an album or a playlist plays it, an artist his songs on the phone, else his top songs. What has to be fetched first
+  leaves what plays alone until it comes; if it does not, "Could not play …" and nothing else starts.
+- **A catalog** is asked when Home is shown and kept until the app closes. Albums, artists and playlists are a sideways row; songs
+  are a list, five and then Show more, and a tap plays on into the rest of that catalog only. It gives 100 at a time; the next
+  are asked at the row's end. One with nothing in it is not there. One that did not come says "not reached", and in it Try again.
+- Before anything was played it says so, with a button for the music folder, where none is chosen, and one for Search.
 
 ## 2 Search
 Searches one's own music and online at once. The field stands at the bottom, right above the keyboard, and the results
@@ -135,7 +142,7 @@ A bin stands where songs have their dots, on what plays and in the player: one p
 are over (Dismiss does not save it). Deleting the one that plays stops it, and nothing else starts. Nothing is ever deleted by itself, and directories never.
 
 ## 5 Library
-The app begins with it: a little of everything in parts that fold, each with All: Playlists (open), Albums, Artists (the newest eight, as
+A little of everything in parts that fold, each with All: Playlists (open), Albums, Artists (the newest eight, as
 sideways rows), Songs (five), Podcasts (their directories, once a folder is chosen). Playlists, Albums and Artists each have a page of
 their own, too: covers in threes, **from the top, the newest first**; Back leads from there to Library. Songs has a place of its own,
 in parts by when they came: Saved, Added this week, Earlier this month, Before that. What was saved last comes first, the phone's songs go by name. Where all came at one time

@@ -13,7 +13,7 @@ length beside the id. A cover is an address, on the phone or the web.
 - **Eclipse addons** (`eclipse.blood`), all of the protocol: manifest, search, stream, album, artist, playlist, resolve-isrc,
   resolve and catalog. An addon is added by its address in Settings. Playlists play in the app from a practice addon written
   after the documentation; resolve-isrc, resolve and catalog were only seen in the documentation, the rest at a real addon.
-  No page shows a catalog yet: its rows belong on Home. HLS and DASH streams do not play.
+  Home shows the catalogs; no real addon with one was seen. HLS and DASH streams do not play.
 - **TorBox** (`torbox.blood`): plays what is in the owner's account. It has no search any more, so it finds nothing new by
   itself; where torrents would come from is not decided. Only the refusal of a wrong key was seen live: no key yet. It is
   asked first for every online song, for at most six seconds; its list of files is remembered for five minutes.
