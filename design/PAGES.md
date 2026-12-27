@@ -105,7 +105,8 @@ One's own is there at once; a line under the field pulses while the rest is fetc
 the foot. Before anything is typed: the eight last things opened from search, as covers.
 From the top: Playlists (folded), Songs, Albums as a sideways row, and lowest, right over the field, the best artist. Of the songs the
 four best are shown, the best first; Show more adds sixteen, and once all are shown the sources are asked for more. When no source
-answered, that is said over one's own.
+answered, that is said over one's own. Before anything is typed, what was opened lately stands under "Recent"; folded, up to three of
+its covers lie in a pile beside the name, the newest on top.
 However the keyboard is put away (Back, Android's own slide, Enter, the first scroll, a tap on anything but the field), one stays on
 Search, with words typed or without: the field stays over what plays and the places, with its hint or the words and Clear. Over it
 stand the page's name and what was found, the best match right above the field; before anything is typed, the covers opened lately.
