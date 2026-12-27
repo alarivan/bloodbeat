@@ -332,7 +332,7 @@ test "a search only one's own music answered says so over what it found" {
     seek(mut a, "bjork")
     assert !a.pages[1].rows.contains(Row.Press)
     fails(mut a, asked(a, "youtube", "search"), "offline")
-    assert a.pages[1].rows[1] == Row.Press && a.says(a.pages[1]) == "No source answered. This is what you have yourself." && a.pages[1].rows.contains(Row.Song(0))
+    assert a.pages[1].rows[2] == Row.Press && a.says(a.pages[1]) == "No source answered. This is what you have yourself." && a.pages[1].rows.contains(Row.Song(0))
 }
 
 test "a page left while a part of it still opens is whole when it is come back to" {

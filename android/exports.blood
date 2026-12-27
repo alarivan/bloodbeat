@@ -38,8 +38,6 @@ struct Phone {
     still: bool = false
     /// It came down beside the search's field, which had the keyboard: that goes when it is lifted, not under it.
     beside: bool = false
-    /// The finger's gesture left Search: the rest of it moves nothing.
-    left: bool = false
     /// The host was told of the letters.
     lettered: bool = false
 }
@@ -189,7 +187,6 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             if a == KEYBOARD && p.surface.inner.window.focused() == bloodbeat.core.query_id() {
                 // The field must not ask for it again.
                 p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() })
-                let _ = p.app.keyboard_gone()
                 p.surface.inner.window.invalidate()
             }
             if a == TODAY && text.len() >= 8 { p.app.today = std.bytes.load_u64_le(text, 0) }
@@ -217,8 +214,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             if kind == ui.engine.EV_DOWN || kind == ui.engine.EV_MOVE || kind == ui.engine.EV_UP { p.app.x = a.to_f32() / 16.0 }
             let typed = p.surface.inner.window.focused() == bloodbeat.core.query_id()
             // The keyboard goes with the finger's lift or its first scroll: the page may move then, not under the finger.
-            let put_away = p.beside && (kind == ui.engine.EV_UP || kind == ui.engine.EV_SCROLL || kind == ui.engine.EV_BLUR)
-            if put_away {
+            if p.beside && (kind == ui.engine.EV_UP || kind == ui.engine.EV_SCROLL || kind == ui.engine.EV_BLUR) {
                 p.beside = false
                 if typed { p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() }) }
             }
@@ -235,7 +231,6 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 if typed && p.surface.inner.window.focused() != bloodbeat.core.query_id() { p.surface.inner.window.input(mut p.app, .Focus { id: bloodbeat.core.query_id() }) }
                 p.scrolled = false
                 p.still = false
-                p.left = false
                 if p.app.down(b.to_f32() / 16.0) { capture = ui.android.REQ_CAPTURE }
             }
             // A touch taken away gets no `EV_UP`. One that has scrolled may be carrying, and ends with its scroll.
@@ -250,12 +245,6 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 fit(mut p)
             }
             if kind == ui.engine.EV_SCROLL { scrolled(mut p, mods, a, b) }
-            // Only now that the tap has done its work: the rows move when the field goes. The tap may have asked for it again.
-            if put_away && typed && p.surface.inner.window.focused() != bloodbeat.core.query_id() {
-                // Nor must the drag go on to scroll the page come back to.
-                if p.app.keyboard_gone() { p.left = true }
-                p.surface.inner.window.invalidate()
-            }
             if kind == ui.engine.EV_TICK {
                 if p.app.tick(reduce) { p.surface.inner.window.invalidate() }
                 p.surface.step(p.app, handle)
@@ -336,7 +325,6 @@ fn submit(mut p: Phone, text: [u8]) {
     } else if id == bloodbeat.core.query_id().bits && revision == p.app.query.revision {
         // The search has already begun: this only puts the keyboard away.
         p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() })
-        let _ = p.app.keyboard_gone()
         // A keyboard that covers nothing changes no inset to draw it anew.
         p.surface.inner.window.invalidate()
     }
@@ -358,7 +346,7 @@ fn scrolled(mut p: Phone, mods: u32, dx: i32, dy: i32) {
             p.still = true
             p.surface.inner.window.invalidate()
         }
-    } else if !(p.left && (phase != 0 || glides)) && !(glides && p.still) && p.app.pull(dx.to_f32() / 16.0, dy.to_f32() / 16.0) {
+    } else if !(glides && p.still) && p.app.pull(dx.to_f32() / 16.0, dy.to_f32() / 16.0) {
         p.surface.inner.window.invalidate()
     }
 }

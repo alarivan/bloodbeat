@@ -101,8 +101,8 @@ fn tiled(mut p: Page, move them: Vec<Tile>, across: u64) {
 }
 
 fn App.search_rows(a: App, mut p: Page) {
+    p.rows.push(.Title)
     if a.search_text.is_empty() {
-        p.rows.push(.Title)
         a.gridded(mut p, Sect { id: "search:late", name: "Opened from here lately" }, [Tile.Late(i) for i in 0..std.num.min<u64>(8, a.kept.lately.len())], 4)
         return
     }
@@ -360,11 +360,10 @@ fn App.above(a: App, place: Place) -> f32 {
     match place { .Player | .Search => a.top, .Queue | .Words => a.top + a.over_open(place), _ => 0.0 }
 }
 
-/// The foot without what is open in it. While the keyboard stands under Search, only the field is left of it; put away,
-/// it takes the field with it.
+/// The foot without what is open in it. While the keyboard stands under Search, only the field is left of it.
 fn App.foot_height(a: App, place: Place) -> f32 {
     if of_song(place) { return a.bar() + a.controls() + if place is .Words && a.height >= LOW { FOLD_ROW } else { 0.0 } }
-    let field: f32 = if place is .Search && a.field_up { FIELD } else { 0.0 }
+    let field: f32 = if place is .Search { FIELD } else { 0.0 }
     if a.aside(place) { return FOOT_TOP + a.bar() + field }
     let acts: f32 = if acted(place) { ACTS + if a.artist_page(place) { PIECES } else { 0.0 } } else { 0.0 }
     let card: f32 = if a.playing is .Some(_) { CARD } else { 0.0 }
@@ -507,8 +506,6 @@ fn App.go(mut a: App, place: Place) {
     if a.orders { a.orders = false; a.lay() }
     let .Some(p) = a.page(place) else { return }
     if place is .Search { let _ = p.list.scroll_by(1.0e7) }
-    // An answer may lead on while the field is up.
-    a.field_up = false
     a.pages.push(move p)
     a.words_shown(place is .Words)
 }

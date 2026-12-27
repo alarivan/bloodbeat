@@ -93,7 +93,7 @@ fn seek(mut a: App, words: str) {
     later(mut a, 250)
 }
 
-test "the field goes with the keyboard and what was found stays; Search below brings it back with the words" {
+test "Search stays when the keyboard goes, and what plays and the places come back under its field" {
     let a = holding([own(1, "Jóga", "Björk", 300_000)])?
     a.fit(412.0, 900.0, 40.0, 24.0)
     does(mut a, .Do(.Search))
@@ -101,75 +101,12 @@ test "the field goes with the keyboard and what was found stays; Search below br
     type_in(mut a, "jog")
     assert a.aside(.Search) && a.foot_height(.Search) == FOOT_TOP + FIELD
     assert a.on_field(575.0) && !a.on_field(500.0)
-    a.keyboard_gone()
     a.fit(412.0, 900.0, 40.0, 24.0)
-    assert a.top_place() is .Search && a.search_text == "jog" && a.foot_height(.Search) == FOOT_TOP + NAV && !a.on_field(850.0)
+    assert a.top_place() is .Search && a.search_text == "jog" && a.foot_height(.Search) == FOOT_TOP + FIELD + NAV
     does(mut a, .Song(0))
-    assert a.foot_height(.Search) == FOOT_TOP + CARD + NAV && a.queue == ["phone:1"]
-    does(mut a, .Do(.Search))
-    assert a.foot_height(.Search) == FOOT_TOP + FIELD + CARD + NAV && a.query.value == "jog" && a.search_text == "jog"
+    assert a.foot_height(.Search) == FOOT_TOP + FIELD + CARD + NAV
     does(mut a, .Part(.Songs))
-    assert a.pages.len() == 1 && a.search_text.is_empty() && !a.field_up
-}
-
-test "with nothing typed the keyboard takes Search with it, back to where one came from" {
-    let a = holding([own(1, "Jóga", "Björk", 300_000)])?
-    does(mut a, .Part(.Songs))
-    for words in ["", "  "] {
-        does(mut a, .Do(.Search))
-        type_in(mut a, words)
-        a.keyboard_gone()
-        assert a.top_place() is .Library && a.pages.len() == 1 && a.part == .Songs && !a.field_up
-    }
-    // Words not yet asked about are words all the same.
-    does(mut a, .Do(.Search))
-    type_in(mut a, "jog")
-    a.keyboard_gone()
-    later(mut a, 250)
-    assert a.top_place() is .Search && a.search_text == "jog" && a.pages[top(a)].songs.len() == 1
-}
-
-test "a tap that leads on from Search takes the keyboard without losing the way back" {
-    let a = holding([own(1, "Jóga", "Björk", 300_000)])?
-    a.kept.lately = [Late { id: a.albums[0].id.clone(), kind: "album", name: a.albums[0].title.clone(), by: "Björk" }]
-    does(mut a, .Do(.Search))
-    // As the phone does it: the tap first, then the word that the keyboard is gone.
-    does(mut a, .Tile(0))
-    a.keyboard_gone()
-    assert !(a.top_place() is .Search) && a.pages.len() == 3
-    does(mut a, .Back)
-    assert a.top_place() is .Search && !a.field_up
-}
-
-test "Search below brings the field back under the best match, not over it" {
-    let a = holding([own(i, "Song $i", "A", 1000) for i in 1..=8])?
-    settled(mut a, false, "", [])
-    // Low enough that what was found does not fit.
-    a.fit(412.0, 420.0, 40.0, 20.0)
-    does(mut a, .Do(.Search))
-    seek(mut a, "song")
-    a.keyboard_gone()
-    assert a.pages[top(a)].list.offset() > 0
-    does(mut a, .Do(.Search))
-    let n = top(a)
-    assert !a.pages[n].list.scroll_by(1.0e7)
-}
-
-test "an artist looked up from a recent album of an empty Search still opens when the keyboard goes" {
-    let a = holding([])?
-    settled(mut a, true, "", [])
-    a.kept.lately = [Late { id: "youtube:al", kind: "album", name: "Dummy", by: "Portishead" }]
-    does(mut a, .Do(.Search))
-    does(mut a, .Who(.Tile(0)))
-    a.keyboard_gone()
-    let n = asked(a, "youtube", "search")
-    assert a.top_place() is .Search && a.questions.contains(n)
-    // Asked for again meanwhile, its field goes when the answer leads on.
-    does(mut a, .Do(.Search))
-    answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UC1", name: "Portishead" }] })
-    assert a.top_place() is .Far(_) && !a.field_up
-    does(mut a, .Back)
-    assert a.top_place() is .Search && !a.field_up
+    assert a.pages.len() == 1 && a.search_text.is_empty()
 }
 
 /// The ids of the songs of page `n`, in the page's order.
@@ -234,12 +171,12 @@ test "when every source fails the page says why, and a tap asks again" {
     settled(mut a, true, "", [Source { addon: addon("arch") }])
     does(mut a, .Do(.Search))
     seek(mut a, "zzz")
-    assert a.pages[top(a)].rows == [Row.Wait]
+    assert a.pages[top(a)].rows == [Row.Title, .Wait]
     fails(mut a, asked(a, "youtube", "search"), "offline")
     fails(mut a, asked(a, "eclipse", "search"), "unreadable")
-    assert a.pages[top(a)].rows == [Row.Says, .Press] && a.says(a.pages[top(a)]) == "No connection" && !a.seeks
+    assert a.pages[top(a)].rows == [Row.Title, .Says, .Press] && a.says(a.pages[top(a)]) == "No connection" && !a.seeks
     does(mut a, .Ask)
-    assert a.questions.len() == 2 && a.seeks && a.pages[top(a)].rows == [Row.Wait]
+    assert a.questions.len() == 2 && a.seeks && a.pages[top(a)].rows == [Row.Title, .Wait]
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found {})
     a.answered(asked(a, "eclipse", "search"), "not json")
     assert a.says(a.pages[top(a)]) == "This did not come" && a.remedy(a.pages[top(a)]).0 == "Try again"
@@ -290,7 +227,7 @@ test "a tap on a found song plays it alone, and play at the best plays all that 
     assert a.queue == ["phone:1", "phone:2", "youtube:h"] && a.pages[top(a)].place is .Search
 }
 
-test "a found song's sheet opens over the keyboard's place, and the page stays without its field" {
+test "a found song's sheet opens over the keyboard's place, and the page stays" {
     let a = holding([])?
     a.fit(412.0, 900.0, 40.0, 20.0)
     does(mut a, .Do(.Search))
