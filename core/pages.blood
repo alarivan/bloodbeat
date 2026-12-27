@@ -93,6 +93,8 @@ struct Page {
 }
 
 const SIDES: f32 = 20.0
+/// The page's name, below the status bar.
+const TITLE: f32 = 70.0
 /// The arrow beside a head's names.
 const FOLD_KEY: f32 = 32.0
 const GAP: f32 = 14.0
@@ -319,7 +321,7 @@ fn App.measure(a: App, mut p: Page, room: f32) {
 fn App.tall(a: App, p: Page, r: Row) -> f32 {
     match r {
         // The status bar is over it, too.
-        .Title => a.top + 70.0
+        .Title => a.top + TITLE
         .Head => a.head_tall(p.place)
         .About(tall) => tall.to_f32()
         .Song(_) | .Recent { .. } => ROW

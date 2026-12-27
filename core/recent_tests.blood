@@ -94,11 +94,11 @@ test "what 0.6 wrote loads: eight show, a cross lets no ninth in, and a song 0.6
     assert a.recall("{\"next\":1,\"lists\":[],\"songs\":[],\"albums\":[],\"artists\":[],\"lately\":[$song,$rows],\"youtube\":true,\"torbox\":\"\",\"addons\":[],\"similar\":false,\"shifts\":[],\"accent\":\"Blood\",\"sound_only\":false}")
     does(mut a, .Do(.Search))
     assert recent(a).len() == 8 && recent(a)[7] == "Teardrop"
+    does(mut a, .Unrecent(1))
+    assert recent(a).len() == 7 && !recent(a).contains("A7") && !recent(a).contains("A0")
+    later(mut a, 400)
     does(mut a, .Recent(0))
     assert a.queue == ["youtube:s"]
-    later(mut a, 400)
-    does(mut a, .Unrecent(1))
-    assert recent(a).len() == 7 && !recent(a).contains("A7")
 }
 
 test "a song that nothing on can play, or whose file is gone, is not shown but kept" {
@@ -117,7 +117,7 @@ test "a song that nothing on can play, or whose file is gone, is not shown but k
 }
 
 test "eight are kept, and as many as stand over the keyboard without scrolling where that is more, twelve at the most" {
-    for (height, keys, most) in [(900.0f32, 320.0f32, 8u64), (900.0, 100.0, 10), (1400.0, 300.0, 12)] {
+    for (height, keys, most) in [(900.0f32, 320.0f32, 8u64), (1200.0, 300.0, 10), (1400.0, 300.0, 12)] {
         let a = holding([])?
         a.fit(412.0, height, 40.0, keys)
         for i in 0..13 { a.to_recent(Late { kind: "album", id: "youtube:$i", name: "A$i" }) }

@@ -74,8 +74,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   the place of its number, and its name in the page's colour.
 - **An artist's name opens the artist's page wherever it stands:** in the player, on what plays, in the lists, on albums and under
   their covers. Back returns. Where there are several, a sheet offers them. In a list the rest of the row still plays the song.
-- Each song has three dots beside it, but for what plays on top of Up next when it leads nowhere, and in Recent on Search, where
-  the cross stands there (48 dp wide, as tall as its row; "Options for" and its title to a screen reader). They bring up
+- Each song has three dots beside it (48 dp wide, as tall as its row; "Options for" and its title to a screen reader), except
+  what plays on top of Up next when it leads nowhere and what stands in Recent, where there is a cross instead. The dots bring up
   its sheet: to the artist, to the album, out of this playlist or the queue, Save, Add to list, Play next. Holding a song opens
   nothing: it is for carrying it within a playlist or the queue. In the queue, and in a playlist while Order is on, each song also has
   a handle (two lines) at its end, which carries it at once.
@@ -126,8 +126,9 @@ answered, that is said over one's own.
   - A song that nothing on can play, or whose file is gone, is not shown; it comes back with its source or file.
   - The part folds; folded, up to three of its covers lie in a pile beside the name, the newest on top. With nothing in it, it is
     not there.
-However the keyboard is put away (Back, Android's own slide, Enter, the first scroll, a tap on anything but the field), one stays on
-Search, with words typed or without: the field stays over what plays and the places, with its hint or the words and Clear. Over it
+However the keyboard is put away (Back, Android's own slide, Enter, the first scroll, a tap on anything but the field and the
+crosses of Recent), one stays on Search, with words typed or without: the field stays over what plays and the places, with its
+hint or the words and Clear. Over it
 stand the page's name and what was found, the best match right above the field; before anything is typed, Recent.
 A tap on the field, or on Search below, brings the keyboard; Back with it put away leaves Search.
 A tap on a song plays it alone; play by the artist plays the songs found.

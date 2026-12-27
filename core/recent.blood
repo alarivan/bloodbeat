@@ -12,7 +12,7 @@ const CROSS_REACH: f32 = 52.0
 fn App.recent_most(a: App) -> u64 {
     // Until a keyboard was seen, what fits over it is not known.
     if a.keys == 0.0 { return RECENT }
-    let room = std.num.max<f32>(a.height - a.top - FOOT_TOP - FIELD - a.keys - SECT, 0.0)
+    let room = std.num.max<f32>(a.height - a.top - FOOT_TOP - FIELD - a.keys - (a.top + TITLE) - SECT, 0.0)
     std.num.clamp<u64>((room / ROW).to_u64(), RECENT, RECENT_MOST)
 }
 
@@ -39,12 +39,9 @@ fn again(x: Late, y: Late) -> bool {
 /// Puts `x` first of Recent: what is there already moves rather than stand twice.
 fn App.to_recent(mut a: App, move x: Late) {
     let most = a.recent_most()
-    let all: Vec<Late> = [x]
-    for y in a.kept.lately {
-        if all.len() == most { break }
-        if !again(y, all[0]) { all.push(y.clone()) }
-    }
-    a.kept.lately = move all
+    a.kept.lately.retain({ y => !again(y, x) })
+    a.kept.lately.truncate(most - 1)
+    to_front(mut a.kept.lately, move x)
     a.wishes.push(.Keep)
     // Its rows go by their places in what is written down.
     if a.search_text.is_empty() { a.repage(.Search, false) }
@@ -96,7 +93,9 @@ fn App.recent_part(a: App, mut p: Page) {
 }
 
 /// Whether a press on the row of this one counts.
-fn App.settled(a: App, at: u64) -> bool { at < a.kept.lately.len() && a.clock >= a.settles }
+fn App.settled(a: App, at: u64) -> bool {
+    a.top_place() is .Search && a.search_text.is_empty() && at < a.kept.lately.len() && a.clock >= a.settles
+}
 
 /// A tap on a row: opened, or a song played alone.
 fn App.recent_tap(mut a: App, at: u64) {
@@ -114,7 +113,7 @@ fn App.recent_tap(mut a: App, at: u64) {
 
 /// The cross: out at once, for good. No Undo (the owner's wish).
 fn App.unrecent(mut a: App, at: u64) {
-    // What was past the last one shown does not come in.
+    // What was past the last one shown (main kept nine and showed eight) must not come in where one was taken out.
     a.kept.lately.truncate(a.recent_most())
     let _ = a.kept.lately.remove(at) catch { std.NotFound { .. } => return }
     a.settles = a.clock + SETTLE_NS

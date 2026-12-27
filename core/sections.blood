@@ -139,17 +139,6 @@ fn App.rail(a: App, mut p: Page, move s: Sect, move tiles: Vec<Tile>) {
     a.closes(mut p, i)
 }
 
-/// A part with a grid of tiles in rows of `across`.
-fn App.gridded(a: App, mut p: Page, move s: Sect, move them: Vec<Tile>, across: u64) {
-    if them.is_empty() { return }
-    let i = p.sects.len()
-    let covers = [a.tile_cover(p, them[k]) for k in 0..std.num.min<u64>(3, them.len())]
-    covers.retain({ x => !x.is_empty() })
-    s.peek = .Covers(move covers)
-    if a.begins(mut p, move s) { tiled(mut p, move them, across) }
-    a.closes(mut p, i)
-}
-
 /// The one cover that stands for a tile.
 fn App.tile_cover(a: App, p: Page, t: Tile) -> str {
     match t {
