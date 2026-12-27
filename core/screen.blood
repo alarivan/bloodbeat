@@ -685,7 +685,7 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
     }
 }
 
-fn folder_line(folder: str, gone: bool, busy: bool, n: u64, what: str, none: str) -> str {
+priv fn folder_line(folder: str, gone: bool, busy: bool, n: u64, what: str, none: str) -> str {
     if folder.is_empty() { none.clone() } else { "$folder · ${if gone { "cannot be read" } else if busy { "reading" } else { count(n, what) }}" }
 }
 
