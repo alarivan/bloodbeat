@@ -88,6 +88,8 @@ struct Page {
     says: str = ""
     /// It had songs or records, and nothing that is on can play any.
     unplayable: bool = false
+    /// Where a screen made anew is to scroll it, once its source has answered: the row, and how far past its top.
+    to: Option<(u64, i64)> = .None
 }
 
 const SIDES: f32 = 20.0
@@ -445,6 +447,11 @@ fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
     let offset = old.list.offset()
     // A page read anew, as a new search, has its sideways rows at their start.
     if !reset { for s in mut fresh.sects { for x in old.sects { if x.id == s.id && x.count > 0 && s.count > 0 { s.along = std.num.min<f32>(x.along, a.rail_end(s)) } } } }
+    if old.to is .Some(to) {
+        scroll_row(mut fresh, to.0, to.1)
+        if waiting(fresh) { fresh.to = .Some(to) }
+        return
+    }
     // Where a catalogue adds songs, the first one on the screen stays where it is, whatever came above it.
     if fresh.place is .Album(_) | .Artist(_) | .Far(_) && offset > 0 && old.songs != fresh.songs && a.hold_song(old, mut fresh, was.anchor, offset) { return }
     if !reset && fresh.place is .Home && offset > 0 && a.hold_part(old, mut fresh, was.anchor, offset) { return }
@@ -456,12 +463,7 @@ fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
         if !reset { let _ = fresh.list.scroll_to(fresh.list.offset() - from_end) }
     } else {
         // By the row, not the distance: a turned phone has rows of other heights.
-        let y: i64 = 0
-        for i in 0..std.num.min<u64>(was.anchor, fresh.rows.len()) { y += ui.engine.height_units(fresh.talls[i]) }
-        if was.anchor < fresh.rows.len() {
-            y += std.num.min<i64>(ui.engine.height_units(-was.top), ui.engine.height_units(fresh.talls[was.anchor]))
-        }
-        let _ = fresh.list.scroll_to(y)
+        scroll_row(mut fresh, was.anchor, ui.engine.height_units(-was.top))
     }
 }
 

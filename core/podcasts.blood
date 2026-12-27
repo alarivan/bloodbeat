@@ -68,6 +68,7 @@ pub fn App.podcasts(mut a: App, text: str) fails { std.json.Bad } {
     // A directory that is gone needs no place in what is remembered; but while they are read, not all are there yet.
     if !casts.reading && !casts.dirs.is_empty() { a.kept.folds.retain({ f => !f.id.starts_with("dir:") || casts.dirs.any({ d => f.id == "dir:${d.id}" }) }) }
     a.casts = move casts
+    a.casts_told = true
     a.count_casts()
     a.lay()
 }

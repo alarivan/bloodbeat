@@ -238,6 +238,34 @@ test "a screen made anew goes back where the last stood, once it is told what is
     assert b.swing.at == 1.0 && !b.go_back()
 }
 
+/// Answers the question after a source's list with forty songs.
+fn list_came(mut a: App) {
+    let asked: u64 = 0
+    for n in a.questions.keys_view() { if a.questions.get_view(n) is .Some(q) && q.what == "list" { asked = n } }
+    let songs = [bloodbeat.sources.Song { id: "youtube:s$i", title: "Song $i", artist: "Sade" } for i in 0..40]
+    a.answered(asked, std.json.encode<bloodbeat.sources.Answer>(bloodbeat.sources.Answer { found: bloodbeat.sources.Found { songs: move songs } }))
+}
+
+test "a page a source is still to fill goes where it was once that answers, unless he did something first" {
+    let a = holding([])?
+    a.open_shelf(Shelf { id: "youtube:VLx", kind: "list", name: "Mix" })
+    list_came(mut a)
+    let _ = a.scroll(-900.0)
+    let n = a.pages.len() - 1
+    let was = a.pages[n].list.offset()
+    let stood = a.stood()
+    for stays in [false, true] {
+        let b = holding([])?
+        b.nothing_kept()
+        b.folder_is("Songs", false)
+        b.stand(stood)
+        assert b.go_back() && b.pages[n].list.offset() < was
+        if stays { b.stay() }
+        list_came(mut b)
+        assert (b.pages[n].list.offset() == was) == !stays
+    }
+}
+
 test "a finger before the screen is back keeps it where the finger is, and a source's page is asked again" {
     let a = holding(made(2, 2))?
     a.open_shelf(Shelf { id: "deezer:5", kind: "artist", name: "Björk" })

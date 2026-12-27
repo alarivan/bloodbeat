@@ -63,6 +63,8 @@ final class Podcasts {
     /** The episodes as the player takes them, and their lengths, by their ids. */
     private static volatile Map<String, MediaItem> items = Map.of();
     private static volatile Map<String, Long> lengths = Map.of();
+    /** Those of a queue taken up again, which {@link #items} may not have yet, or not now. */
+    private static final Map<String, MediaItem> stood = new ConcurrentHashMap<>();
     /** Where each was left, or {@link Rules#HEARD}; loaded when first asked for. */
     private static Map<String, Long> marks;
     /**
@@ -185,17 +187,14 @@ final class Podcasts {
         app = context.getApplicationContext();
         Uri tree = tree(context);
         if (tree == null) return false;
-        if (!items.containsKey(id)) {
-            Map<String, MediaItem> more = new HashMap<>(items);
-            more.put(id, new MediaItem.Builder().setMediaId(id).setUri(uri(tree, id))
-                    .setMediaMetadata(new MediaMetadata.Builder().setTitle(title).setArtist(artist).build()).build());
-            items = more;
-        }
+        stood.put(id, new MediaItem.Builder().setMediaId(id).setUri(uri(tree, id))
+                .setMediaMetadata(new MediaMetadata.Builder().setTitle(title).setArtist(artist).build()).build());
         return true;
     }
 
     static MediaItem item(String id) {
         MediaItem found = items.get(id);
+        if (found == null) found = stood.get(id);
         // One that is gone keeps its place in the queue and fails to open.
         return found != null ? found : new MediaItem.Builder().setMediaId(id).setUri("file:///gone").build();
     }

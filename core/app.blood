@@ -329,6 +329,7 @@ pub struct App {
     goes: Goes = Goes {}
     /// The podcasts, as Java told them last.
     casts: Podcasts = Podcasts {}
+    casts_told: bool = false
     /// The episodes hidden while Java waits to delete them.
     erased: Vec<str> = []
     /// What Deezer said of the albums opened last, by album id; empty while it is asked. Not written down.

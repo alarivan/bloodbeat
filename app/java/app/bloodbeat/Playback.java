@@ -74,7 +74,7 @@ final class Playback {
         Context on = context.getApplicationContext();
         Resume.Saved saved = Resume.read(on);
         if (saved == null) return;
-        Music.standIn(on, saved.songs());
+        boolean phones = Music.standIn(on, saved.songs());
         JSONArray online = new JSONArray();
         for (int i = 0; i < saved.songs().length(); i++) {
             JSONObject song = saved.songs().optJSONObject(i);
@@ -91,7 +91,7 @@ final class Playback {
             if (cast(id)) {
                 if (!Podcasts.standIn(on, id, song.optString("title"), song.optString("artist"))) continue;
             } else if (id.startsWith("phone:")) {
-                if (!Music.has(id)) continue;
+                if (!phones) continue;
             } else {
                 if (next >= orders.length) continue;
                 line = orders[next++];

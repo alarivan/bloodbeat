@@ -219,6 +219,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
         } else if kind == ui.android.EV_ACCESS {
             let _ = p.surface.reader_enabled(ev)
         } else if kind == ui.android.EV_ACCESS_ACTION {
+            p.app.stay()
             if mods == ui.android.SCROLL_FORWARD || mods == ui.android.SCROLL_BACKWARD {
                 if p.app.turn(mods == ui.android.SCROLL_FORWARD) { p.surface.inner.window.invalidate() }
             }
@@ -227,7 +228,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
         } else if kind == ui.android.EV_SUBMIT {
             submit(mut p, text)
         } else if kind != ui.android.EV_PINCH && kind != ui.android.EV_TEXT_SCALE {
-            if kind == ui.engine.EV_DOWN { p.app.stay() }
+            if kind == ui.engine.EV_DOWN || kind == ui.engine.EV_KEY { p.app.stay() }
             if kind == ui.engine.EV_DOWN || kind == ui.engine.EV_MOVE || kind == ui.engine.EV_UP { p.app.x = a.to_f32() / 16.0 }
             let typed = p.surface.inner.window.focused() == bloodbeat.core.query_id()
             // The keyboard goes with the finger's lift or its first scroll: the page may move then, not under the finger.

@@ -16,6 +16,8 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -61,32 +63,47 @@ final class Resume {
     }
 
     static void queue(Context app, Player player, String[] order) {
-        JSONArray songs = new JSONArray();
+        // Here only what the player alone can say; an online song's words, which may be many, are written out on the thread.
+        List<JSONObject> items = new ArrayList<>(player.getMediaItemCount());
         try {
             for (int i = 0; i < player.getMediaItemCount(); i++) {
                 MediaItem item = player.getMediaItemAt(i);
-                if (Sound.online(item)) {
-                    JSONObject song = new JSONObject(item.localConfiguration.tag.toString());
-                    // As for a saved song: the address a source gave with it may carry a key.
-                    song.remove("url");
-                    songs.put(song);
-                } else {
+                if (Sound.online(item)) items.add((JSONObject) item.localConfiguration.tag);
+                else {
                     // Enough to stand in for it before its folder is read.
                     JSONObject one = new JSONObject().put("id", item.mediaId).put("title", item.mediaMetadata.title)
                             .put("artist", item.mediaMetadata.artist);
                     if (item.mediaMetadata.artworkUri != null) one.put("cover", item.mediaMetadata.artworkUri.toString());
-                    songs.put(one);
+                    items.add(one);
                 }
             }
-            write(app, QUEUE, new JSONObject().put("songs", songs).put("order", new JSONArray(order)));
         } catch (JSONException e) {
             throw new AssertionError(e);
         }
+        String[] before = order.clone();
+        thread.execute(() -> {
+            JSONArray songs = new JSONArray();
+            try {
+                for (JSONObject song : items) songs.put(addressless(song));
+                save(app, QUEUE, new JSONObject().put("songs", songs).put("order", new JSONArray(before)));
+            } catch (JSONException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
+
+    /** As for a saved song: the address a source gave with one may carry a key. The player's own is left as it is. */
+    private static JSONObject addressless(JSONObject song) throws JSONException {
+        if (song.optString("url").isEmpty()) return song;
+        JSONObject copy = new JSONObject(song.toString());
+        copy.remove("url");
+        return copy;
     }
 
     static void place(Context app, int at, String id, long ms, long length, int repeat) {
         try {
-            write(app, PLACE, new JSONObject().put("at", at).put("id", id).put("ms", ms).put("length", length).put("repeat", repeat));
+            JSONObject place = new JSONObject().put("at", at).put("id", id).put("ms", ms).put("length", length).put("repeat", repeat);
+            thread.execute(() -> save(app, PLACE, place));
         } catch (JSONException e) {
             throw new AssertionError(e);
         }
@@ -96,18 +113,17 @@ final class Resume {
         return new AtomicFile(new File(app.getFilesDir(), name));
     }
 
-    private static void write(Context app, String name, JSONObject what) {
-        thread.execute(() -> {
-            AtomicFile file = file(app, name);
-            FileOutputStream out = null;
-            try {
-                out = file.startWrite();
-                out.write(what.toString().getBytes(StandardCharsets.UTF_8));
-                file.finishWrite(out);
-            } catch (IOException e) {
-                Log.w("bloodbeat", name + " not written", e);
-                file.failWrite(out);
-            }
-        });
+    /** On {@link #thread}: one at a time. */
+    private static void save(Context app, String name, JSONObject what) {
+        AtomicFile file = file(app, name);
+        FileOutputStream out = null;
+        try {
+            out = file.startWrite();
+            out.write(what.toString().getBytes(StandardCharsets.UTF_8));
+            file.finishWrite(out);
+        } catch (IOException e) {
+            Log.w("bloodbeat", name + " not written", e);
+            file.failWrite(out);
+        }
     }
 }

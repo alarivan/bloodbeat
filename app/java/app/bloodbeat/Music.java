@@ -46,6 +46,8 @@ final class Music {
     private static final int READ = 2;
     /** The songs as the player takes them, by their ids. */
     private static volatile Map<String, MediaItem> songs = Map.of();
+    /** Those of a queue taken up again, which {@link #songs} may not have yet, or not now. */
+    private static final Map<String, MediaItem> stood = new ConcurrentHashMap<>();
     /** A newer reading ends the one before it. */
     private static volatile int turn;
 
@@ -63,25 +65,28 @@ final class Music {
 
     static MediaItem song(String id) {
         MediaItem found = songs.get(id);
+        if (found == null) found = stood.get(id);
         // A song that is gone keeps its place in the queue, so the others keep theirs; it fails to open, and playing stops there.
         return found != null ? found : new MediaItem.Builder().setMediaId(id).setUri("file:///gone").build();
     }
 
-    /** Before the folder is read: the phone's songs of a queue taken up again, as they were written down with it. */
-    static void standIn(Context app, JSONArray queue) {
+    /**
+     * Before the folder is read: the phone's songs of a queue taken up again, as they were written down with it. False
+     * where no folder is chosen. A reading does not take them away: the queue may be rearranged while the folder is out.
+     */
+    static boolean standIn(Context app, JSONArray queue) {
         Uri tree = tree(app);
-        if (tree == null) return;
-        Map<String, MediaItem> more = new HashMap<>(songs);
+        if (tree == null) return false;
         for (int i = 0; i < queue.length(); i++) {
             JSONObject one = queue.optJSONObject(i);
             String id = one.optString("id");
-            if (!id.startsWith("phone:") || more.containsKey(id)) continue;
+            if (!id.startsWith("phone:")) continue;
             MediaMetadata.Builder about = new MediaMetadata.Builder().setTitle(one.optString("title")).setArtist(one.optString("artist"));
             if (!one.optString("cover").isEmpty()) about.setArtworkUri(Uri.parse(one.optString("cover")));
-            more.put(id, new MediaItem.Builder().setMediaId(id).setUri(DocumentsContract.buildDocumentUriUsingTree(tree, id.substring("phone:".length())))
+            stood.put(id, new MediaItem.Builder().setMediaId(id).setUri(DocumentsContract.buildDocumentUriUsingTree(tree, id.substring("phone:".length())))
                     .setMediaMetadata(about.build()).build());
         }
-        songs = more;
+        return true;
     }
 
     /** The chosen folder; null when none is. */
