@@ -5,21 +5,7 @@ namespace bloodbeat.core
 @derive(std.Json)
 pub struct Folded { pub id: str, pub open: bool }
 
-const SECT: f32 = 60.0
-/// A directory's, within another part.
-const SECT_IN: f32 = 56.0
-/// How far in what is within a directory begins, and each further one more.
-const IN: f32 = 14.0
-/// The covers in a sideways row, and the round ones.
-const WIDE: f32 = 124.0
-const ROUND: f32 = 104.0
-/// Over and under a sideways row's tiles.
-const RAIL: f32 = 65.0
-/// The pictures at the end of a folded part, and how far each in a pile shows from under the one on it.
-const PEEK: f32 = 30.0
-const PILE: f32 = 12.0
-/// The songs shown of a search, and how many more at a time.
-const FEW: u64 = 4
+/// The songs shown more at a time.
 const MORE: u64 = 16
 /// The songs of an artist's own that are shown before all of them are asked for.
 const YOURS: u64 = 8
@@ -38,8 +24,6 @@ struct Sect {
     /// How much is in it, beside the name.
     many: str = ""
     peek: Peek = .None
-    /// Folded, its covers lie in a pile, the first on top.
-    piled: bool = false
     /// Where All leads.
     to: Option<Msg> = .None
     /// Whether it stands open where nothing else was chosen.
@@ -321,7 +305,7 @@ fn App.artist_rows(a: App, mut p: Page, move w: Works) {
                 for i in 0..n { p.rows.push(.Song(i)) }
                 if n < p.songs.len() { p.rows.push(.More(p.songs.len() - n)) }
                 if !own.is_empty() {
-                    p.rows.push(.Yours)
+                    p.rows.push(.Word)
                     tiled(mut p, [Tile.Album(i) for i in own], 2)
                 }
             }
@@ -566,52 +550,53 @@ fn sect_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
     let h = a.tall(p, p.rows[r])
     let open = a.openness(s.id, s.open)
     let to = a.opened(s.id, s.open)
-    let size: f32 = if s.deep > 0 { 18.0 } else { 20.0 }
-    let sign: f32 = if s.dir { 31.0 } else { 0.0 }
+    let size: f32 = if s.deep > 0 { T_NAME } else { T_PART }
+    let sign: f32 = if s.dir { ICON_ROW + 7.0 } else { 0.0 }
     // The arrow's place at the end.
-    let end: f32 = 10.0 + 32.0
+    let arrow: f32 = 28.0
+    let end: f32 = 8.0 + arrow
     // In the left hand the arrow and All stand at the left, All after the name; a directory keeps its indent.
     let hand = a.kept.left
-    let all: f32 = if hand && s.to is .Some(_) { 60.0 } else { 0.0 }
+    let all: f32 = if hand && s.to is .Some(_) { 52.0 } else { 0.0 }
     v.stack_ix(r, ui.Box { h: .Fixed(h), style: look.row }) { mut v =>
         let left = inset(s.deep)
         let room = std.num.max<f32>(a.width - left - end - sign - all, 0.0)
-        let many = if s.many.is_empty() { 0.0 } else { v.measure_text(s.many, ui.Font.sized(14.0, ui.FACE_REGULAR)) + 10.0 }
+        let many = if s.many.is_empty() { 0.0 } else { v.measure_text(s.many, ui.Font.sized(T_SMALL, ui.FACE_REGULAR)) + PAD + 2.0 }
         let faces: u64 = match s.peek { .Covers(all) | .Faces(all) => all.len(), _ => 0 }
         let said: str = match s.peek { .Says(t) => t.clone(), _ => "" }
-        let pictures: f32 = if faces > 0 { if s.piled { PEEK + (faces - 1).to_f32() * PILE + 5.0 } else { faces.to_f32() * (PEEK + 3.0) } } else if s.peek == .Mic { 24.0 } else { 0.0 }
+        let pictures: f32 = if faces > 0 { faces.to_f32() * (PEEK + 3.0) } else if s.peek == .Mic { ICON_ROW } else { 0.0 }
         // The name goes before what is only a hint of the rest.
-        let name = std.num.min<f32>(v.measure_text(s.name, ui.Font.sized(size, ui.FACE_BOLD)) + 1.0, std.num.max<f32>(room - many - pictures - 9.0, 0.0))
-        let rest = std.num.max<f32>(room - name - many - 9.0, 0.0)
-        let pad = ui.Insets { left: if hand { 10.0 } else { left }, top: 0.0, right: if hand { SIDES } else { 10.0 }, bottom: 0.0 }
+        let name = std.num.min<f32>(v.measure_text(s.name, ui.Font.sized(size, ui.FACE_BOLD)) + 1.0, std.num.max<f32>(room - many - pictures - PAD, 0.0))
+        let rest = std.num.max<f32>(room - name - many - PAD, 0.0)
+        let pad = ui.Insets { left: if hand { 8.0 } else { left }, top: 0.0, right: if hand { SIDES } else { 8.0 }, bottom: 0.0 }
         v.row("mark", ui.Box { h: .Fixed(h), align: .Center, pad }) { mut v =>
             if hand {
-                v.col("arrow", ui.Box { w: .Fixed(32.0), align: .Center }) { mut v => arrow_in(mut v, open, 22.0, WHITE) }
+                v.col("arrow", ui.Box { w: .Fixed(arrow), align: .Center }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
                 if left > SIDES { v.spacer("deep", .Fixed(left - SIDES), .Fixed(1.0)) }
             }
-            if s.dir { v.col("sign", ui.Box { w: .Fixed(sign) }) { mut v => sign_in(mut v, .Folder, 22.0, look.ink.soft) } }
-            line(mut v, "name", s.name, name, 26.0, WHITE, size, ui.FACE_BOLD)
-            if many > 0.0 { v.row("many", ui.Box { w: .Fixed(many), h: .Fixed(20.0), pad: ui.Insets { left: 9.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v => line(mut v, "n", s.many, many - 9.0, 18.0, look.ink.soft, 14.0, ui.FACE_REGULAR) } }
+            if s.dir { v.col("sign", ui.Box { w: .Fixed(sign) }) { mut v => sign_in(mut v, .Folder, ICON_ROW, look.ink.soft) } }
+            line(mut v, "name", s.name, name, size + 6.0, WHITE, size, ui.FACE_BOLD)
+            if many > 0.0 { v.row("many", ui.Box { w: .Fixed(many), h: .Fixed(L_SUB + 2.0), pad: ui.Insets { left: PAD + 2.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v => line(mut v, "n", s.many, many - PAD - 2.0, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) } }
             v.spacer("between", .Fill, .Fixed(1.0))
             if open < 1.0 {
                 let fades = v.style(ui.Style { opacity: 1.0 - open })
                 v.row("peek", ui.Box { w: .Hug, h: .Fixed(PEEK), gap: 3.0, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 3.0, bottom: 0.0 }, style: fades }) { mut v =>
                     match s.peek {
-                        .Covers(all) => if s.piled { pile(a, mut v, all, look) } else { for k in 0..all.len() { framed(a, mut v, "$k", .Row, all[k], PEEK, look.square, look) } }
+                        .Covers(all) => for k in 0..all.len() { framed(a, mut v, "$k", .Row, all[k], PEEK, look.square, look) }
                         .Faces(all) => {
                             let round = v.style(ui.Style { corners: .Circle, clip_children: true })
                             for k in 0..all.len() { framed(a, mut v, "$k", .Row, all[k], PEEK, round, look) }
                         }
                         .Says(_) => {
-                            let wide = std.num.min<f32>(v.measure_text(said, ui.Font.sized(14.0, ui.FACE_REGULAR)) + 1.0, std.num.max<f32>(rest - 6.0, 0.0))
-                            if !said.is_empty() { line(mut v, "says", said, wide, 18.0, look.ink.soft, 14.0, ui.FACE_REGULAR) }
+                            let wide = std.num.min<f32>(v.measure_text(said, ui.Font.sized(T_SMALL, ui.FACE_REGULAR)) + 1.0, std.num.max<f32>(rest - PAD, 0.0))
+                            if !said.is_empty() { line(mut v, "says", said, wide, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) }
                         }
-                        .Mic => sign_in(mut v, .Podcast, 22.0, look.ink.soft)
+                        .Mic => sign_in(mut v, .Podcast, ICON_ROW, look.ink.soft)
                         .None => {}
                     }
                 }
             }
-            if !hand { v.col("arrow", ui.Box { w: .Fixed(32.0), align: .Center }) { mut v => arrow_in(mut v, open, 22.0, WHITE) } }
+            if !hand { v.col("arrow", ui.Box { w: .Fixed(arrow), align: .Center }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) } }
         }
         v.decorative()
         let how = if to { "open" } else { "folded" }
@@ -620,28 +605,9 @@ fn sect_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
         if to && s.to is .Some(msg) {
             let after = if hand { end + left - SIDES + sign + name + many + 8.0 } else { 0.0 }
             v.row("all", ui.Box { h: .Fixed(h), align: .Center, justify: a.far(), pad: ui.Insets { left: after, top: 0.0, right: if hand { 0.0 } else { end + 4.0 }, bottom: 0.0 } }) { mut v =>
-                v.stack("all", ui.Box { w: .Fixed(56.0), h: .Fixed(48.0) }) { mut v =>
-                    linked(mut v, "All", 56.0, 48.0, !hand, look)
-                    v.button_box("press", "All of ${s.name}", .Fixed(56.0), .Fixed(48.0), look.press, msg)
-                }
-            }
-        }
-    }
-}
-
-/// Covers on one another: the first on top, at the left, each throwing a little shadow on the one under it.
-fn pile(a: App, mut v: ui.View<Msg>, all: Vec<str>, look: Look) {
-    let n = all.len()
-    if n == 0 { return }
-    let shadow = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.45))), radius: CORNER })
-    v.stack("pile", ui.Box { w: .Fixed(PEEK + (n - 1).to_f32() * PILE + 2.0), h: .Fixed(PEEK) }) { mut v =>
-        // The last is laid first.
-        for j in 0..n {
-            let k = n - 1 - j
-            v.row_ix(k, ui.Box { h: .Fixed(PEEK), pad: ui.Insets { left: k.to_f32() * PILE, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                v.stack("one", ui.Box { w: .Fixed(PEEK + 2.0), h: .Fixed(PEEK) }) { mut v =>
-                    if k + 1 < n { v.row("cast", ui.Box { h: .Fixed(PEEK), pad: ui.Insets { left: 2.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("shadow", ui.Box { w: .Fixed(PEEK), h: .Fixed(PEEK), style: shadow }) } }
-                    framed(a, mut v, "cover", .Row, all[k], PEEK, look.square, look)
+                v.stack("all", ui.Box { w: .Fixed(END_KEY), h: .Fixed(KEY) }) { mut v =>
+                    linked(mut v, "All", END_KEY, KEY, !hand, look)
+                    v.button_box("press", "All of ${s.name}", .Fixed(END_KEY), .Fixed(KEY), look.press, msg)
                 }
             }
         }
@@ -650,9 +616,9 @@ fn pile(a: App, mut v: ui.View<Msg>, all: Vec<str>, look: Look) {
 
 /// A word to press, with a line under it in the page's colour, at the end of its place or at its start.
 fn linked(mut v: ui.View<Msg>, says: str, w: f32, h: f32, end: bool, look: Look) {
-    let wide = std.num.min<f32>(v.measure_text(says, ui.Font.sized(14.0, ui.FACE_MEDIUM)) + 1.0, w)
+    let wide = std.num.min<f32>(v.measure_text(says, ui.Font.sized(T_SMALL, ui.FACE_MEDIUM)) + 1.0, w)
     v.col("mark", ui.Box { w: .Fixed(w), h: .Fixed(h), justify: .Center, align: if end { .End } else { .Start }, pad: ui.Insets { left: 0.0, top: 3.0, right: if end { 6.0 } else { 0.0 }, bottom: 0.0 } }) { mut v =>
-        line(mut v, "says", says, wide, 18.0, WHITE, 14.0, ui.FACE_MEDIUM)
+        line(mut v, "says", says, wide, L_SUB, WHITE, T_SMALL, ui.FACE_MEDIUM)
         v.spacer("gap", .Fill, .Fixed(2.0))
         let under = v.style(ui.Style { bg: fill(look.ink.lit) })
         v.rect("under", ui.Box { w: .Fixed(wide), h: .Fixed(1.5), style: under })
@@ -662,11 +628,11 @@ fn linked(mut v: ui.View<Msg>, says: str, w: f32, h: f32, end: bool, look: Look)
 
 /// More of what stands here.
 fn more_row(a: App, mut v: ui.View<Msg>, r: u64, says: str, msg: Msg, look: Look) {
-    let wide = v.measure_text(says, ui.Font.sized(14.0, ui.FACE_MEDIUM)) + 1.0
-    v.row_ix(r, ui.Box { h: .Fixed(48.0), justify: a.near(), pad: ui.Insets.xy(SIDES, 0.0), style: look.row }) { mut v =>
-        v.stack("more", ui.Box { w: .Fixed(wide), h: .Fixed(48.0) }) { mut v =>
-            linked(mut v, says, wide, 48.0, false, look)
-            v.button_box("press", says, .Fixed(wide), .Fixed(48.0), look.press, msg)
+    let wide = v.measure_text(says, ui.Font.sized(T_SMALL, ui.FACE_MEDIUM)) + 1.0
+    v.row_ix(r, ui.Box { h: .Fixed(KEY), justify: a.near(), pad: ui.Insets.xy(SIDES, 0.0), style: look.row }) { mut v =>
+        v.stack("more", ui.Box { w: .Fixed(wide), h: .Fixed(KEY) }) { mut v =>
+            linked(mut v, says, wide, KEY, false, look)
+            v.button_box("press", says, .Fixed(wide), .Fixed(KEY), look.press, msg)
         }
     }
 }
@@ -709,57 +675,48 @@ fn squares_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, across: u64, look: 
     }
 }
 
-/// A word over the tiles that follow it.
-fn yours_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
-    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, .Yours)), align: .End, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 10.0 }, style: look.row }) { mut v =>
-        line(mut v, "name", "Albums of yours", std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), 26.0, WHITE, 20.0, ui.FACE_BOLD)
-    }
-}
-
 /// While a playlist's order is changed: what to do, and the way out of it.
 fn order_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
     let h = a.tall(p, .Order)
     let bed = v.style(ui.Style { bg: fill(mixed(look.ink.top, WHITE, 0.12)), radius: CORNER })
-    v.row_ix(r, ui.Box { h: .Fixed(h), gap: 12.0, align: .Center, pad: a.sided(SIDES, 0.0, 12.0, 8.0), style: look.row }) { mut v =>
+    v.row_ix(r, ui.Box { h: .Fixed(h), gap: PAD * 2.0, align: .Center, pad: a.sided(SIDES, 0.0, CARD_SIDE, 0.0), style: look.row }) { mut v =>
         for k in 0..2 {
             if a.nth(k, 2) == 0 {
-                line(mut v, "says", "Drag the lines to change the order.", std.num.max<f32>(a.width - SIDES - 12.0 - 12.0 - 104.0, 0.0), 20.0, look.ink.soft, 14.0, ui.FACE_REGULAR)
+                line(mut v, "says", "Drag the lines to change the order.", std.num.max<f32>(a.width - SIDES - CARD_SIDE - 2.0 * PAD - 80.0, 0.0), L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR)
                 continue
             }
-            v.stack("done", ui.Box { w: .Fixed(104.0), h: .Fixed(48.0), style: bed }) { mut v =>
-                v.row("mark", ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, justify: .Center }) { mut v =>
-                    sign_in(mut v, .Tick, 22.0, WHITE)
-                    let word = ink(mut v, WHITE, 16.0, ui.FACE_SEMIBOLD, .Left)
-                    v.text_box("says", "Done", .Hug, .Fixed(21.0), word)
+            v.stack("done", ui.Box { w: .Fixed(80.0), h: .Fixed(KEY) }) { mut v =>
+                v.col("seen", ui.Box { h: .Fixed(KEY), justify: .Center }) { mut v =>
+                    v.row("mark", ui.Box { h: .Fixed(BOX), gap: PAD, align: .Center, justify: .Center, style: bed }) { mut v =>
+                        sign_in(mut v, .Tick, ICON_BTN, WHITE)
+                        let word = ink(mut v, WHITE, T_SMALL, ui.FACE_SEMIBOLD, .Left)
+                        v.text_box("says", "Done", .Hug, .Fixed(L_SUB), word)
+                    }
                 }
                 v.decorative()
-                v.button_box("press", "Done", .Fixed(104.0), .Fixed(48.0), look.press, .Do(.Order))
+                v.button_box("press", "Done", .Fixed(80.0), .Fixed(KEY), look.press, .Do(.Order))
             }
         }
     }
 }
 
-/// The parts of an artist, over what can be done with the page; the one that shows has a light ground.
+/// The parts of an artist, over what can be done with the page; the one that shows has a light ground. What is pressed is
+/// drawn by `foot_keys`, reaching up over the page.
 fn pieces_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
     let n = std.num.max<u64>(p.pieces.len(), 1).to_f32()
-    let wide = std.num.max<f32>(a.width - 12.0, 0.0) / n
-    v.row("pieces", ui.Box { h: .Fixed(PIECES), pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+    let wide = std.num.max<f32>(a.width - 2.0 * CARD_SIDE + 8.0, 0.0) / n
+    v.row("pieces", ui.Box { h: .Fixed(PIECES), pad: ui.Insets.xy(CARD_SIDE - 4.0, 0.0) }) { mut v =>
         for k in 0..p.pieces.len() {
             let piece = p.pieces[a.nth(k, p.pieces.len())]
             let on = piece == p.piece
             let name = piece.name()
-            v.stack(name, ui.Box { w: .Fixed(wide), h: .Fixed(PIECES) }) { mut v =>
-                let word = std.num.min<f32>(v.measure_text(name, ui.Font.sized(14.0, ui.FACE_MEDIUM)) + 13.0, wide)
-                v.row("mark", ui.Box { h: .Fixed(PIECES), align: .Center, justify: .Center }) { mut v =>
-                    let bed = v.style(ui.Style { bg: fill(if on { mixed(look.ink.ground, WHITE, 0.14) } else { look.ink.ground }), radius: 4.0 })
-                    v.col("bed", ui.Box { w: .Fixed(word), h: .Fixed(33.0), justify: .Center, style: bed }) { mut v =>
-                        let says = ink(mut v, if on { WHITE } else { look.ink.soft }, 14.0, ui.FACE_MEDIUM, .Center)
-                        v.text_box("says", name, .Fill, .Fixed(18.0), says)
-                    }
+            let word = std.num.min<f32>(v.measure_text(name, ui.Font.sized(T_SMALL, ui.FACE_MEDIUM)) + 2.0 * PAD, wide)
+            v.col(name, ui.Box { w: .Fixed(wide), h: .Fixed(PIECES), align: .Center, pad: ui.Insets { left: 0.0, top: PIECES_TOP, right: 0.0, bottom: 0.0 } }) { mut v =>
+                let bed = v.style(ui.Style { bg: fill(if on { mixed(look.ink.ground, WHITE, 0.14) } else { look.ink.ground }), radius: 4.0 })
+                v.col("bed", ui.Box { w: .Fixed(word), h: .Fixed(BOX), justify: .Center, style: bed }) { mut v =>
+                    let says = ink(mut v, if on { WHITE } else { look.ink.soft }, T_SMALL, ui.FACE_MEDIUM, .Center)
+                    v.text_box("says", name, .Fill, .Fixed(L_SUB), says)
                 }
-                v.decorative()
-                v.button_box("press", name, .Fixed(wide), .Fixed(PIECES), look.press, .Piece(piece))
-                v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
             }
         }
     }

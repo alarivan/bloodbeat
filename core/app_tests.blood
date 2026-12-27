@@ -82,7 +82,7 @@ test "only the rows near the view are laid out, and the ends of the list stop it
     assert !a.scroll(10.0)
     assert a.scroll(-9_600.0)
     let at = a.pages[0].list.shown()
-    assert at.first <= 159 && at.end > 168 && at.end - at.first < 24
+    assert at.first <= 198 && at.end > 208 && at.end - at.first < 28
     assert a.scroll(-1_000_000.0)
     assert a.pages[0].list.shown().end == 301
     assert !a.scroll(-10.0)
@@ -414,10 +414,10 @@ test "no letters go under the clock without the page's colour there, and at its 
         assert a.pages[n].songs.len() >= 30 && a.strip(a.pages[n]) == 0.0
         // Where the name begins: over the line of facts, and over the artist's where there is one.
         let name: f32 = match place {
-            .Library => a.top + 19.0
-            .Artist(_) => a.head_tall(place) - 79.0
-            .Album(_) => a.head_tall(place) - 90.0
-            _ => a.head_tall(place) - 66.0
+            .Library => a.top + TITLE_TOP
+            .Artist(_) => a.head_tall(place) - 8.0 - L_SUB - L_ARTIST
+            .Album(_) => a.head_tall(place) - 8.0 - L_SUB - L_HEAD - (L_SUB + 4.0)
+            _ => a.head_tall(place) - 8.0 - L_SUB - L_HEAD
         }
         let _ = a.pages[n].list.scroll_to(ui.engine.height_units(name - a.top))
         assert (ui.engine.points(a.pages[n].list.offset()) - (name - a.top)).abs() < 1.0 && a.strip(a.pages[n]) >= 0.94

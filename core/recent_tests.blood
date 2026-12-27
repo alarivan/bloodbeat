@@ -117,7 +117,7 @@ test "a song that nothing on can play, or whose file is gone, is not shown but k
 }
 
 test "eight are kept, and as many as stand over the keyboard without scrolling where that is more, twelve at the most" {
-    for (height, keys, most) in [(900.0f32, 320.0f32, 8u64), (1200.0, 300.0, 10), (1400.0, 300.0, 12)] {
+    for (height, keys, most) in [(900.0f32, 320.0f32, 8u64), (1000.0, 300.0, 10), (1400.0, 300.0, 12)] {
         let a = holding([])?
         a.fit(412.0, height, 40.0, keys)
         for i in 0..13 { a.to_recent(Late { kind: "album", id: "youtube:$i", name: "A$i" }) }
@@ -182,7 +182,7 @@ test "the keyboard on its way down does not let more in, and a screen of another
     for bottom in [320.0f32, 100.0, 20.0] { a.fit(412.0, 915.0, 36.0, bottom) }
     for i in 0..13 { a.to_recent(Late { kind: "album", id: "youtube:$i", name: "A$i" }) }
     assert a.kept.lately.len() == 8
-    a.fit(600.0, 1100.0, 36.0, 200.0)
+    a.fit(600.0, 880.0, 36.0, 200.0)
     for i in 0..13 { a.to_recent(Late { kind: "album", id: "youtube:$i", name: "A$i" }) }
     assert a.kept.lately.len() == 10
 }
@@ -198,14 +198,6 @@ test "one recording by its number or its id, and one album of the phone by its i
     assert a.kept.lately.len() == 2
     for by in ["One", "Another"] { a.to_recent(Late { kind: "album", id: "phone:Various/Mix", name: "Mix", by: by.clone() }) }
     assert a.kept.lately.len() == 3
-}
-
-test "folded, the pile has the first three different covers of all the rows" {
-    let a = holding([])?
-    let covers = ["", "x", "x", "y", "z"]
-    let _ = a.recall(std.json.encode<Kept>(Kept { lately: [Late { kind: "album", id: "youtube:$i", name: "A$i", cover: covers[i].clone() } for i in 0..5] }))
-    does(mut a, .Do(.Search))
-    assert a.pages[a.pages.len() - 1].sects[part_of(a, "Recent")].peek == .Covers(["x", "y", "z"])
 }
 
 test "an album of the phone whose files are gone is not shown; one found by its id or its names is" {

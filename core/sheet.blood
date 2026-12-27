@@ -2,13 +2,6 @@
 /// of one song, and a name to type.
 namespace bloodbeat.core
 
-/// Its head, with the gap under it, and one of its rows.
-const SHEET_TOP: f32 = 89.0
-const SHEET_ROW: f32 = 54.0
-const SHEET_END: f32 = 10.0
-/// Where a name is typed.
-const TYPED: f32 = 72.0
-
 /// Whether what is open, or would open, is a sheet and not the menu behind More.
 fn App.sheeted(a: App) -> bool { a.held is .Some(_) || a.picking is .Some(_) || a.naming is .Some(_) || of_song(a.top_place()) }
 
@@ -16,18 +9,18 @@ fn App.sheeted(a: App) -> bool { a.held is .Some(_) || a.picking is .Some(_) || 
 fn App.sheet_height(a: App) -> f32 {
     let rows: f32 = if a.naming is .Some(_) { TYPED } else if a.picking is .Some(p) { a.picks_room(p) } else {
         let n = a.sheet_acts().len()
-        SHEET_ROW * (if a.in_pairs(n) { (n + 1) / 2 } else { n }).to_f32()
+        ITEM * (if a.in_pairs(n) { (n + 1) / 2 } else { n }).to_f32()
     }
     SHEET_TOP + rows + SHEET_END + a.bottom
 }
 
 /// Whether this many things to do stand two in a row, since one under the other they would not fit a low screen.
-fn App.in_pairs(a: App, n: u64) -> bool { SHEET_TOP + SHEET_ROW * n.to_f32() + SHEET_END + a.bottom > a.height - a.top }
+fn App.in_pairs(a: App, n: u64) -> bool { SHEET_TOP + ITEM * n.to_f32() + SHEET_END + a.bottom > a.height - a.top }
 
 /// The height the playlists to pick from have: what they need, unless the sheet would leave too little of the page.
 fn App.picks_room(a: App, p: Page) -> f32 {
-    let most = std.num.max<f32>(a.height * 0.88 - SHEET_TOP - SHEET_END - a.bottom, SHEET_ROW)
-    std.num.min<f32>(SHEET_ROW * p.rows.len().to_f32(), most)
+    let most = std.num.max<f32>(a.height * 0.88 - SHEET_TOP - SHEET_END - a.bottom, ITEM)
+    std.num.min<f32>(ITEM * p.rows.len().to_f32(), most)
 }
 
 /// The playlists to add these songs to: the newest nearest the thumb, and under it a new one.
@@ -137,56 +130,56 @@ fn sheet(a: App, mut v: ui.View<Msg>, look: Look) {
     v.col("sheet", ui.Box { h: .Fill, justify: .End }) { mut v =>
         v.stack("ground", ui.Box { h: .Fixed(out), style: ground }) { mut v =>
             blocks(mut v)
-            v.col("all", ui.Box { h: .Fixed(all), pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.col("all", ui.Box { h: .Fixed(all), pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 if a.naming is .Some(n) { naming(a, mut v, n, look) } else if a.picking is .Some(p) { picking(a, mut v, p, look) } else { song_sheet(a, mut v, look) }
             }
         }
     }
 }
 
-/// What it is about, and a way to shut it. `mark` is 52 a side.
+/// What it is about, and a way to shut it. `mark` is as large as the cover of what plays.
 @inline
 fn sheet_head(a: App, mut v: ui.View<Msg>, title: str, by: str, from: str, look: Look, mark: |mut ui.View<Msg>| -> ()) {
-    let wide = std.num.max<f32>(a.width - SIDES - 52.0 - 28.0 - 48.0 - 4.0, 0.0)
-    v.row("head", ui.Box { h: .Fixed(74.0), gap: 14.0, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 4.0, 0.0) }) { mut v =>
+    let wide = std.num.max<f32>(a.width - SIDES - CARD_COVER - 2.0 * PAD - END_KEY - 2.0, 0.0)
+    v.row("head", ui.Box { h: .Fixed(SHEET_HEAD), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 2.0, 0.0) }) { mut v =>
         for k in 0..3 {
             match a.nth(k, 3) {
-                0 => v.col("mark", ui.Box { w: .Fixed(52.0), h: .Fixed(52.0), align: .Center, justify: .Center }) { mut v => mark(mut v) }
+                0 => v.col("mark", ui.Box { w: .Fixed(CARD_COVER), h: .Fixed(CARD_COVER), align: .Center, justify: .Center }) { mut v => mark(mut v) }
                 1 => v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
-                    line(mut v, "title", title, wide, 24.0, WHITE, 19.0, ui.FACE_BOLD)
-                    if !by.is_empty() { line(mut v, "by", by, wide, 18.0, look.ink.soft, 14.0, ui.FACE_REGULAR) }
-                    if !from.is_empty() { line(mut v, "from", from, wide, 18.0, look.ink.soft, 14.0, ui.FACE_REGULAR) }
+                    line(mut v, "title", title, wide, L_NAME + 2.0, WHITE, T_SHEET, ui.FACE_BOLD)
+                    if !by.is_empty() { line(mut v, "by", by, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
+                    if !from.is_empty() { line(mut v, "from", from, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                 }
-                _ => sign_button(mut v, "close", .Wipe, 48.0, 48.0, 24.0, look.ink.soft, .Shut, "Close", look)
+                _ => sign_button(mut v, "close", .Wipe, END_KEY, KEY, ICON_ROW, look.ink.soft, .Shut, "Close", look)
             }
         }
     }
     let edge = v.style(ui.Style { bg: fill(mixed(look.ink.sheet, WHITE, 0.08)) })
     v.rect("edge", ui.Box { h: .Fixed(1.0), style: edge })
-    v.spacer("under", .Fill, .Fixed(6.0))
+    v.spacer("under", .Fill, .Fixed(2.0))
 }
 
 fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
     let p = a.pages.view_of()[a.pages.len() - 1]
     let song = a.sheet_song()
     if p.place is .Settings {
-        if a.held is .Some(i) && i < a.kept.addons.len() { sheet_head(a, mut v, a.kept.addons[i].addon.name, "Addon", "", look) { mut v => sign_in(mut v, .Plug, 28.0, look.ink.soft) } }
+        if a.held is .Some(i) && i < a.kept.addons.len() { sheet_head(a, mut v, a.kept.addons[i].addon.name, "Addon", "", look) { mut v => sign_in(mut v, .Plug, CARD_ICON, look.ink.soft) } }
     } else if song == GONE {
         let title = ""
         if p.place is .List(id) && a.list_at(id) is .Some(at) && a.held is .Some(i) && i < a.kept.lists[at].songs.len() { title = a.kept.lists[at].songs[i].title.clone() }
-        sheet_head(a, mut v, title, "No longer to be found", "", look) { mut v => blank(mut v, .Song, 52.0, look) }
+        sheet_head(a, mut v, title, "No longer to be found", "", look) { mut v => blank(mut v, .Song, CARD_COVER, look) }
     } else {
         let t = a.tracks.view_of()[song]
         let from = if a.playing == .Some(song) { a.from() } else { a.found_at(t.id) }
         let said = if from.is_empty() { "" } else { "From $from" }
         if t.ms > 0 { said.push(if said.is_empty() { clock(t.ms) } else { " · ${clock(t.ms)}" }) }
-        sheet_head(a, mut v, t.title, t.artist, said, look) { mut v => framed(a, mut v, "cover", .Row, t.cover, 52.0, look.square, look) }
+        sheet_head(a, mut v, t.title, t.artist, said, look) { mut v => framed(a, mut v, "cover", .Row, t.cover, CARD_COVER, look.square, look) }
     }
     let acts = a.sheet_acts()
     let across: u64 = if a.in_pairs(acts.len()) { 2 } else { 1 }
     let wide = a.width / across.to_f32()
     for r in 0..(acts.len() + across - 1) / across {
-        v.row_ix(r, ui.Box { h: .Fixed(SHEET_ROW), justify: a.near() }) { mut v =>
+        v.row_ix(r, ui.Box { h: .Fixed(ITEM), justify: a.near() }) { mut v =>
             let from = r * across
             let n = std.num.min<u64>(from + across, acts.len()) - from
             for k in 0..n { sheet_act(a, mut v, acts[from + a.nth(k, n)], song, wide, look) }
@@ -203,16 +196,16 @@ fn sheet_act(a: App, mut v: ui.View<Msg>, act: Act, song: u64, wide: f32, look: 
         .Remove => if p.place is .Queue { "Remove from the queue" } else if p.place is .List(_) { "Remove from this playlist" } else { "Remove" }
         _ => name.clone()
     }
-    sheet_row(mut v, a.kept.left, name, says, "", wide, .Do(act), look) { mut v => sign_in(mut v, sign, 24.0, WHITE) }
+    sheet_row(mut v, a.kept.left, name, says, "", wide, .Do(act), look) { mut v => sign_in(mut v, sign, ICON_ROW, WHITE) }
 }
 
-/// One thing to press in a sheet, `w` wide. `mark` is up to 42 a side.
+/// One thing to press in a sheet, `w` wide. `mark` is up to a row's cover.
 @inline
 fn sheet_row(mut v: ui.View<Msg>, left: bool, key: str, says: str, under: str, w: f32, msg: Msg, look: Look, mark: |mut ui.View<Msg>| -> ()) {
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(SHEET_ROW) }) { mut v =>
-        v.row("mark", ui.Box { h: .Fixed(SHEET_ROW), gap: 18.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(ITEM) }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(ITEM), gap: 2.0 * PAD, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             // The narrowest a sign leaves; a picture is wider, and its names are cut that much sooner.
-            let wide = std.num.max<f32>(w - 2.0 * SIDES - 18.0 - if under.is_empty() { 24.0 } else { 42.0 }, 0.0)
+            let wide = std.num.max<f32>(w - 2.0 * SIDES - 2.0 * PAD - if under.is_empty() { ICON_ROW } else { COVER }, 0.0)
             for k in 0..2 {
                 // The sign at the right in the left hand.
                 if (k == 0) != left {
@@ -220,30 +213,30 @@ fn sheet_row(mut v: ui.View<Msg>, left: bool, key: str, says: str, under: str, w
                     continue
                 }
                 v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
-                    line(mut v, "says", says, wide, 21.0, WHITE, 16.0, ui.FACE_REGULAR)
-                    if !under.is_empty() { line(mut v, "under", under, wide, 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR) }
+                    line(mut v, "says", says, wide, L_NAME, WHITE, T_NAME, ui.FACE_REGULAR)
+                    if !under.is_empty() { line(mut v, "under", under, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                 }
             }
         }
         v.decorative()
-        v.button_box("press", says, .Fill, .Fixed(SHEET_ROW), look.press, msg)
+        v.button_box("press", says, .Fill, .Fixed(ITEM), look.press, msg)
     }
 }
 
 fn picking(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
     let whose = !p.artists.is_empty()
     let what = if p.songs.len() == 1 && p.songs[0] != GONE { a.tracks[p.songs[0]].title.clone() } else { count(p.songs.len(), "song") }
-    sheet_head(a, mut v, if whose { "Artists" } else { "Add to list" }, if whose { "" } else { what }, "", look) { mut v => sign_in(mut v, if whose { .Person } else { .AddTo }, 28.0, look.ink.soft) }
+    sheet_head(a, mut v, if whose { "Artists" } else { "Add to list" }, if whose { "" } else { what }, "", look) { mut v => sign_in(mut v, if whose { .Person } else { .AddTo }, CARD_ICON, look.ink.soft) }
     v.list("picks", ui.Box { h: .Fixed(a.picks_room(p)) }, p.list.shown()) { mut v =>
         let at = p.list.shown()
         for r in at.first..at.end {
-            v.stack_ix(r, ui.Box { h: .Fixed(SHEET_ROW) }) { mut v =>
+            v.stack_ix(r, ui.Box { h: .Fixed(ITEM) }) { mut v =>
                 match p.tiles[r] {
-                    .New => sheet_row(mut v, a.kept.left, "row", "New playlist", "", a.width, .To(r), look) { mut v => sign_in(mut v, .Plus, 24.0, WHITE) }
+                    .New => sheet_row(mut v, a.kept.left, "row", "New playlist", "", a.width, .To(r), look) { mut v => sign_in(mut v, .Plus, ICON_ROW, WHITE) }
                     .List(x) => sheet_row(mut v, a.kept.left, "row", a.kept.lists[x].name, count(a.kept.lists[x].songs.len(), "song"), a.width, .To(r), look) { mut v =>
-                        v.stack("cover", ui.Box { w: .Fixed(42.0), h: .Fixed(42.0), style: look.square }) { mut v => covers(a, mut v, .Row, a.list_covers(x), 42.0, look) }
+                        v.stack("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v => covers(a, mut v, .Row, a.list_covers(x), COVER, look) }
                     }
-                    .FarArtist(x) => sheet_row(mut v, a.kept.left, "row", p.artists[x].name, "", a.width, .To(r), look) { mut v => round_cover(a, mut v, p.artists[x].cover, 42.0, look) }
+                    .FarArtist(x) => sheet_row(mut v, a.kept.left, "row", p.artists[x].name, "", a.width, .To(r), look) { mut v => round_cover(a, mut v, p.artists[x].cover, COVER, look) }
                     _ => {}
                 }
             }
@@ -258,33 +251,31 @@ fn naming(a: App, mut v: ui.View<Msg>, n: Naming, look: Look) {
         .Key => ("TorBox key", "From your TorBox account", .Key)
         .Address => ("Add an addon", "Its address, starting with https://", .Plug)
     }
-    sheet_head(a, mut v, title, hint, "", look) { mut v => sign_in(mut v, sign, 26.0, look.ink.soft) }
-    v.row("typed", ui.Box { h: .Fixed(TYPED), gap: 8.0, pad: ui.Insets.xy(SIDES, 10.0) }) { mut v =>
+    sheet_head(a, mut v, title, hint, "", look) { mut v => sign_in(mut v, sign, CARD_ICON, look.ink.soft) }
+    v.row("typed", ui.Box { h: .Fixed(TYPED), gap: PAD, pad: ui.Insets.xy(SIDES, (TYPED - KEY) / 2.0) }) { mut v =>
         for k in 0..2 {
             if a.nth(k, 2) == 0 {
                 let bed = v.style(ui.Style { bg: fill(look.ink.menu), border_w: 1.0, border: fill(look.ink.soft), radius: CORNER })
-                v.rect("bed", ui.Box { h: .Fixed(52.0), style: bed })
+                v.rect("bed", ui.Box { h: .Fixed(KEY), style: bed })
                 continue
             }
             let key = v.style(ui.Style { bg: fill(look.ink.key), radius: CORNER })
-            v.stack("done", ui.Box { w: .Fixed(DONE), h: .Fixed(52.0), style: key }) { mut v =>
-                let word = ink(mut v, look.ink.on_key, 16.0, ui.FACE_SEMIBOLD, .Center)
-                v.col("mark", ui.Box { h: .Fixed(52.0), justify: .Center }) { mut v =>
-                    v.text_box("says", match n.what { .Address => "Add", .Name => if n.list is .Some(_) { "Save" } else { "Make" }, _ => "Save" }, .Fill, .Fixed(21.0), word)
+            v.stack("done", ui.Box { w: .Fixed(DONE), h: .Fixed(KEY), style: key }) { mut v =>
+                let word = ink(mut v, look.ink.on_key, T_NAME, ui.FACE_SEMIBOLD, .Center)
+                v.col("mark", ui.Box { h: .Fixed(KEY), justify: .Center }) { mut v =>
+                    v.text_box("says", match n.what { .Address => "Add", .Name => if n.list is .Some(_) { "Save" } else { "Make" }, _ => "Save" }, .Fill, .Fixed(L_NAME), word)
                 }
                 v.decorative()
-                v.button_box("press", "Done", .Fixed(DONE), .Fixed(52.0), look.press, .Named)
+                v.button_box("press", "Done", .Fixed(DONE), .Fixed(KEY), look.press, .Named)
             }
         }
     }
 }
 
-const DONE: f32 = 80.0
-
 /// The text being typed, over the sheet. Its id is `field_id()`.
 fn name_field(a: App, mut v: ui.View<Msg>, look: Look) {
-    let bottom = a.bottom + SHEET_END + 10.0 - (a.full() - a.out())
-    let pad = a.sided(SIDES + 14.0, 0.0, SIDES + DONE + 22.0, std.num.max<f32>(bottom, 0.0))
+    let bottom = a.bottom + SHEET_END + (TYPED - KEY) / 2.0 - (a.full() - a.out())
+    let pad = a.sided(SIDES + 10.0, 0.0, SIDES + DONE + 2.0 * PAD, std.num.max<f32>(bottom, 0.0))
     v.col("naming", ui.Box { h: .Fill, justify: .End, pad }) { mut v => editor(mut v, a.field, "name", "Name") }
     if a.field.value.is_empty() { field_hint(mut v, a.field, pad, if a.naming is .Some(n) && n.what == .Address { "https://" } else { "" }, look) }
 }

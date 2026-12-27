@@ -27,14 +27,14 @@ enum Row {
     Song(u64)
     /// `across` tiles from this place in `Page.tiles`.
     Tiles { at: u64, across: u64 }
-    /// The word over an artist's albums that are the owner's.
-    Yours
+    /// A small word over what follows: Recent's, or an artist's albums that are the owner's.
+    Word
     /// So many more songs, for the asking.
     More(u64)
     /// How to change a playlist's order.
     Order
-    /// The artist that fits a search best, `Page.artists` first, large, with play.
-    Best
+    /// An artist, album or playlist that Search found, at this place in `Page.tiles`.
+    Hit(u64)
     /// More is being fetched: a song, or a row of so many tiles.
     Wait
     Squares(u64)
@@ -92,17 +92,6 @@ struct Page {
     unplayable: bool = false
 }
 
-const SIDES: f32 = 20.0
-/// The page's name, below the status bar.
-const TITLE: f32 = 70.0
-/// The arrow beside a head's names.
-const FOLD_KEY: f32 = 32.0
-const GAP: f32 = 14.0
-/// Under a tile: its name, and whose it is.
-const NAME: f32 = 27.0
-const WHOSE: f32 = 18.0
-const UNDER: f32 = 18.0
-
 fn empty_list() -> ui.VList { ui.VList.from(0, 0, [], [], 0.0, ROW) }
 
 /// Tiles in rows of `across`, the first of `them` at the top.
@@ -113,36 +102,6 @@ fn tiled(mut p: Page, move them: Vec<Tile>, across: u64) {
         if i % across == 0 { p.rows.push(.Tiles { at: from + i, across }) }
         p.tiles.push(them[i])
     }
-}
-
-fn App.search_rows(a: App, mut p: Page) {
-    p.rows.push(.Title)
-    if a.search_text.is_empty() { return a.recent_part(mut p) }
-    // Every hit was met, so it has its place.
-    p.songs = [a.places.lookup(s.id) ?? GONE for s in a.hits.songs]
-    p.albums = a.hits.albums.clone()
-    p.artists = a.hits.artists.clone()
-    p.lists = a.hits.lists.clone()
-    let some = !p.songs.is_empty() || !p.albums.is_empty() || !p.artists.is_empty() || !p.lists.is_empty()
-    if !some { if a.seeks || a.type_at.is_some() { p.rows.push(.Wait) } else { a.nothing(mut p) }; return }
-    if a.missed() { a.nothing(mut p) }
-    // No source answered: what stands here is one's own.
-    if !a.seeks && !a.batches.is_empty() && !a.batches.any({ b => b.trouble.is_empty() || b.trouble == "nothing" }) { a.nothing(mut p) }
-    a.rail(mut p, Sect { id: "search:lists", name: "Playlists", many: "${p.lists.len()}", open: false, wide: ROUND, peek: .Says("") }, [Tile.FarList(i) for i in 0..p.lists.len()])
-    if !p.songs.is_empty() {
-        let n = std.num.min<u64>(a.shown, p.songs.len())
-        let i = p.sects.len()
-        let first = if p.songs[0] == GONE { "" } else { a.tracks[p.songs[0]].title.clone() }
-        if a.begins(mut p, Sect { id: "search:songs", name: "Songs", many: "${p.songs.len()}", peek: .Says(first) }) {
-            if n < p.songs.len() { p.rows.push(.More(std.num.min<u64>(MORE, p.songs.len() - n))) }
-            for x in 0..n { p.rows.push(.Song(x)) }
-        }
-        a.closes(mut p, i)
-    }
-    let albums = [Tile.FarAlbum(i) for i in 0..p.albums.len()]
-    let peek = Peek.Covers([p.albums[i].cover.clone() for i in 0..std.num.min<u64>(3, p.albums.len()) if !p.albums[i].cover.is_empty()])
-    a.rail(mut p, Sect { id: "search:albums", name: "Albums", many: "${p.albums.len()}", wide: ROUND, peek }, move albums)
-    if !p.artists.is_empty() { p.rows.push(.Best) }
 }
 
 /// Says why there is nothing, with a button where something can be done about it.
@@ -252,10 +211,10 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
                     // With playlists there, a new one is made from the menu.
                     let them = a.own_lists()
                     if them.is_empty() { them.push(.New) }
-                    tiled(mut p, move them, 3)
+                    tiled(mut p, move them, ACROSS_LIBRARY)
                 }
-                .Albums => { let them = a.own_albums(mut p); tiled(mut p, move them, 3) }
-                .Artists => { let them = a.own_artists(mut p); tiled(mut p, move them, 3) }
+                .Albums => { let them = a.own_albums(mut p); tiled(mut p, move them, ACROSS_LIBRARY) }
+                .Artists => { let them = a.own_artists(mut p); tiled(mut p, move them, ACROSS_LIBRARY) }
                 .Songs => a.songs_rows(mut p)
                 .Podcasts => {
                     a.cast_rows(mut p, "", 0)
@@ -324,20 +283,18 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Title => a.top + TITLE
         .Head => a.head_tall(p.place)
         .About(tall) => tall.to_f32()
-        .Song(_) | .Recent { .. } => ROW
-        .Tiles { across, .. } | .Squares(across) => a.side(across) + NAME + WHOSE + UNDER
+        .Song(_) | .Recent { .. } | .Hit(_) => ROW
+        .Tiles { across, .. } | .Squares(across) => a.side(across) + NAME + WHOSE + UNDER + 4.0
         .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else { SECT }
         .Rail(i) => p.sects[i].wide + RAIL
-        .Yours => 58.0
-        .More(_) | .Longer(_) => 48.0
-        .Order => 56.0
-        .Best => 84.0
+        .Word => if p.place is .Search { WORD } else { SECT }
+        .More(_) | .Longer(_) => KEY
+        .Order => ROW
         // Home's words take up to three lines.
-        .Says => if p.place is .Home { 76.0 } else { ROW }
+        .Says => if p.place is .Home { 60.0 } else { ROW }
         .Wait | .Empty | .Unreached(_) => ROW
-        .Press | .Find | .Again(_) => 66.0
-        .Set(_) => 58.0
-        .Pick(_) => SHEET_ROW
+        .Press | .Find | .Again(_) => KEY + PAD
+        .Set(_) | .Pick(_) => ITEM
     }
 }
 
@@ -347,27 +304,30 @@ fn App.side(a: App, across: u64) -> f32 {
     std.num.max<f32>((a.width - 2.0 * SIDES - GAP * (n - 1.0)) / n, 0.0)
 }
 
-/// The height of the picture in a head: an artist's from edge to edge, a cover with 11 dp over and under it.
+/// The height of the picture in a head: an artist's from edge to edge, a cover with 7 dp over and under it.
 fn App.head_art(a: App, artist: bool) -> f32 {
-    22.0 + if artist { std.num.min<f32>(a.width * 0.72, a.height * 0.38) } else { std.num.min<f32>(a.width * 0.62, a.height * 0.33) }
+    if artist { std.num.min<f32>(ARTIST_PHOTO, std.num.min<f32>(a.width * 0.72, a.height * 0.38)) }
+    else { std.num.min<f32>(HEAD_ART, std.num.min<f32>(a.width * 0.62, a.height * 0.33)) + 14.0 }
 }
 
 /// How many lines the name in a head takes, one or two; an artist's is one, for it is larger.
 // shortcut: by its letters, as only drawing can measure; a name of nearly one line may be cut or have a line of room to spare.
 fn App.head_lines(a: App, place: Place) -> u64 {
     let wide: f32 = 0.0
-    for c in a.head_name(place).chars() { wide += if c >= 0x2E80 { 28.0 } else if c >= 0x0370 { 17.5 } else { 15.6 } }
+    for c in a.head_name(place).chars() { wide += if c >= 0x2E80 { 22.0 } else if c >= 0x0370 { 13.8 } else { 12.3 } }
     if !a.artist_page(place) && wide > a.width - 2.0 * SIDES - FOLD_KEY { 2 } else { 1 }
 }
 
 /// The height of a head; folded, a small picture stands beside the names.
 fn App.head_tall(a: App, place: Place) -> f32 {
     let open = a.head_open(place)
-    let folded = a.top + 76.0 + if a.head_by(place).is_empty() { 0.0 } else { 20.0 }
+    // The names' lines beside the small picture, with 6 dp over and under them.
+    let names = 2.0 * L_SUB + 4.0 + if a.head_by(place).is_empty() { 0.0 } else { L_SUB }
+    let folded = a.top + std.num.max<f32>(names, SMALL_ART) + 12.0
     // The name stands on an artist's photo's end.
-    let whole = if a.artist_page(place) { a.head_art(true) + 30.0 } else {
-        let by: f32 = if a.head_by(place).is_empty() { 0.0 } else { 24.0 }
-        a.top + a.head_art(false) + 6.0 + 34.0 * a.head_lines(place).to_f32() + by + 20.0 + 12.0
+    let whole = if a.artist_page(place) { a.head_art(true) + L_SUB } else {
+        let by: f32 = if a.head_by(place).is_empty() { 0.0 } else { L_SUB + 4.0 }
+        a.top + a.head_art(false) + 4.0 + L_HEAD * a.head_lines(place).to_f32() + by + L_SUB + 8.0
     }
     std.f32.floor(folded + (whole - folded) * open)
 }
@@ -385,7 +345,7 @@ fn App.foot_height(a: App, place: Place) -> f32 {
     if of_song(place) { return a.controls() + if place is .Words && a.height >= LOW { FOLD_ROW } else { 0.0 } }
     let field: f32 = if place is .Search { FIELD } else { 0.0 }
     if a.aside(place) { return FOOT_TOP + field }
-    let acts: f32 = if acted(place) { ACTS + if a.artist_page(place) { PIECES } else { 0.0 } } else { 0.0 }
+    let acts: f32 = if !acted(place) { 0.0 } else if a.artist_page(place) { PIECES + UNDER_ACTS } else { ACTS }
     let card: f32 = if a.playing is .Some(_) { CARD } else { 0.0 }
     // With the places away what plays keeps clear of the edge, where a slide would be Android's.
     let edge = std.num.max<f32>(KEEP - a.bottom, 0.0) * (1.0 - a.nav.at)
@@ -398,9 +358,12 @@ fn App.aside(a: App, place: Place) -> bool { place is .Search && a.bottom >= 96.
 /// Whether the page has a row of its own over what plays: every page that was gone into.
 fn acted(place: Place) -> bool { place is .Album(_) | .Artist(_) | .List(_) | .Far(_) | .Cast(_) }
 
+/// How far what is pressed on the foot reaches up over the page, which stands clear of it.
+fn App.reach(a: App, place: Place) -> f32 { if !acted(place) || a.aside(place) { 0.0 } else if a.artist_page(place) { PIECES_UP } else { ACTS_UP } }
+
 /// The height a page has over the foot.
 fn App.room(a: App, place: Place) -> f32 {
-    std.num.max<f32>(a.height - a.above(place) - a.foot_height(place) - a.bottom, 0.0)
+    std.num.max<f32>(a.height - a.above(place) - a.foot_height(place) - a.reach(place) - a.bottom, 0.0)
 }
 
 /// The room over a page that does not fill the screen: it stands on the foot, but for one whose picture is open.
@@ -447,7 +410,8 @@ fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
     if !reset && fresh.place is .Home && offset > 0 && a.hold_part(old, mut fresh, was.anchor, offset) { return }
     let _ = old.list.scroll_by(1.0e7)
     let from_end = old.list.offset() - offset
-    // Search is read from its end, where the best is.
+    // Search is read from its end, where the best is; scrolled away from it, the row at the top stays where it is.
+    if !reset && fresh.place is .Search && from_end != 0 && a.hold_row(old, mut fresh, was.anchor, offset) { return }
     if reset || fresh.place is .Search {
         let _ = fresh.list.scroll_by(1.0e7)
         if !reset { let _ = fresh.list.scroll_to(fresh.list.offset() - from_end) }

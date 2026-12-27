@@ -1,0 +1,142 @@
+/// The one table of measures, in dp: strength B of build/design/dense/, chosen by the owner on 27 December 2026. Every page
+/// is built from these. What is seen may be small; what is pressed is 48 high where its neighbours allow it, never under 44.
+namespace bloodbeat.core
+
+// Letters. None under 12.
+/// A page's name, an artist's on the photo, an album's or a playlist's in its head, and a part's.
+const T_TITLE: f32 = 24.0
+const T_ARTIST: f32 = 30.0
+const T_HEAD: f32 = 22.0
+const T_PART: f32 = 16.0
+/// A row (song, sheet, setting, what plays), its second line, and counts, facts and buttons.
+const T_NAME: f32 = 14.0
+const T_SUB: f32 = 12.0
+const T_SMALL: f32 = 12.0
+/// A name under a cover, and the places' words.
+const T_CARD: f32 = 12.0
+const T_WORD: f32 = 12.0
+/// The player's song and artist, a sheet's heading, the fields.
+const T_SONG: f32 = 20.0
+const T_BY: f32 = 14.0
+const T_SHEET: f32 = 16.0
+const T_FIELD: f32 = 16.0
+/// The room a line of those takes.
+const L_TITLE: f32 = 28.0
+const L_ARTIST: f32 = 35.0
+const L_HEAD: f32 = 26.0
+const L_NAME: f32 = 18.0
+const L_SUB: f32 = 16.0
+
+// Margins and corners.
+const SIDES: f32 = 14.0
+const TITLE_TOP: f32 = 8.0
+const TITLE_LOW: f32 = 4.0
+/// A page's name, below the status bar.
+const TITLE: f32 = TITLE_TOP + L_TITLE + TITLE_LOW
+const PAD: f32 = 6.0
+const CORNER: f32 = 5.0
+
+// Rows and covers.
+const ROW: f32 = 48.0
+const COVER: f32 = 36.0
+/// The row a part opens with, and the covers at its end while it is folded.
+const SECT: f32 = 44.0
+/// A directory's, within another part, and how far in what is within begins.
+const SECT_IN: f32 = 44.0
+const IN: f32 = 10.0
+const PEEK: f32 = 24.0
+/// A row of a sheet and of Settings.
+const ITEM: f32 = 44.0
+/// A cover that goes sideways, the gap between two, and what stands under it: its name, and its artist as pressed.
+const WIDE: f32 = 96.0
+const ROUND: f32 = 96.0
+const GAP: f32 = 8.0
+const NAME: f32 = 21.0
+const WHOSE: f32 = 16.0
+const UNDER: f32 = 28.0
+/// Over and under a sideways row's covers.
+const RAIL: f32 = 2.0 + NAME + WHOSE + UNDER
+/// Covers across in Library.
+const ACROSS_LIBRARY: u64 = 4
+/// The picture in a head: a cover's side, and an artist's photo.
+const HEAD_ART: f32 = 160.0
+const ARTIST_PHOTO: f32 = 190.0
+/// The arrow beside a head's names, and the small picture there while it is folded.
+const FOLD_KEY: f32 = 32.0
+const SMALL_ART: f32 = 44.0
+/// What can be pressed at a row's end: the dots, a cross, a handle.
+const END_KEY: f32 = 48.0
+const GRIP: f32 = 48.0
+
+/// Recent's small word over its rows.
+const WORD: f32 = 28.0
+/// A cross at the thumb's edge, and the room it keeps.
+const CROSS_REACH: f32 = END_KEY
+
+// Buttons: what is seen, and the signs.
+const BOX: f32 = 28.0
+/// A button with a ground, as pressed.
+const KEY: f32 = 44.0
+const ICON_BTN: f32 = 18.0
+const ICON_ROW: f32 = 18.0
+
+// The foot, from its top.
+const FOOT_TOP: f32 = 0.0
+/// The search's field, and it with what stands over and under it.
+const FIELD_BOX: f32 = 44.0
+const FIELD: f32 = 2.0 + FIELD_BOX + 4.0
+const CARD: f32 = 52.0
+const CARD_COVER: f32 = 40.0
+const CARD_SIDE: f32 = 8.0
+const CARD_ICON: f32 = 24.0
+const NAV: f32 = 48.0
+const NAV_ICON: f32 = 22.0
+/// A row of buttons: how high it is, where its boxes begin, and how far what is pressed reaches over it, up and down.
+const ACTS: f32 = 36.0
+const ACTS_UP: f32 = 8.0
+const ACTS_DOWN: f32 = 4.0
+const ACTS_TOP: f32 = 4.0
+/// The parts of an artist, and the actions under them.
+const PIECES: f32 = 36.0
+const PIECES_UP: f32 = 12.0
+const PIECES_TOP: f32 = 4.0
+const UNDER_ACTS: f32 = 40.0
+const UNDER_DOWN: f32 = 4.0
+const UNDER_TOP: f32 = 6.0
+
+// The player.
+const COVER_MOST: f32 = 300.0
+const NAMES: f32 = 62.0
+const FOLD_ROW: f32 = 44.0
+const TOOLS: f32 = 44.0
+const SEEK: f32 = 46.0
+const KEYS: f32 = 58.0
+const LOW_KEYS: f32 = 48.0
+const LAST_ROW: f32 = 48.0
+const SOUND_KEY: f32 = 140.0
+const PLAYER_BTN: f32 = 48.0
+const PLAYER_ICON: f32 = 24.0
+const PLAY_W: f32 = 64.0
+const PLAY_H: f32 = 48.0
+
+// Sheets, the menu, the field a name is typed in.
+/// A sheet's head with what is over and under it.
+const SHEET_HEAD: f32 = 60.0
+const SHEET_TOP: f32 = 2.0 + SHEET_HEAD + 1.0 + 2.0
+const SHEET_END: f32 = PAD
+const TYPED: f32 = 60.0
+const DONE: f32 = 72.0
+/// The menu behind More: a row of it, and the word over a row.
+const MENU: f32 = 48.0
+const MENU_WORD: f32 = 20.0
+
+// The card of Undo.
+const CARD_SAYS: f32 = 48.0
+const UNDO_KEY: f32 = 60.0
+const CROSS: f32 = 44.0
+/// The mark of what failed.
+const MARK: f32 = 18.0
+
+// Settings' switch.
+const SW_W: f32 = 40.0
+const SW_H: f32 = 22.0

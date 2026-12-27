@@ -1,9 +1,6 @@
 /// The screen: a page on its ground, over it the foot, and over all of it a sheet.
 namespace bloodbeat.core
 
-/// The corners of pictures and buttons.
-const CORNER: f32 = 5.0
-
 /// The styles used in more than one place, for a page or for the foot.
 @derive(Copy)
 struct Look {
@@ -96,6 +93,7 @@ fn screen(a: App, mut v: ui.View<Msg>) {
                 }
             }
             foot(a, mut v, p, low)
+            foot_keys(a, mut v, p, low)
             if p.place is .Search { query_field(a, mut v, low) }
         }
         if up > 0.0 {
@@ -126,13 +124,15 @@ fn App.strip(a: App, p: Page) -> f32 {
     let first: f32 = match p.rows[0] {
         .Head => {
             let open = a.head_open(p.place)
-            let names = if a.artist_page(p.place) { 47.0 } else { 34.0 * a.head_lines(p.place).to_f32() + if a.head_by(p.place).is_empty() { 0.0 } else { 24.0 } }
-            (a.tall(p, .Head) - 32.0 - names) * open + (a.top + 10.0) * (1.0 - open)
+            let names = if a.artist_page(p.place) { L_ARTIST } else { L_HEAD * a.head_lines(p.place).to_f32() + if a.head_by(p.place).is_empty() { 0.0 } else { L_SUB + 4.0 } }
+            (a.tall(p, .Head) - 8.0 - L_SUB - names) * open + (a.top + 10.0) * (1.0 - open)
         }
-        .Title => a.tall(p, .Title) - 51.0
+        .Title => a.tall(p, .Title) - TITLE_LOW - L_TITLE
         _ => 0.0
     }
-    std.num.clamp<f32>((ui.engine.points(p.list.offset()) - first + a.top) / 18.0 + 1.0, 0.0, 1.0)
+    // It comes as fast as there is room over the name, so that none of it is there at the page's top.
+    let ramp = std.num.clamp<f32>(first - a.top, 1.0, 18.0)
+    std.num.clamp<f32>((ui.engine.points(p.list.offset()) - first + a.top) / ramp + 1.0, 0.0, 1.0)
 }
 
 /// A page's rows in the `room` they have.
@@ -191,10 +191,10 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .About(_) => about_row(a, mut v, p, r, look)
         .Tiles { at, across } => tile_row(a, mut v, p, r, at, across, look)
         .Squares(across) => squares_row(a, mut v, p, r, across, look)
-        .Yours => yours_row(a, mut v, p, r, look)
+        .Word => word_row(a, mut v, p, r, look)
         .More(n) => more_row(a, mut v, r, "Show $n more", .Further, look)
         .Order => order_row(a, mut v, p, r, look)
-        .Best => best_row(a, mut v, p, r, look)
+        .Hit(k) => found_thing(a, mut v, p, r, k, look)
         .Wait => wait_row(a, mut v, p, r, look)
         .Says => says_row(a, mut v, p, r, a.says(p), look)
         .Press => { let (says, sign) = a.remedy(p); button_row(a, mut v, p, r, says, sign, .Ask, true, look) }
@@ -210,14 +210,16 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
 
 /// In the queue an episode is a song like any other; in its directory it has its place and bin.
 fn track_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, look: Look) {
-    if p.songs[i] != GONE && is_cast(a.tracks[p.songs[i]].id) && !(p.place is .Queue) { episode_row(a, mut v, p, r, i, look) } else { song_row(a, mut v, p, r, i, phones, look) }
+    if p.place is .Search { found_song(a, mut v, p, r, i, look) }
+    else if p.songs[i] != GONE && is_cast(a.tracks[p.songs[i]].id) && !(p.place is .Queue) { episode_row(a, mut v, p, r, i, look) }
+    else { song_row(a, mut v, p, r, i, phones, look) }
 }
 
 /// The page's name, over what is on it.
 fn title_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
     let h = a.tall(p, .Title)
-    v.col_ix(r, ui.Box { h: .Fixed(h), justify: .End, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 11.0 }, style: look.row }) { mut v =>
-        line(mut v, "name", a.titled(p), std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), 40.0, WHITE, 34.0, ui.FACE_BOLD)
+    v.col_ix(r, ui.Box { h: .Fixed(h), justify: .End, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: TITLE_LOW }, style: look.row }) { mut v =>
+        line(mut v, "name", a.titled(p), std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), L_TITLE, WHITE, T_TITLE, ui.FACE_BOLD)
     }
 }
 
@@ -232,12 +234,13 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
     let tall = a.tall(p, .Head)
     let all = a.head_covers(p)
     let art = a.head_art(artist)
-    let lead = 68.0 * (1.0 - open)
-    let wide = std.num.max<f32>(w - 2.0 * SIDES - FOLD_KEY - lead, 0.0)
+    // The small picture and the room after it, as far as the head is folded.
+    let lead = (SMALL_ART + 8.0) * (1.0 - open)
+    let wide = std.num.max<f32>(w - SIDES - lead - END_KEY - 6.0, 0.0)
     let name = a.head_name(p.place)
     let two = opens && a.head_lines(p.place) == 2
     let cut: Vec<str> = [name.clone()]
-    if two { cut = broken(name, wide, { piece => v.measure_text(piece, ui.Font.sized(28.0, ui.FACE_BOLD)) }) }
+    if two { cut = broken(name, wide, { piece => v.measure_text(piece, ui.Font.sized(T_HEAD, ui.FACE_BOLD)) }) }
     let clip = v.style(ui.Style { clip_children: true })
     let fades = v.style(ui.Style { clip_children: true, opacity: open })
     v.stack_ix(r, ui.Box { h: .Fixed(tall), style: clip }) { mut v =>
@@ -255,8 +258,8 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                 for k in 0..2 { v.col_ix(k, ui.Box { pad: ui.Insets { left: 0.0, top: high * 0.4, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("fade", ui.Box { h: .Fixed(high * 0.6), style: fade }) } }
             }
         } else if open > 0.0 {
-            let side = art - 22.0
-            v.col("art", ui.Box { h: .Fixed((a.top + art) * open), align: .Center, pad: ui.Insets { left: 0.0, top: a.top + 11.0, right: 0.0, bottom: 0.0 }, style: fades }) { mut v =>
+            let side = art - 14.0
+            v.col("art", ui.Box { h: .Fixed((a.top + art) * open), align: .Center, pad: ui.Insets { left: 0.0, top: a.top + 7.0, right: 0.0, bottom: 0.0 }, style: fades }) { mut v =>
                 v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v =>
                     if p.place is .List(_) { covers(a, mut v, .Tile, all, side, look) } else {
                         // One whose cover has not come yet is blank, not a playlist.
@@ -267,34 +270,34 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
         }
         let by = a.head_by(p.place)
         // The height the names take, where the small picture and the arrow stand in the middle of.
-        let names = if opens { (if artist { 47.0 } else { 34.0 * cut_lines(two) }) + (if by.is_empty() { 0.0 } else { 24.0 }) + 20.0 } else { 46.0 + if by.is_empty() { 0.0 } else { 20.0 } }
-        let mid = std.num.max<f32>(names, 56.0)
-        v.col("words", ui.Box { h: .Fill, justify: .End, pad: a.sided(SIDES, 0.0, 0.0, if opens { 12.0 } else { 10.0 }) }) { mut v =>
+        let names = if opens { (if artist { L_ARTIST } else { L_HEAD * cut_lines(two) }) + (if by.is_empty() { 0.0 } else { L_SUB + 4.0 }) + L_SUB } else { L_NAME + 2.0 + L_SUB + if by.is_empty() { 0.0 } else { L_SUB } }
+        let mid = std.num.max<f32>(names, SMALL_ART)
+        v.col("words", ui.Box { h: .Fill, justify: .End, pad: a.sided(SIDES, 0.0, 0.0, if opens { 8.0 } else { 6.0 }) }) { mut v =>
             v.row("line", ui.Box { h: .Fixed(mid), align: .Center }) { mut v =>
                 for k in 0..5 {
                     match a.nth(k, 5) {
                         0 => if lead > 0.0 {
                             let comes = v.style(ui.Style { opacity: 1.0 - open, clip_children: true })
-                            v.row("small", ui.Box { w: .Fixed(lead), h: .Fixed(56.0), justify: a.near(), style: comes }) { mut v =>
-                                v.stack("cut", ui.Box { w: .Fixed(56.0), h: .Fixed(56.0), style: look.square }) { mut v =>
-                                    if p.place is .List(_) { covers(a, mut v, .Row, all, 56.0, look) } else if artist && (all.is_empty() || all[0].is_empty()) { blank(mut v, .Person, 56.0, look) } else { shot(a, mut v, .Row, if all.is_empty() { "" } else { all[0] }, 56.0, look) }
+                            v.row("small", ui.Box { w: .Fixed(lead), h: .Fixed(SMALL_ART), justify: a.near(), style: comes }) { mut v =>
+                                v.stack("cut", ui.Box { w: .Fixed(SMALL_ART), h: .Fixed(SMALL_ART), style: look.square }) { mut v =>
+                                    if p.place is .List(_) { covers(a, mut v, .Row, all, SMALL_ART, look) } else if artist && (all.is_empty() || all[0].is_empty()) { blank(mut v, .Person, SMALL_ART, look) } else { shot(a, mut v, .Row, if all.is_empty() { "" } else { all[0] }, SMALL_ART, look) }
                                 }
                             }
                         }
                         1 => v.col("names", ui.Box { w: .Fixed(wide) }) { mut v =>
-                            if !opens { line(mut v, "name", name, wide, 26.0, WHITE, 21.0, ui.FACE_BOLD) } else if artist { line(mut v, "name", name, wide, 47.0, WHITE, 40.0, ui.FACE_BOLD) } else {
-                                line(mut v, "name", cut[0], wide, 34.0, WHITE, 28.0, ui.FACE_BOLD)
-                                if two { line(mut v, "rest", std.text.join(cut.slice(1, cut.len()), " "), wide, 34.0, WHITE, 28.0, ui.FACE_BOLD) }
+                            if !opens { line(mut v, "name", name, wide, L_NAME + 2.0, WHITE, T_PART, ui.FACE_BOLD) } else if artist { line(mut v, "name", name, wide, L_ARTIST, WHITE, T_ARTIST, ui.FACE_BOLD) } else {
+                                line(mut v, "name", cut[0], wide, L_HEAD, WHITE, T_HEAD, ui.FACE_BOLD)
+                                if two { line(mut v, "rest", std.text.join(cut.slice(1, cut.len()), " "), wide, L_HEAD, WHITE, T_HEAD, ui.FACE_BOLD) }
                             }
                             if !by.is_empty() {
-                                v.stack("by", ui.Box { h: .Fixed(if opens { 24.0 } else { 20.0 }) }) { mut v => line(mut v, "name", by, wide, 20.0, WHITE, if opens { 16.0 } else { 14.0 }, ui.FACE_MEDIUM) }
+                                v.stack("by", ui.Box { h: .Fixed(if opens { L_SUB + 4.0 } else { L_SUB }) }) { mut v => line(mut v, "name", by, wide, L_SUB + 2.0, WHITE, if opens { T_NAME } else { T_SUB }, ui.FACE_MEDIUM) }
                             }
-                            line(mut v, "facts", a.head_facts(p), wide, 20.0, look.ink.soft, 14.0, ui.FACE_REGULAR)
+                            line(mut v, "facts", a.head_facts(p), wide, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR)
                         }
                         2 => v.spacer("between", .Fill, .Fixed(1.0))
-                        3 => v.stack("fold", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0) }) { mut v =>
-                            v.col("mark", ui.Box { pad: ui.Insets.xy(13.0, 13.0) }) { mut v => arrow_in(mut v, open, 22.0, WHITE) }
-                            v.button_box("press", if opens { "Fold the picture" } else { "Open the picture" }, .Fixed(48.0), .Fixed(48.0), look.press, .Picture)
+                        3 => v.stack("fold", ui.Box { w: .Fixed(END_KEY), h: .Fixed(END_KEY) }) { mut v =>
+                            v.col("mark", ui.Box { pad: ui.Insets.xy((END_KEY - ICON_ROW) / 2.0, (END_KEY - ICON_ROW) / 2.0) }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
+                            v.button_box("press", if opens { "Fold the picture" } else { "Open the picture" }, .Fixed(END_KEY), .Fixed(END_KEY), look.press, .Picture)
                         }
                         _ => v.spacer("edge", .Fixed(2.0), .Fixed(1.0))
                     }
@@ -303,9 +306,10 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
         }
         // The album's artist, above the line of its facts: the target is taller than the name, so it lies over the head.
         if !by.is_empty() {
-            let who = who_width(mut v, by, 16.0, wide)
-            v.col("who", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: if a.kept.left { SIDES + FOLD_KEY } else { SIDES + lead }, top: 0.0, right: 0.0, bottom: 20.0 } }) { mut v =>
-                v.button_box("press", "Artist, $by", .Fixed(who), .Fixed(48.0), look.press, .Who(.Head))
+            let who = who_width(mut v, by, T_NAME, wide)
+            let left = if a.kept.left { a.width - SIDES - lead - wide } else { SIDES + lead }
+            v.col("who", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 11.0 } }) { mut v =>
+                v.button_box("press", "Artist, $by", .Fixed(who), .Fixed(KEY), look.press, .Who(.Head))
             }
         }
     }
@@ -373,11 +377,11 @@ fn who_width(mut v: ui.View<Msg>, name: str, size: f32, most: f32) -> f32 {
     std.num.max<f32>(std.num.min<f32>(v.measure_text(name, ui.Font.sized(size, ui.FACE_REGULAR)), most), 48.0)
 }
 
-/// An artist's name, 13 high, that opens the artist, in `w` dp and after a phone where the song is on it. Its target is `h`
-/// high and as wide as the name, at least 48 dp; the name stands at its top.
+/// An artist's name that opens the artist, in `w` dp and after a phone where the song is on it. Its target is `h` high and
+/// as wide as the name, at least 48 dp; the name stands at its top.
 fn who_line(mut v: ui.View<Msg>, name: str, msg: Msg, phone: bool, w: f32, h: f32, look: Look) {
-    let sign: f32 = if phone { 19.0 } else { 0.0 }
-    let wide = std.num.min<f32>(who_width(mut v, name, 13.0, 4096.0) + sign, std.num.max<f32>(w, 48.0))
+    let sign: f32 = if phone { T_SUB + 4.0 } else { 0.0 }
+    let wide = std.num.min<f32>(who_width(mut v, name, T_SUB, 4096.0) + sign, std.num.max<f32>(w, 48.0))
     v.stack("who", ui.Box { w: .Fixed(wide), h: .Fixed(h) }) { mut v =>
         artist_line(mut v, name, phone, w, look)
         v.decorative()
@@ -387,17 +391,17 @@ fn who_line(mut v: ui.View<Msg>, name: str, msg: Msg, phone: bool, w: f32, h: f3
 
 /// An artist's name, or a year, after a phone for what is on it.
 fn artist_line(mut v: ui.View<Msg>, name: str, phone: bool, w: f32, look: Look) {
-    v.row("under", ui.Box { h: .Fixed(18.0), gap: 5.0, align: .Center }) { mut v =>
-        if phone { sign_in(mut v, .Phone, 14.0, look.ink.soft) }
-        line(mut v, "artist", name, std.num.max<f32>(w - if phone { 19.0 } else { 0.0 }, 0.0), 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR)
+    v.row("under", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
+        if phone { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
+        line(mut v, "artist", name, std.num.max<f32>(w - if phone { T_SUB + 4.0 } else { 0.0 }, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
     }
 }
 
 /// What else is known of an album: read, not tapped.
 fn about_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
     let lines = a.about_lines(p.place)
-    let text = ink(mut v, look.ink.soft, 14.0, ui.FACE_REGULAR, .Left)
-    v.col_ix(r, ui.Box { gap: 6.0, pad: ui.Insets { left: SIDES, top: 2.0, right: SIDES, bottom: 18.0 }, style: look.row }) { mut v =>
+    let text = ink(mut v, look.ink.soft, T_NAME, ui.FACE_REGULAR, .Left)
+    v.col_ix(r, ui.Box { gap: 4.0, pad: ui.Insets { left: SIDES, top: 2.0, right: SIDES, bottom: 12.0 }, style: look.row }) { mut v =>
         for i in 0..lines.len() { v.row_ix(i, ui.Box {}) { mut v => v.text_box("line", lines[i], .Fill, .Hug, text) } }
     }
 }
@@ -456,11 +460,11 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
     let song = p.songs[i]
     let lit = a.playing is .Some(x) && x == song
     let carried = a.held == .Some(i) && (a.finger is .Holds { .. })
-    let place = ui.Box { h: .Fixed(ROW), gap: 12.0, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0), style: if carried { look.held } else { look.row } }
+    let place = ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0), style: if carried { look.held } else { look.row } }
     v.row_ix(r, place) { mut v =>
         v.on_click(.Song(i))
         // Between the cover and what stands at the end.
-        let wide = std.num.max<f32>(a.width - SIDES - COVER - 24.0 - 48.0 - if a.grippy(p) { GRIP } else { 4.0 }, 0.0)
+        let wide = std.num.max<f32>(a.width - SIDES - COVER - 2.0 * PAD - END_KEY - if a.grippy(p) { GRIP } else { 0.0 }, 0.0)
         if song == GONE {
             // Only a playlist keeps a song that is gone.
             let .List(id) = p.place else { return }
@@ -470,8 +474,8 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
                 match a.nth(k, 3) {
                     0 => framed(a, mut v, "cover", .Row, "", COVER, look.square, look)
                     1 => v.col("words", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), justify: .Center }) { mut v =>
-                        line(mut v, "title", e.title, wide, 21.0, look.ink.faint, 16.0, ui.FACE_REGULAR)
-                        line(mut v, "artist", "No longer to be found", wide, 18.0, look.ink.faint, 13.0, ui.FACE_REGULAR)
+                        line(mut v, "title", e.title, wide, L_NAME, look.ink.faint, T_NAME, ui.FACE_REGULAR)
+                        line(mut v, "artist", "No longer to be found", wide, L_SUB, look.ink.faint, T_SUB, ui.FACE_REGULAR)
                     }
                     _ => ending(a, mut v, p, i, e.title, look)
                 }
@@ -479,31 +483,31 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
         } else {
             let t = a.tracks.view_of()[song]
             let numbered = a.album_page(p.place)
-            if numbered { wide += COVER - 24.0 }
+            if numbered { wide += COVER - 22.0 }
             let long = if numbered && t.ms > 0 { clock(t.ms) } else { "" }
-            let length = if long.is_empty() { 0.0 } else { v.measure_text(long, ui.Font.sized(13.0, ui.FACE_REGULAR)) + 1.0 }
-            if length > 0.0 { wide -= length + 12.0 }
+            let length = if long.is_empty() { 0.0 } else { v.measure_text(long, ui.Font.sized(T_SUB, ui.FACE_REGULAR)) + 1.0 }
+            if length > 0.0 { wide -= length + PAD }
             let phone = phones && phone_id(t.id)
-            let above = (ROW - if t.artist.is_empty() { 21.0 } else { 39.0 }) / 2.0
+            let above = (ROW - if t.artist.is_empty() { L_NAME } else { L_NAME + L_SUB }) / 2.0
             for k in 0..4 {
                 match a.nth(k, 4) {
                     0 => if numbered {
-                        v.col("no", ui.Box { w: .Fixed(24.0), h: .Fixed(ROW), align: .End, justify: .Center }) { mut v =>
-                            if lit { sign_in(mut v, .Bars, 18.0, look.ink.lit) } else {
-                                let no = ink(mut v, look.ink.soft, 14.0, ui.FACE_REGULAR, .Right)
+                        v.col("no", ui.Box { w: .Fixed(22.0), h: .Fixed(ROW), align: .End, justify: .Center }) { mut v =>
+                            if lit { sign_in(mut v, .Bars, ICON_ROW, look.ink.lit) } else {
+                                let no = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_REGULAR, .Right)
                                 // Its place, where the file does not say its number, or where the catalogue's whole album is
                                 // shown: a file's own number there may be another song's.
                                 let whole = a.wholes.get_view(a.whole_key(p.place)) is .Some(w) && !w.songs.is_empty()
-                                v.text_box("number", "${if t.number > 0 && !whole { t.number } else { i + 1 }}", .Fixed(24.0), .Fixed(18.0), no)
+                                v.text_box("number", "${if t.number > 0 && !whole { t.number } else { i + 1 }}", .Fixed(22.0), .Fixed(L_SUB), no)
                             }
                         }
-                    } else { row_cover(a, mut v, t.cover, lit, look) }
+                    } else { row_cover(a, mut v, t.cover, lit, .Song, look) }
                     1 => v.col("words", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
-                        line(mut v, "title", t.title, wide, 21.0, if lit { look.ink.lit } else { WHITE }, 16.0, ui.FACE_REGULAR)
-                        // Less than 48 dp high, so that the name above still plays.
-                        if !t.artist.is_empty() { who_line(mut v, t.artist, .Who(.Song(i)), phone, wide, ROW - above - 21.0, look) }
+                        line(mut v, "title", t.title, wide, L_NAME, if lit { look.ink.lit } else { WHITE }, T_NAME, ui.FACE_REGULAR)
+                        // Less than the row's height, so that the name above still plays.
+                        if !t.artist.is_empty() { who_line(mut v, t.artist, .Who(.Song(i)), phone, wide, ROW - above - L_NAME, look) }
                     }
-                    2 => if length > 0.0 { line(mut v, "length", long, length, 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR) }
+                    2 => if length > 0.0 { line(mut v, "length", long, length, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                     _ => ending(a, mut v, p, i, t.title, look)
                 }
             }
@@ -511,13 +515,15 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
     }
 }
 
-/// A row's square cover, with three bars over it while its song plays.
-fn row_cover(a: App, mut v: ui.View<Msg>, cover: str, lit: bool, look: Look) {
+/// A row's square cover, with three bars over it while its song plays; `sign` stands where there is no picture.
+fn row_cover(a: App, mut v: ui.View<Msg>, cover: str, lit: bool, sign: Sign, look: Look) {
     v.stack("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v =>
-        shot(a, mut v, .Row, cover, COVER, look)
+        if !cover.is_empty() && a.covers.get_view(picture(.Row, cover)) is .Some(image) {
+            v.image("picture", ui.Size { w: COVER, h: COVER }, image)
+        } else { blank(mut v, sign, COVER, look) }
         if lit {
             let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.6))) })
-            v.col("plays", ui.Box { h: .Fill, align: .Center, justify: .Center, style: dark }) { mut v => sign_in(mut v, .Bars, 22.0, look.ink.lit) }
+            v.col("plays", ui.Box { h: .Fill, align: .Center, justify: .Center, style: dark }) { mut v => sign_in(mut v, .Bars, ICON_BTN, look.ink.lit) }
         }
     }
 }
@@ -527,7 +533,7 @@ fn App.dotted(a: App, p: Page, i: u64) -> bool { !(p.place is .Queue) || i > 0 |
 
 /// Opens a song's sheet; as tall as its row.
 fn dots(mut v: ui.View<Msg>, i: u64, title: str, look: Look) {
-    sign_button(mut v, "more", .Dots, 48.0, ROW, 22.0, look.ink.soft, .More(i), "Options for $title", look)
+    sign_button(mut v, "more", .Dots, END_KEY, ROW, ICON_ROW, look.ink.soft, .More(i), "Options for $title", look)
 }
 
 /// What stands at a song's end: the dots, and where songs are carried by it, the handle; what plays stays where it is.
@@ -535,9 +541,9 @@ fn ending(a: App, mut v: ui.View<Msg>, p: Page, i: u64, title: str, look: Look) 
     v.row("ending", ui.Box { w: .Hug, h: .Fixed(ROW), align: .Center }) { mut v =>
         for k in 0..2 {
             if a.nth(k, 2) == 0 {
-                if p.songs[i] == GONE || a.dotted(p, i) { dots(mut v, i, title, look) } else { v.spacer("more", .Fixed(48.0), .Fixed(1.0)) }
+                if p.songs[i] == GONE || a.dotted(p, i) { dots(mut v, i, title, look) } else { v.spacer("more", .Fixed(END_KEY), .Fixed(1.0)) }
             } else if a.grippy(p) {
-                v.col("grip", ui.Box { w: .Fixed(GRIP), h: .Fixed(ROW), align: .Center, justify: .Center }) { mut v => if !(p.place is .Queue) || i > 0 { sign_in(mut v, .Grip, 24.0, look.ink.soft) } }
+                v.col("grip", ui.Box { w: .Fixed(GRIP), h: .Fixed(ROW), align: .Center, justify: .Center }) { mut v => if !(p.place is .Queue) || i > 0 { sign_in(mut v, .Grip, ICON_ROW + 2.0, look.ink.soft) } }
                 v.decorative()
             }
         }
@@ -565,7 +571,7 @@ fn tile(a: App, mut v: ui.View<Msg>, p: Page, k: u64, side: f32, tall: f32, look
         match t {
             .New => {
                 let ground = v.style(ui.Style { bg: fill(mixed(a.ground_at(a.height * 0.3, look), WHITE, 0.08)), radius: CORNER })
-                v.col("art", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: ground }) { mut v => sign_in(mut v, .Plus, 32.0, WHITE) }
+                v.col("art", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: ground }) { mut v => sign_in(mut v, .Plus, CARD_ICON, WHITE) }
                 tile_words(mut v, "New playlist", "", false, side, look)
             }
             .List(x) => {
@@ -606,15 +612,15 @@ fn tile(a: App, mut v: ui.View<Msg>, p: Page, k: u64, side: f32, tall: f32, look
 fn year_of(year: u64) -> str { if year == 0 { "" } else { "$year" } }
 
 fn tile_words(mut v: ui.View<Msg>, name: str, by: str, phone: bool, side: f32, look: Look) {
-    v.spacer("between", .Fill, .Fixed(NAME - 19.0))
-    line(mut v, "name", name, side, 19.0, WHITE, 14.0, ui.FACE_MEDIUM)
+    v.spacer("between", .Fill, .Fixed(NAME - L_SUB))
+    line(mut v, "name", name, side, L_SUB, WHITE, T_CARD, ui.FACE_MEDIUM)
     if !by.is_empty() || phone { artist_line(mut v, by, phone, side, look) }
 }
 
 /// Under an album: its name, and its artist to go to.
 fn album_words(mut v: ui.View<Msg>, name: str, by: str, k: u64, side: f32, look: Look) {
     tile_words(mut v, name, "", false, side, look)
-    if !by.is_empty() { who_line(mut v, by, .Who(.Tile(k)), false, side, WHOSE + UNDER - 4.0, look) }
+    if !by.is_empty() { who_line(mut v, by, .Who(.Tile(k)), false, side, WHOSE + UNDER, look) }
 }
 
 /// An artist's picture cut round; the person's sign where there is none.
@@ -624,30 +630,6 @@ fn round_cover(a: App, mut v: ui.View<Msg>, cover: str, side: f32, look: Look) {
         let none = v.style(ui.Style { bg: fill(look.ink.up), corners: .Circle })
         v.col("art", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: none }) { mut v => sign_in(mut v, .Person, side * 0.44, look.ink.soft) }
     } else { framed(a, mut v, "art", .Round, cover, side, round, look) }
-}
-
-fn best_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
-    let artist = p.artists.view_of()[0]
-    let h = a.tall(p, .Best)
-    let wide = std.num.max<f32>(a.width - SIDES - 64.0 - 24.0 - 60.0 - 4.0, 0.0)
-    v.row_ix(r, ui.Box { h: .Fixed(h), gap: 12.0, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 4.0, 0.0), style: look.row }) { mut v =>
-        v.on_click(.Best)
-        for k in 0..3 {
-            match a.nth(k, 3) {
-                0 => round_cover(a, mut v, artist.cover, 64.0, look)
-                1 => v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
-                    line(mut v, "name", artist.name, wide, 26.0, WHITE, 20.0, ui.FACE_BOLD)
-                    line(mut v, "what", "Artist", wide, 19.0, look.ink.soft, 14.0, ui.FACE_REGULAR)
-                }
-                _ => {
-                    let key = v.style(ui.Style { bg: fill(look.ink.key), radius: CORNER })
-                    v.col("play-best", ui.Box { w: .Fixed(60.0), h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-                        v.stack("key", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0), style: key }) { mut v => sign_button(mut v, "button", .Play, 48.0, 48.0, 26.0, look.ink.on_key, .PlayAll, "Play ${artist.name}", look) }
-                    }
-                }
-            }
-        }
-    }
 }
 
 fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, look: Look) {
@@ -664,17 +646,17 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
         .LeftHand => ("Left hand", "Everything you press stands on the left", .Hand, .Some(a.kept.left))
     }
     // In the left hand the switch leads, so its room is held on every row and the names keep one edge.
-    let wide = std.num.max<f32>(a.width - 2.0 * SIDES - 24.0 - 18.0 - if on is .Some(_) || a.kept.left { 64.0 } else { 0.0 }, 0.0)
+    let wide = std.num.max<f32>(a.width - 2.0 * SIDES - ICON_ROW - 2.0 * PAD - if on is .Some(_) || a.kept.left { SW_W + 2.0 * PAD } else { 0.0 }, 0.0)
     v.stack_ix(r, ui.Box { h: .Fixed(h) }) { mut v =>
-        v.row("mark", ui.Box { h: .Fixed(h), gap: 18.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(h), gap: 2.0 * PAD, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             for k in 0..3 {
                 match a.nth(k, 3) {
-                    0 => sign_in(mut v, sign, 24.0, WHITE)
+                    0 => sign_in(mut v, sign, ICON_ROW, WHITE)
                     1 => v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
-                        line(mut v, "name", name, wide, 21.0, WHITE, 16.0, ui.FACE_REGULAR)
-                        if !under.is_empty() { line(mut v, "under", under, wide, 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR) }
+                        line(mut v, "name", name, wide, L_NAME, WHITE, T_NAME, ui.FACE_REGULAR)
+                        if !under.is_empty() { line(mut v, "under", under, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                     }
-                    _ => if on is .Some(x) { setting_switch(mut v, x, look) } else if a.kept.left { v.spacer("switch", .Fixed(46.0), .Fixed(1.0)) }
+                    _ => if on is .Some(x) { setting_switch(mut v, x, look) } else if a.kept.left { v.spacer("switch", .Fixed(SW_W), .Fixed(1.0)) }
                 }
             }
         }
@@ -691,8 +673,8 @@ fn folder_line(folder: str, busy: bool, n: u64, what: str, none: str) -> str {
 fn setting_switch(mut v: ui.View<Msg>, on: bool, look: Look) {
     let bed = v.style(ui.Style { bg: fill(if on { look.ink.switched } else { mixed(look.ink.ground, WHITE, 0.17) }), radius: CORNER })
     let knob = v.style(ui.Style { bg: fill(WHITE), radius: 2.0 })
-    v.row("switch", ui.Box { w: .Fixed(46.0), h: .Fixed(26.0), align: .Center, justify: if on { .End } else { .Start }, pad: ui.Insets.xy(4.5, 0.0), style: bed }) { mut v =>
-        v.rect("knob", ui.Box { w: .Fixed(17.0), h: .Fixed(17.0), style: knob })
+    v.row("switch", ui.Box { w: .Fixed(SW_W), h: .Fixed(SW_H), align: .Center, justify: if on { .End } else { .Start }, pad: ui.Insets.xy(4.5, 0.0), style: bed }) { mut v =>
+        v.rect("knob", ui.Box { w: .Fixed(SW_H - 9.0), h: .Fixed(SW_H - 9.0), style: knob })
     }
 }
 
@@ -703,7 +685,7 @@ fn wait_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
         let drift: ui.canvas.Drift = if a.reduced { .Still } else { .Breathe { period_ns: 2_600_000_000, low: 0.45 } }
         v.canvas("waits", ui.Size { w: wide, h: COVER }) { mut c, _time =>
             // Bars as thick as what they stand for.
-            for (x, y, w, h) in [(0.0f32, 22.0f32, 44.0f32, 44.0f32), (56.0, 12.0, wide * 0.46, 12.0), (56.0, 32.0, wide * 0.28, 10.0)] {
+            for (x, y, w, h) in [(0.0f32, COVER / 2.0, COVER, COVER), (COVER + PAD, 11.0, wide * 0.46, 11.0), (COVER + PAD, 26.0, wide * 0.28, 9.0)] {
                 let x = if a.kept.left { wide - x - w } else { x }
                 c.line(at(x, y, 1.0), at(x + w, y, 1.0), ui.canvas.StrokeStyle { width: h, ink: ui.Color.from_rgb(look.ink.up, 1.0), drift })
             }
@@ -715,26 +697,28 @@ fn wait_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
 fn says_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, says: str, look: Look) {
     let left = if within(p, r) is .Some(i) && p.sects[i].dir { inset(p.sects[i].deep + 1) } else { SIDES }
     v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, .Says)), align: .Center, pad: ui.Insets { left, top: 0.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
-        let style = ink(mut v, look.ink.soft, 16.0, ui.FACE_REGULAR, .Left)
+        let style = ink(mut v, look.ink.soft, T_NAME, ui.FACE_REGULAR, .Left)
         v.text_box("says", says, .Fill, .Hug, style)
     }
 }
 
 /// What can be done about that, in a button: filled for the first thing to do, on a light ground for another.
 fn button_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, says: str, sign: Sign, msg: Msg, filled: bool, look: Look) {
-    let wide = v.measure_text(says, ui.Font.sized(16.0, ui.FACE_SEMIBOLD)) + 72.0
+    let wide = v.measure_text(says, ui.Font.sized(T_SMALL, ui.FACE_SEMIBOLD)) + ICON_BTN + 6.0 * PAD
     let rgb = if filled { look.ink.on_key } else { WHITE }
     let under = if filled { look.ink.key } else { mixed(a.ground_at(a.height * 0.3, look), WHITE, 0.12) }
     let key = v.style(ui.Style { bg: fill(under), radius: CORNER })
     v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), justify: a.near(), pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
-        v.stack("key", ui.Box { w: .Fixed(wide), h: .Fixed(48.0), style: key }) { mut v =>
-            v.row("mark", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, justify: .Center }) { mut v =>
-                sign_in(mut v, sign, 24.0, rgb)
-                let word = ink(mut v, rgb, 16.0, ui.FACE_SEMIBOLD, .Left)
-                v.text_box("says", says, .Hug, .Fixed(21.0), word)
+        v.stack("key", ui.Box { w: .Fixed(wide), h: .Fixed(KEY) }) { mut v =>
+            v.col("seen", ui.Box { h: .Fixed(KEY), justify: .Center }) { mut v =>
+                v.row("mark", ui.Box { h: .Fixed(BOX), gap: PAD, align: .Center, justify: .Center, style: key }) { mut v =>
+                    sign_in(mut v, sign, ICON_BTN, rgb)
+                    let word = ink(mut v, rgb, T_SMALL, ui.FACE_SEMIBOLD, .Left)
+                    v.text_box("says", says, .Hug, .Fixed(L_SUB), word)
+                }
             }
             v.decorative()
-            v.button_box("press", says, .Fixed(wide), .Fixed(48.0), look.press, msg)
+            v.button_box("press", says, .Fixed(wide), .Fixed(KEY), look.press, msg)
         }
     }
 }

@@ -6,7 +6,7 @@ namespace bloodbeat.core
 fn words_page(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
     let .Some(k) = a.words_now() else {
         let waits = a.words.known.any({ x => x.id == a.words.id && x.waits })
-        v.col("none", ui.Box { pad: ui.Insets.xy(SIDES, 12.0) }) { mut v => line(mut v, "says", if waits { "Fetching the lyrics…" } else { "No lyrics for this song" }, std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), 22.0, look.ink.soft, 16.0, ui.FACE_REGULAR) }
+        v.col("none", ui.Box { pad: ui.Insets.xy(SIDES, 12.0) }) { mut v => line(mut v, "says", if waits { "Fetching the lyrics…" } else { "No lyrics for this song" }, std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), L_NAME, look.ink.soft, T_NAME, ui.FACE_REGULAR) }
         return
     }
     let timed = a.words.known[k].timed

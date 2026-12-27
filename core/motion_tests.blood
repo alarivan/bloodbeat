@@ -188,7 +188,7 @@ test "places still coming back when the finger takes the player give the pages b
     does(mut a, .Back)
     let _ = a.scroll(-1.0e7)
     // Near the top of the last row: a page left with more room than it has would show the one before it there.
-    assert a.row_at(a.room(.Library) - 55.0) == .Some(a.pages[0].rows.len() - 1)
+    assert a.row_at(a.room(.Library) - ROW + 1.0) == .Some(a.pages[0].rows.len() - 1)
 }
 
 test "a slide up on what plays that does not finish leaves the way back to the player" {

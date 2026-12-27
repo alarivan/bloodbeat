@@ -432,10 +432,10 @@ test "the sheet a name is typed in goes down with a slide, and the name with it"
 test "every thing a song can do fits a phone on its side" {
     let a = playlist(3)?
     options(mut a, 1)
-    assert a.sheet_acts().len() == 5 && a.full() == SHEET_TOP + 5.0 * SHEET_ROW + SHEET_END + 20.0
+    assert a.sheet_acts().len() == 5 && a.full() == SHEET_TOP + 5.0 * ITEM + SHEET_END + 20.0
     does(mut a, .Shut)
     later(mut a, 220)
-    a.fit(800.0, 360.0, 24.0, 20.0)
+    a.fit(800.0, 300.0, 24.0, 20.0)
     options(mut a, 1)
-    assert a.full() == SHEET_TOP + 3.0 * SHEET_ROW + SHEET_END + 20.0 && a.full() <= 360.0 - 24.0
+    assert a.full() == SHEET_TOP + 3.0 * ITEM + SHEET_END + 20.0 && a.full() <= 300.0 - 24.0
 }

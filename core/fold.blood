@@ -1,10 +1,6 @@
 /// What a finger does to the foot and to the player, how the menu and the sheets fold up, and what stands in each.
 namespace bloodbeat.core
 
-/// The menu behind More: a row of it, and the word over a row.
-const MENU: f32 = 60.0
-const MENU_WORD: f32 = 26.0
-
 const UP_NS: u64 = 320_000_000
 const DOWN_NS: u64 = 220_000_000
 

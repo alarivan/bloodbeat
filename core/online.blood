@@ -216,15 +216,16 @@ fn App.clear_search(mut a: App) {
     a.type_at = .None
     a.seeks = false
     a.hits = bloodbeat.sources.Found {}
+    a.ranked.clear()
+    a.late = .None
 }
 
 fn App.typing_query(mut a: App) {
     a.clear_search()
     a.search_text = a.query.value.trim()
-    a.shown = FEW
     if !a.search_text.is_empty() {
         a.type_at = .Some(a.clock + TYPE_NS)
-        a.merge_hits()
+        a.merge_hits(false)
     }
     a.repage(.Search, true)
 }
@@ -246,9 +247,8 @@ fn App.start_search(mut a: App) {
 
 fn App.end_of_search(mut a: App, dy: f32) -> bool {
     if !(a.top_place() is .Search) || dy >= 0.0 || a.seeks || a.type_at is .Some(_) { return false }
-    let p = a.pages.view_of()[a.pages.len() - 1]
-    // While some of what there is is not shown, that comes first.
-    if p.list.offset() > 0 || a.shown < p.songs.len() { return false }
+    // Only at the list's far end.
+    if a.pages.view_of()[a.pages.len() - 1].list.offset() > 0 { return false }
     a.ask_more()
 }
 
@@ -302,7 +302,9 @@ fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut ids: Set<str>, mut code
     }
 }
 
-fn App.merge_hits(mut a: App) {
+/// Puts together what is one's own and what the sources found, in order. `more`: only further songs of a source came.
+fn App.merge_hits(mut a: App, more: bool) {
+    let old = if more { [hit_key(a.hits, h) for h in a.ranked] } else { [] }
     let query = sound_word(a.search_text)
     let words = query.split(" ")
     // Signs alone would be in every name.
@@ -321,14 +323,8 @@ fn App.merge_hits(mut a: App) {
         for x in batch.found.artists { if !out.artists.any({ y => y.id == x.id }) { out.artists.push(x.clone()) } }
         for x in batch.found.lists { if !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
     }
-    let best: u64 = 0
-    let score: u64 = 0
-    for i in 0..out.artists.len() {
-        let rank = artist_fit(out.artists[i].name, query, words)
-        if rank > score { best = i; score = rank }
-    }
-    if score == 0 { out.artists.clear() } else if best != 0 { out.artists.swap(0, best) }
     a.hits = move out
+    a.rank(old, more)
 }
 
 fn App.receive_search(mut a: App, i: u64, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
@@ -343,8 +339,7 @@ fn App.receive_search(mut a: App, i: u64, q: bloodbeat.sources.Question, answer:
     }
     a.batches[i].n = 0
     a.seeks = a.batches.any({ b => b.n != 0 })
-    a.merge_hits()
-    a.repage(.Search, false)
+    a.found(q.what == "more")
 }
 
 fn App.shelf_for(a: App, id: str) -> Option<Shelf> {
@@ -723,11 +718,11 @@ fn App.about_height(a: App, place: Place) -> u64 {
     let lines = a.about_lines(place)
     if lines.is_empty() { return 0 }
     let wide = std.num.max<f32>(a.width - 2.0 * SIDES, 1.0)
-    let tall: u64 = 20
+    let tall: u64 = 14
     for line in lines {
         let across: f32 = 0.0
-        for c in line.chars() { across += if c < 0x2E80 { 8.0 } else { 14.0 } }
-        tall += 6 + 20 * ((across * 1.1 / wide).to_u64() + 1)
+        for c in line.chars() { across += if c < 0x2E80 { 7.0 } else { 13.0 } }
+        tall += 4 + 19 * ((across * 1.1 / wide).to_u64() + 1)
     }
     tall
 }
@@ -947,7 +942,7 @@ fn App.says(a: App, p: Page) -> str {
     if p.place is .Artist(_) && p.piece == .Similar { return "Similar artists could not be fetched." }
     if p.place is .Artist(_) || (a.artist_page(p.place) && !p.songs.is_empty()) { return "The rest of this artist could not be fetched." }
     if p.place is .Search && a.missed() { return "More songs could not be fetched." }
-    if p.place is .Search && !p.songs.is_empty() { return "No source answered. This is what you have yourself." }
+    if p.place is .Search && !a.ranked.is_empty() { return "No source answered. This is what you have yourself." }
     if p.place is .Home { return "What you play will stand here. Start with the music you have, or search online." }
     if p.place is .Library {
         return if a.reading == .Waiting { "" } else if a.folder.is_empty() { "Nothing here yet. Bloodbeat only sees the folder you choose." } else if a.reading == .Busy { "Reading ${a.folder}" } else if a.phone_count == 0 { "No music in ${a.folder}" } else { "Nothing here yet" }

@@ -6,13 +6,11 @@ const RECENT: u64 = 8
 const RECENT_MOST: u64 = 12
 /// For this long after the rows moved, Recent takes no press: the second of two quick ones would meet a neighbour.
 const SETTLE_NS: u64 = 400_000_000
-/// The cross and the room it keeps from the thumb's edge.
-const CROSS_REACH: f32 = 52.0
 
 fn App.recent_most(a: App) -> u64 {
     // Until a keyboard was seen, what fits over it is not known.
     if a.keys == 0.0 { return RECENT }
-    let room = std.num.max<f32>(a.height - a.top - FOOT_TOP - FIELD - a.keys - (a.top + TITLE) - SECT, 0.0)
+    let room = std.num.max<f32>(a.height - a.top - FOOT_TOP - FIELD - a.keys - (a.top + TITLE) - WORD, 0.0)
     std.num.clamp<u64>((room / ROW).to_u64(), RECENT, RECENT_MOST)
 }
 
@@ -84,29 +82,56 @@ fn App.recent_cover(a: App, at: u64, song: u64) -> str {
 fn App.recent_part(a: App, mut p: Page) {
     let shown = a.recents()
     if shown.is_empty() { return }
-    let covers: Vec<str> = []
-    for x in shown {
-        if covers.len() == 3 { break }
-        let cover = a.recent_cover(x.0, x.1)
-        if !cover.is_empty() && !covers.contains(cover) { covers.push(move cover) }
+    p.rows.push(.Word)
+    // The newest is nearest the thumb, right over the field.
+    for k in 0..shown.len() {
+        let (at, song) = shown[shown.len() - 1 - k]
+        p.rows.push(.Recent { at, song })
     }
-    let i = p.sects.len()
-    if a.begins(mut p, Sect { id: "search:late", name: "Recent", piled: true, peek: .Covers(move covers) }) {
-        // The newest is nearest the thumb, right over the field.
-        for k in 0..shown.len() {
-            let (at, song) = shown[shown.len() - 1 - k]
-            p.rows.push(.Recent { at, song })
-        }
-    }
-    a.closes(mut p, i)
 }
 
-/// The rows of Recent have just moved: what slid under the finger takes no press.
-fn App.settling(a: App) -> bool { a.top_place() is .Search && a.search_text.is_empty() && a.clock < a.settles }
+/// Search's rows have just moved: what slid under the finger takes no press.
+fn App.settling(a: App) -> bool { a.top_place() is .Search && a.clock < a.settles }
 
 /// Whether a press on the row of this one counts.
 fn App.settled(a: App, at: u64) -> bool {
     a.top_place() is .Search && a.search_text.is_empty() && at < a.kept.lately.len() && !a.settling()
+}
+
+/// Recent's row: what it is and by whom, and at the thumb's end the cross.
+fn recent_row(a: App, mut v: ui.View<Msg>, r: u64, at: u64, song: u64, look: Look) {
+    let x = a.kept.lately.view_of()[at]
+    let sort: Sort = match x.kind { "album" => .Album, "artist" => .Artist, "song" => .Song, _ => .List }
+    // A playlist's `by` is whoever made it, not an artist with a page.
+    let artist_by = !x.by.is_empty() && (x.kind == "album" || x.kind == "song")
+    let phone = if x.kind == "song" { song != GONE && phone_id(a.tracks[song].id) }
+        else if x.kind == "album" { phone_id(x.id) }
+        else { x.kind == "artist" && x.id.is_empty() && a.on_phone(x.name) }
+    let under: str = if x.kind == "artist" || x.by.is_empty() { said_sort(sort).0 } else { x.by.clone() }
+    let held: str = if x.kind == "artist" { "artist:${x.name}" } else if x.kind == "song" { "" } else { x.id.clone() }
+    card_row(a, mut v, r, Card {
+        cover: a.recent_cover(at, song), sort, name: x.name.clone(), under, who: if artist_by { .Some(.Who(.Recent(at))) } else { .None }
+        phone, lit: a.playing is .Some(i) && i == song, tap: .Recent(at), end: .Cross(at), held
+    }, look)
+}
+
+/// Held, one of Recent is played at once.
+fn App.play_late(mut a: App, x: Late) {
+    a.unawait()
+    match x.kind {
+        "album" => {
+            a.holds = x.id.clone()
+            a.play_found_album(bloodbeat.sources.Album { id: x.id.clone(), title: x.name.clone(), artist: x.by.clone(), cover: x.cover.clone() })
+        }
+        "artist" => {
+            a.holds = "artist:${x.name}"
+            a.play_artist(bloodbeat.sources.Artist { id: x.id.clone(), name: x.name.clone(), cover: x.cover.clone() })
+        }
+        _ => {
+            a.holds = x.id.clone()
+            a.play_shelf(list_shelf(bloodbeat.sources.List { id: x.id.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }))
+        }
+    }
 }
 
 /// A tap on a row: opened, or a song played alone.
@@ -148,44 +173,3 @@ pub fn App.on_cross(a: App, y: f32) -> bool {
     a.pages[a.pages.len() - 1].rows[r] is .Recent { .. }
 }
 
-/// Its cover, name, what it is and by whom, and at the thumb's end the cross.
-fn recent_row(a: App, mut v: ui.View<Msg>, r: u64, at: u64, song: u64, look: Look) {
-    let x = a.kept.lately.view_of()[at]
-    let lit = a.playing is .Some(i) && i == song
-    let cover = a.recent_cover(at, song)
-    let phone = song != GONE && phone_id(a.tracks[song].id)
-    let what = match x.kind { "album" => "Album", "artist" => "Artist", "song" => "Song", _ => "Playlist" }
-    let wide = std.num.max<f32>(a.width - SIDES - COVER - 24.0 - CROSS_REACH, 0.0)
-    let above = (ROW - 39.0) / 2.0
-    let place = ui.Box { h: .Fixed(ROW), gap: 12.0, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0), style: look.row }
-    v.row_ix(r, place) { mut v =>
-        v.on_click(.Recent(at))
-        for k in 0..3 {
-            match a.nth(k, 3) {
-                0 => if x.kind == "artist" { round_cover(a, mut v, cover, COVER, look) } else { row_cover(a, mut v, cover, lit, look) }
-                1 => v.col("words", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
-                    line(mut v, "title", x.name, wide, 21.0, if lit { look.ink.lit } else { WHITE }, 16.0, ui.FACE_REGULAR)
-                    v.row("under", ui.Box { w: .Fixed(wide), h: .Fixed(ROW - above - 21.0), align: .Start }) { mut v =>
-                        let room = wide
-                        if phone {
-                            v.col("phone", ui.Box { w: .Fixed(19.0), h: .Fixed(18.0), justify: .Center }) { mut v => sign_in(mut v, .Phone, 14.0, look.ink.soft) }
-                            room -= 19.0
-                        }
-                        // A playlist's `by` is whoever made it, not an artist with a page.
-                        if !x.by.is_empty() && (x.kind == "album" || x.kind == "song") {
-                            let says = "$what,"
-                            let first = v.measure_text(says, ui.Font.sized(13.0, ui.FACE_REGULAR)) + 1.0
-                            line(mut v, "kind", says, first, 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR)
-                            v.spacer("space", .Fixed(4.0), .Fixed(1.0))
-                            // Less than 48 dp high, so that the name above still opens the row.
-                            who_line(mut v, x.by, .Who(.Recent(at)), false, room - first - 4.0, ROW - above - 21.0, look)
-                        } else {
-                            line(mut v, "what", if x.by.is_empty() || x.kind == "artist" { what.clone() } else { "$what, ${x.by}" }, room, 18.0, look.ink.soft, 13.0, ui.FACE_REGULAR)
-                        }
-                    }
-                }
-                _ => sign_button(mut v, "cross", .Wipe, 48.0, ROW, 20.0, look.ink.soft, .Unrecent(at), "Remove ${x.name} from Recent", look)
-            }
-        }
-    }
-}

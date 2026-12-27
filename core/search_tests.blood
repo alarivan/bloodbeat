@@ -1,0 +1,93 @@
+/// Search's one list: the order of what was found, what waits while a finger is down, and what a held row does.
+namespace bloodbeat.core
+
+/// The kind of what stands in a row of the list.
+fn kind_at(a: App, r: u64) -> str {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    match p.rows[r] {
+        .Song(_) => "song"
+        .Hit(k) => match p.tiles[k] { .FarArtist(_) => "artist", .FarAlbum(_) => "album", _ => "list" }
+        _ => ""
+    }
+}
+
+test "every one of 160 own songs is in the list, and the best of each kind is among the eight rows over the field" {
+    let songs: Vec<bloodbeat.sources.Song> = [bloodbeat.sources.Song { id: "phone:$n", title: "Ana $n", artist: "Abba", album: "al", record: "Arrival", ms: 1000, added: n } for n in 0..160]
+    let a = holding(songs)?
+    does(mut a, .Do(.Search))
+    seek(mut a, "a")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { lists: [bloodbeat.sources.List { id: "youtube:l", name: "Acoustic", by: "Ann" }] })
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let n = p.rows.len()
+    assert n == 1 + 160 + 3
+    for kind in ["song", "artist", "album", "list"] {
+        let near = false
+        for r in n - 8..n { if kind_at(a, r) == kind { near = true } }
+        assert near
+    }
+}
+
+test "of two names that fit as well, one's own stands nearer the thumb" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 1000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "teardrop")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:t", "Teardrop", "Someone Else", 500_000)] })
+    assert on_page(a, top(a)) == ["phone:1", "youtube:t"] && on_song(a, 0) > on_song(a, 1)
+}
+
+test "an answer that comes under a finger waits until it is up, and then what moved takes no press for a moment" {
+    let a = holding([own(1, "Jóga", "Björk", 300_000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "jo")
+    let was = a.pages[top(a)].rows.clone()
+    let _ = a.down(on_song(a, 0))
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:jo", name: "Jo" }] })
+    later(mut a, 16)
+    assert a.pages[top(a)].rows == was && a.busy()
+    // The tap that was on its way takes the row it was on.
+    let _ = a.up()
+    does(mut a, .Song(0))
+    assert a.queue == ["phone:1"]
+    later(mut a, 16)
+    let k = tile_of(a, .FarArtist(0))
+    assert a.pages[top(a)].rows.contains(Row.Hit(k))
+    does(mut a, .Tile(k))
+    assert a.pages[top(a)].place is .Search
+    later(mut a, 450)
+    does(mut a, .Tile(k))
+    assert a.pages[top(a)].place is .Artist(_)
+}
+
+test "a held album of the list is played at once and stands first in Recent" {
+    let a = holding(made(2, 3))?
+    does(mut a, .Do(.Search))
+    seek(mut a, "record 1")
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let row: u64 = 0
+    for r in 0..p.rows.len() { if kind_at(a, r) == "album" { row = r } }
+    let _ = a.down(row_top(a, row) + ROW / 2.0)
+    later(mut a, 600)
+    let _ = a.up()
+    assert a.queue == ["phone:3", "phone:4", "phone:5"] && a.kept.lately[0].kind == "album" && a.top_place() is .Search
+}
+
+test "in the left hand a finger at the cross's edge does not hold a row of Recent" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { left: true, lately: [Late { kind: "album", id: "youtube:a", name: "Debut" }] }))
+    does(mut a, .Do(.Search))
+    let y = row_top(a, a.pages[top(a)].rows.len() - 1) + ROW / 2.0
+    a.x = 10.0
+    assert a.held_row(y) is .None
+    a.x = 200.0
+    assert a.held_row(y).is_some()
+}
+
+test "with no source the list is one's own, and what none of it has is said" {
+    let a = holding([own(1, "Jóga", "Björk", 300_000)])?
+    settled(mut a, false, "", [])
+    does(mut a, .Do(.Search))
+    seek(mut a, "jog")
+    assert a.questions.is_empty() && on_page(a, top(a)) == ["phone:1"] && !a.pages[top(a)].rows.contains(Row.Says)
+    seek(mut a, "zzz")
+    assert a.pages[top(a)].rows.contains(Row.Says) && !a.pages[top(a)].rows.contains(Row.Wait)
+}

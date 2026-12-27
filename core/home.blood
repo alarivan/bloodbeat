@@ -377,23 +377,31 @@ fn App.play_tile(mut a: App, k: u64) {
             let from = Late { kind: "mix", id: "${l.id}", name: l.name.clone() }
             a.play_held(move songs, name, .Some(move from))
         }
-        .Album(x) => {
-            let album = a.albums.view_of()[x]
-            let id = album.id.clone()
-            let name = album.title.clone()
-            // As its page has them: the whole album, where that is known by now.
-            let songs = if a.page(.Album(id)) is .Some(q) { q.songs.clone() } else { [] }
-            a.play_held(move songs, name, .None)
-        }
+        .Album(x) => a.play_album(x)
         .Artist(x) => {
             let name = a.artists[x].name.clone()
             a.play_artist(bloodbeat.sources.Artist { id: "", name })
         }
-        .FarAlbum(x) => { let s = album_shelf(a.pages[n].albums[x]); a.play_shelf(move s) }
+        .FarAlbum(x) => { let y = a.pages[n].albums[x].clone(); a.play_found_album(y) }
         .FarList(x) => { let s = list_shelf(a.pages[n].lists[x]); a.play_shelf(move s) }
         .FarArtist(x) => { let who = a.pages[n].artists[x].clone(); a.play_artist(who) }
         _ => {}
     }
+}
+
+/// Plays the phone's or the saved album at `x`: as its page has it, the whole album where that is known by now.
+fn App.play_album(mut a: App, x: u64) {
+    let album = a.albums.view_of()[x]
+    let id = album.id.clone()
+    let name = album.title.clone()
+    let songs = if a.page(.Album(id)) is .Some(q) { q.songs.clone() } else { [] }
+    a.play_held(move songs, name, .None)
+}
+
+/// An album by what is known of it: one's own where it is that, else from its source.
+fn App.play_found_album(mut a: App, y: bloodbeat.sources.Album) {
+    if !online_id(y.id) && a.own_album(Late { kind: "album", id: y.id.clone(), name: y.title.clone(), by: y.artist.clone() }) is .Some(i) { return a.play_album(i) }
+    a.play_shelf(album_shelf(y))
 }
 
 /// A held artist: his songs on the phone, else his top songs, from his source or, where only a name is known, from the

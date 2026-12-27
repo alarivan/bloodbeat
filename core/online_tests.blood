@@ -185,8 +185,8 @@ test "an older search's answer is ignored, and the newer ones come together: one
     twin.isrc = "IS1"
     answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { songs: [twin, far("eclipse:arch:2", "Joga Strings", "Björk", 90_000)] })
     assert on_page(a, top(a)) == ["phone:1", "youtube:long", "youtube:a", "eclipse:arch:2"] && !a.seeks
-    // From the best down.
-    assert on_song(a, 0) < on_song(a, 1) && on_song(a, 1) < on_song(a, 2)
+    // The best is nearest the thumb: one's own of the best name lowest, over it the same name from a source.
+    assert on_song(a, 0) > on_song(a, 1) && on_song(a, 1) > on_song(a, 2) && on_song(a, 2) > on_song(a, 3)
 }
 
 test "when every source fails the page says why, and a tap asks again" {
@@ -205,17 +205,15 @@ test "when every source fails the page says why, and a tap asks again" {
     assert a.says(a.pages[top(a)]) == "This did not come" && a.remedy(a.pages[top(a)]).0 == "Try again"
 }
 
-test "a few of the songs found are shown, then more, and once all are the rest is asked for, once" {
+test "every song found is in the list, and the rest is asked for at its far end, once" {
     let a = holding([])?
     does(mut a, .Do(.Search))
     seek(mut a, "song")
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:$i", "Song $i", "A", 1000) for i in 0..30], more: "t1" })
-    // First what is there already.
-    let _ = a.scroll(100.0)
-    assert a.questions.is_empty() && a.pages[top(a)].rows.contains(Row.More(16)) && !a.pages[top(a)].rows.contains(Row.Song(4))
-    does(mut a, .Further)
-    assert a.questions.is_empty() && a.pages[top(a)].rows.contains(Row.More(10)) && a.pages[top(a)].rows.contains(Row.Song(19))
-    does(mut a, .Further)
+    for i in 0..30 { assert a.pages[top(a)].rows.contains(Row.Song(i)) }
+    let _ = a.scroll(-100.0)
+    assert a.questions.is_empty()
+    let _ = a.scroll(10_000.0)
     assert a.questions.len() == 1 && a.seeks
     let n = asked(a, "youtube", "more")
     assert a.questions.get_view(n) is .Some(q) && q.text == "t1"
@@ -238,16 +236,13 @@ test "the search page stands on its field, and with the keyboard up on that" {
     }
 }
 
-test "a tap on a found song plays it alone, and play at the best plays all that were found" {
+test "a tap on a found song plays it alone" {
     let a = holding([own(1, "Jóga", "Björk", 300_000), own(2, "Hunter", "Björk", 250_000)])?
     does(mut a, .Do(.Search))
     seek(mut a, "bjork")
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:h", "Army of Me", "Björk", 200_000)] })
-    assert a.pages[top(a)].rows.contains(Row.Best)
     does(mut a, .Song(2))
     assert a.queue == ["youtube:h"] && a.wishes.contains(Wish.Start(0)) && a.pages[top(a)].place is .Search && a.waits && a.busy()
-    does(mut a, .PlayAll)
-    assert a.queue == ["phone:1", "phone:2", "youtube:h"] && a.pages[top(a)].place is .Search
 }
 
 test "a found song's sheet opens over the keyboard's place, and the page stays" {
@@ -326,8 +321,8 @@ test "an artist at a source shows one part at a time: fifty songs, albums, singl
     does(mut a, .Do(.Search))
     seek(mut a, "bjork")
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UCb", name: "Björk", cover: "https://covers/b" }] })
-    assert a.wanted() == ["2https://covers/b"]
-    does(mut a, .Best)
+    assert a.wanted() == ["0https://covers/b"]
+    does(mut a, .Tile(tile_of(a, .FarArtist(0))))
     answer(mut a, asked(a, "youtube", "artist"), bloodbeat.sources.Found {
         songs: [far("youtube:$i", "Song $i", "Björk", 1000) for i in 0..60]
         albums: [bloodbeat.sources.Album { id: "youtube:A", title: "Post", artist: "Björk" }, bloodbeat.sources.Album { id: "youtube:S", title: "Isobel", artist: "Björk", kind: .Single }]
@@ -411,7 +406,7 @@ test "Save puts a song, an album and an artist in the library, and each can be u
     does(mut a, .Tile(tile_of(a, .FarAlbum(0))))
     does(mut a, .Do(.Save))
     does(mut a, .Back)
-    does(mut a, .Best)
+    does(mut a, .Tile(tile_of(a, .FarArtist(0))))
     does(mut a, .Do(.Save))
     assert a.kept.albums.len() == 1 && a.kept.artists.len() == 1
     does(mut a, .Part(.Lists))
@@ -637,7 +632,7 @@ test "an artist's page has the top songs, his own apart, and the records he has 
     assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums, .Singles] && on_page(a, 1) == ["deezer:10", "phone:1"]
     assert a.pages[1].says == "2 albums, 1 single or EP"
     does(mut a, .Piece(.Yours))
-    assert on_page(a, 1) == ["phone:1"] && under_head(a)[1] == Row.Yours && a.pages[1].tiles[0] == .Album(0)
+    assert on_page(a, 1) == ["phone:1"] && under_head(a)[1] == Row.Word && a.pages[1].tiles[0] == .Album(0)
     does(mut a, .Piece(.Albums))
     let p = a.pages[1]
     assert p.tiles.contains(Tile.Album(0)) && p.tiles.len() == 2

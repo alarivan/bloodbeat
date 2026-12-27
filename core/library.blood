@@ -191,7 +191,7 @@ fn App.library_changed(mut a: App) {
         let _ = a.meet(bloodbeat.sources.Song { id: e.id.clone(), title: e.title.clone(), artist: e.artist.clone(), isrc: e.isrc.clone(), artist_id: e.artist_id.clone(), artists: e.artists.clone(), album: e.album.clone(), record: e.record.clone(), cover: e.cover.clone(), ms: e.ms })
     }
     a.gather()
-    if !a.search_text.is_empty() { a.merge_hits() }
+    if !a.search_text.is_empty() { a.merge_hits(false) }
     a.lay()
 }
 
