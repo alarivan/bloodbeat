@@ -210,7 +210,7 @@ fn App.slides(mut a: App, zone: Zone, way: Way, stood: f32, dx: f32, dy: f32) {
         .Menu | .Sheet => a.fold.put(1.0 - std.num.max<f32>(dy, 0.0) / std.num.max<f32>(a.full(), 1.0))
         .Card | .Places => {
             a.nav.put(stood - dy / NAV)
-            a.reroom()
+            a.reroom(true)
         }
         .Player => a.sunk = std.num.max<f32>(dy, 0.0) * 0.5
     }

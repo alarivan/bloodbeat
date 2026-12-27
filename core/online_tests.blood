@@ -109,6 +109,29 @@ test "Search stays when the keyboard goes, and what plays and the places come ba
     assert a.pages.len() == 1 && a.search_text.is_empty()
 }
 
+test "the places put away and brought back leave Search's best match over the field" {
+    let a = holding([own(i, "Song $i", "A", 1000) for i in 1..=8])?
+    settled(mut a, false, "", [])
+    // Low enough that what was found does not fit.
+    a.fit(412.0, 480.0, 40.0, 20.0)
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    does(mut a, .Song(0))
+    let n = top(a)
+    assert !a.pages[n].list.scroll_by(1.0e7) && a.pages[n].list.offset() > 0
+    // By the arrow, there and back.
+    does(mut a, .Away)
+    later(mut a, 400)
+    does(mut a, .Away)
+    later(mut a, 400)
+    assert a.nav.at == 1.0 && !a.pages[n].list.scroll_by(1.0e7)
+    // By a finger on what plays, still held.
+    does(mut a, .Away)
+    later(mut a, 400)
+    assert !a.down(420.0) || a.nav.at == 0.0
+    assert a.moved(380.0) && a.nav.at > 0.0 && !a.pages[n].list.scroll_by(1.0e7)
+}
+
 /// The ids of the songs of page `n`, in the page's order.
 fn on_page(a: App, n: u64) -> Vec<str> {
     [if i == GONE { "gone" } else { a.tracks[i].id.clone() } for i in a.pages[n].songs]
