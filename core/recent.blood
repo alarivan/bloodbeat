@@ -112,6 +112,12 @@ fn App.settled(a: App, at: u64) -> bool {
 /// A tap on a row: opened, or a song played alone.
 fn App.recent_tap(mut a: App, at: u64) {
     let x = a.kept.lately.view_of()[at].clone()
+    // One's own artist whose songs are gone has no page here: he is looked for at a source.
+    if x.kind == "artist" && x.id.is_empty() && !a.artists.any({ y => y.name == x.name }) {
+        a.to_recent(x.clone())
+        a.settles = a.clock + SETTLE_NS
+        return a.to_named(bloodbeat.sources.Artist { id: "", name: x.name.clone(), cover: x.cover.clone() })
+    }
     if x.kind != "song" {
         let s = Shelf { id: x.id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }
         return a.follow(move s)
