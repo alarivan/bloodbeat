@@ -124,17 +124,25 @@ final class Music {
         }
         for (String folder : unread) known.forEach((id, old) -> { if (id.startsWith("phone:" + folder + "/")) now.put(id, old); });
         boolean changed = gone || !fresh.isEmpty() || now.size() != known.size();
+        Map<String, JSONObject> before = known;
         known = now;
         ExecutorService readers = Executors.newFixedThreadPool(4);
         for (Found f : fresh) readers.execute(() -> { if (mine == turn) now.put(f.id, tags(app, f)); });
         readers.shutdown();
         try {
             // Songs show as they are read, ever less often: each time the whole library is laid out anew.
-            for (long wait = 1; !readers.awaitTermination(wait, TimeUnit.SECONDS) && mine == turn; wait *= 2) tell(now, false);
+            // Until all are read, what was there stays: a moved or changed file is not gone because it is still to be read.
+            for (long wait = 1; !readers.awaitTermination(wait, TimeUnit.SECONDS) && mine == turn; wait *= 2) {
+                Map<String, JSONObject> shown = new HashMap<>(before);
+                shown.putAll(now);
+                tell(shown, false);
+            }
             readers.awaitTermination(1, TimeUnit.MINUTES);
         } catch (InterruptedException e) {
             throw new AssertionError(e);
         }
+        // Cut short: the reading that follows starts from what was there, too.
+        if (mine != turn) before.forEach(now::putIfAbsent);
         if (changed) keep(app, tree, now);
         if (mine != turn) return;
         tell(now, true);
