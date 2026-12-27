@@ -881,7 +881,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
             if at < a.kept.addons.len() { a.kept.addons[at] = Source { addon: addon.clone() } } else { a.kept.addons.push(Source { addon: addon.clone() }) }
             a.wishes.push(.Keep)
             a.forget_catalogs(addon.id)
-            if a.top_place() is .Home { a.home_shown(); a.repage(.Home, false) }
+            a.home_laid_anew()
             a.repage(.Settings, false)
         } else { a.done("No addon there", .None, .None) }
         return

@@ -87,11 +87,14 @@ rows with the names under the covers, eight at the most. A tap opens, a hold pla
 are on, one part each in the addons' order, with the addon's name beside the catalog's, folded until they are opened.
 - **Played** is what sounded: a song puts its album and its artist first; a playlist goes first when it was started. Podcasts never.
 - **Nothing reorders while Home is looked at;** what was played meanwhile stands first when it is come to again.
-- **Holding** an album or a playlist plays it, an artist his songs on the phone, else his top songs. What has to be fetched first
-  leaves what plays alone until it comes; if it does not, "Could not play …" and nothing else starts.
-- **A catalog** is asked when Home is shown and kept until the app closes. Albums, artists and playlists are a sideways row; songs
-  are a list, five and then Show more, and a tap plays on into the rest of that catalog only. It gives 100 at a time; the next
-  are asked at the row's end. One with nothing in it is not there. One that did not come says "not reached", and in it Try again.
+- **Holding** an album or a playlist plays it, an artist his songs on the phone, else his top songs. A source's album is fetched
+  whole, also where some of its songs are saved. What has to be fetched first leaves what plays alone until it comes, with Search's
+  pulsing line under the held cover; choosing another song meanwhile takes it back. If it does not come, "Could not play …" and
+  nothing else starts.
+- **A catalog** is asked when Home is shown, two of them at a time, and kept until the app closes. Albums, artists and playlists are a
+  sideways row; songs are a list, five and then Show more, and a tap plays on into the rest of that catalog only. It gives 100 at a
+  time; the next are asked at the row's end. One with nothing in it is not there. One that did not come says "not reached", and in it
+  Try again.
 - Before anything was played it says so, with a button for the music folder, where none is chosen, and one for Search.
 
 ## 2 Search

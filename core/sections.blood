@@ -657,6 +657,16 @@ fn rail_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
         v.row("tiles", ui.Box { w: .Fixed(std.num.max<f32>(edge, 1.0)), h: .Fixed(h), gap: GAP, justify: .End, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             for k in s.from + first..s.from + end { tile(a, mut v, p, k, s.wide, h - 2.0, look) }
         }
+        // Under the cover that was held, the line Search has while the rest is fetched.
+        if p.place is .Home && a.fetching() {
+            for k in s.from + first..s.from + end {
+                if a.tile_key(p, p.tiles[k]) != a.holds { continue }
+                let x = SIDES + (k - s.from).to_f32() * (s.wide + GAP) - s.along
+                let cut = std.num.max<f32>(-x, 0.0)
+                v.col_ix(k, ui.Box { pad: ui.Insets { left: x + cut, top: s.wide + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => lit_line(mut v, std.num.max<f32>(s.wide - cut, 0.0), 2.0, !a.reduced, look.ink.lit) }
+                v.decorative()
+            }
+        }
     }
 }
 

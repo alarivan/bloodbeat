@@ -43,6 +43,7 @@ fn App.queue_tap(mut a: App, i: u64) {
 /// The song at this place in the queue plays from its start.
 fn App.jump(mut a: App, to: u64) {
     let .Some(song) = a.places.lookup(a.queue[to]) else { return }
+    a.unawait()
     a.at = to
     a.playing = .Some(song)
     a.line = .None

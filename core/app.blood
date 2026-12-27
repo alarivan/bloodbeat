@@ -355,12 +355,14 @@ pub struct App {
     home: Vec<Late> = []
     /// What the addons' catalogs gave.
     catalogs: Map<str, Catalog> = Map.new()
-    /// The song that sounded last, and the playlist the queue was started from until its first song does.
+    /// The song that sounded last, and the playlist the queue was started from until a song of it does.
     heard: str = ""
-    begun: Option<(str, Late)> = .None
+    begun: Option<Late> = .None
     /// What was held to be played and is still being fetched: a shelf's id, or the question after an artist's name.
     awaited: str = ""
     sought: Option<(u64, str)> = .None
+    /// The tile of Home that was held for it, by its `tile_key`.
+    holds: str = ""
     /// What was written down has been read.
     recalled: bool = false
     /// The words searched for, as typed.
@@ -714,7 +716,7 @@ pub fn App.turn(mut a: App, on: bool) -> bool {
 /// Whether it has to be told of every frame.
 pub fn App.busy(a: App) -> bool {
     let waits = match a.finger { .On { .. } => true, .Holds { moved } => moved, _ => false }
-    waits || !a.fold.still() || !a.nav.still() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || a.type_at.is_some() || a.seeks || a.waits || a.words_busy()
+    waits || !a.fold.still() || !a.nav.still() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || a.type_at.is_some() || a.seeks || a.fetching() || a.waits || a.words_busy()
 }
 
 /// A frame is due. `still`: the phone is set to move nothing. True when it has to be drawn anew.
@@ -844,12 +846,9 @@ fn App.meant(a: App) -> Vec<u64> {
 /// Plays these tracks from the one at `from`.
 fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     if songs.is_empty() { return }
-    // What was held and is still coming is not wanted any more.
-    a.awaited = ""
-    a.sought = .None
+    a.unawait()
     let place = a.top_place().to_owned()
-    let first_id = a.tracks[songs[from]].id.clone()
-    a.begun = a.list_played(place).map({ move x => (first_id.clone(), x) })
+    a.begun = a.list_played(place)
     // What was to play next is gone with the old queue, and so is the way back from it.
     let stale = a.undo is .Some(u) && (u.added is .Some(_) || u.queue is .Some(_))
     if stale { a.say(.None) }
@@ -1089,7 +1088,7 @@ fn App.take_back(mut a: App) {
         a.shut_now()
         a.repage(.Settings, false)
         // Its catalogs stand on Home again.
-        a.come_back_to()
+        a.home_laid_anew()
     }
     if u.queue is .Some(b) { a.queue_back(b) }
     if u.erased is .Some(id) { a.spare(id) }
@@ -1220,8 +1219,8 @@ impl ui.App<Msg> for App {
             .Words => if a.top_place() is .Words { a.leave() } else if of_song(a.top_place()) { a.go(.Words) }
             .Line(i) => a.words_tap(i)
             .Pause => if a.playing is .Some(_) { a.paused = !a.paused; a.wishes.push(.Toggle) }
-            .Next => a.wishes.push(.Next)
-            .Previous => a.wishes.push(.Previous)
+            .Next => { a.unawait(); a.wishes.push(.Next) }
+            .Previous => { a.unawait(); a.wishes.push(.Previous) }
             .Seek { to, done } => {
                 a.line = .Some(to)
                 if done {
