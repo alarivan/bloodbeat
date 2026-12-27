@@ -51,7 +51,9 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   thumb's edge of the screen, over the foot, in the foot's colour: what was done in a word or two, Undo, and an X (Dismiss). It
   comes in from the edge and is flicked off over it. It stands for ten seconds on every page, on Search over the keyboard, and in
   the player, where it is over the song's line while a list is open, else over the rows, on nothing that is pressed; a line in it
-  runs out. It takes no room, so nothing moves for it. Closed, what was done stays done.
+  runs out. It takes no room and nothing moves for it, but for one place: under a video, the picture and the names move up to
+  make room for it over "Audio only". On a very low screen it can lie over part of the player's buttons. Closed, what was done
+  stays done.
   - **Removals add up:** songs out of playlists and the queue, playlists, episodes, addons and what was taken out of the library.
     "2 removed", ten seconds from the last, and one Undo brings all of them back to where they were. Anything else done takes the
     card's place, and they stay done.
