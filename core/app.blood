@@ -16,10 +16,9 @@ fn picture(size: Size, cover: str) -> str {
     match size { .Row => "0$cover", .Tile => "1$cover", .Round => "2$cover", .Large => "3$cover" }
 }
 
-/// How many of each are kept uploaded: the renderer holds 16 MiB, and one takes 2 MB, 330 kB or 83 kB.
-const KEPT_LARGE: u64 = 2
-const KEPT_MIDDLE: u64 = 20
-const KEPT_SMALL: u64 = 64
+/// What the pictures kept uploaded may take, in bytes: the renderer holds 16 MiB, and one large one is left out of that,
+/// for a new one is taken in before the oldest is given up.
+const KEPT_BYTES: u64 = 16 * 1024 * 1024 - 720 * 720 * 4
 
 /// A finger this long on a song holds it.
 const HOLD_NS: u64 = 420_000_000
@@ -1087,7 +1086,7 @@ fn App.turn_piece(mut a: App, piece: Piece) {
     a.pages[n] = move p
 }
 
-/// More of what is cut short: all of an artist's songs that are the owner's, or more of what a search found.
+/// More of what is cut short: all of an artist's songs that are the owner's.
 fn App.further(mut a: App) {
     let n = a.pages.len() - 1
     a.pages[n].whole = true
@@ -1346,12 +1345,11 @@ impl ui.App<Msg> for App {
 pub fn App.wanted(mut a: App) -> Vec<str> {
     let out: Vec<str> = []
     let shown: Vec<str> = []
-    let count: Vec<u64> = [0, 0, 0]
+    let bytes: u64 = 0
     for key in a.pictures() {
-        // More in view than are kept would be given up and fetched again for ever.
-        let kind = kind_of(key)
-        count[kind] += 1
-        if count[kind] > most(kind) { continue }
+        // More in view than there is room for would be given up and fetched again for ever.
+        if bytes + weight(key) > KEPT_BYTES { continue }
+        bytes += weight(key)
         if a.covers.contains(key) { shown.push(key.clone()) } else if a.asked.insert(key.clone()) { out.push(key.clone()) }
     }
     // Those in view go to the end, the last to be given up.
@@ -1470,31 +1468,31 @@ fn App.quilt(a: App, songs: [u64]) -> Vec<str> {
     out
 }
 
-/// 0 for a row's, 1 for a tile's, 2 for a large one.
-fn kind_of(key: str) -> u64 { match key.byte(0) { '0' => 0, '3' => 2, _ => 1 } }
+/// What a picture of this name takes: a row's, a tile's and a large one are squares of these sides.
+fn weight(key: str) -> u64 {
+    let side: u64 = match key.byte(0) { '0' => 144, '3' => 720, _ => 288 }
+    side * side * 4
+}
 
-fn most(kind: u64) -> u64 { if kind == 2 { KEPT_LARGE } else if kind == 1 { KEPT_MIDDLE } else { KEPT_SMALL } }
-
-/// Keeps a picture that came. Returns the one to give up for it, if any.
-pub fn App.cover(mut a: App, key: str, image: ui.ImageId) -> Option<ui.ImageId> {
+/// Keeps a picture that came. Returns those to give up for it.
+pub fn App.cover(mut a: App, key: str, image: ui.ImageId) -> Vec<ui.ImageId> {
     let _ = a.asked.remove(key)
     // The renderer had no room: asked for again when next in view.
-    if image.is_none() { return .None }
-    let old = a.covers.remove(key)
+    if image.is_none() { return [] }
+    let out: Vec<ui.ImageId> = []
+    if a.covers.remove(key) is .Some(old) { out.push(old) }
     a.covers.insert(key.clone(), image)
     a.seen.retain({ x => x != key })
     a.seen.push(key.clone())
-    if old is .Some(_) { return old }
-    let kind = kind_of(key)
-    let alike = 0u64
-    for x in a.seen { if kind_of(x) == kind { alike += 1 } }
-    if alike <= most(kind) { return .None }
-    for i in 0..a.seen.len() {
-        if kind_of(a.seen[i]) == kind {
-            let first = a.seen[i].clone()
-            a.seen.retain({ x => x != first })
-            return a.covers.remove(first)
-        }
+    let bytes: u64 = 0
+    for x in a.seen { bytes += weight(x) }
+    // Those longest out of sight make room.
+    let gone: u64 = 0
+    while bytes > KEPT_BYTES && gone + 1 < a.seen.len() {
+        bytes -= weight(a.seen[gone])
+        if a.covers.remove(a.seen[gone]) is .Some(old) { out.push(old) }
+        gone += 1
     }
-    .None
+    if gone > 0 { a.seen = [x.clone() for x in a.seen.slice(gone, a.seen.len())] }
+    out
 }
