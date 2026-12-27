@@ -800,7 +800,8 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
         if a.card.to == 0.0 {
             // It has gone off the screen.
             if a.card.still() { a.say(.None); anew = true }
-        } else if a.clock >= u.until && !(a.finger is .Slides { zone, .. } && zone == .Said) {
+        } else if a.clock >= u.until {
+            // A finger on it does not hold it: the phone deletes an episode's file on a clock of its own.
             a.card.go(0.0, a.clock)
             anew = true
         }
@@ -899,7 +900,13 @@ fn App.say(mut a: App, move undo: Option<Undo>) {
 fn App.forget(mut a: App, gone: (Undo) -> bool) {
     a.under.retain({ u => !gone(u) })
     if a.undo is .Some(u) && gone(u) {
-        a.undo = try { .Some(a.under.pop()?) } catch { std.NotFound { .. } => .None }
+        let until = u.until
+        a.undo = try {
+            let next = a.under.pop()?
+            // It stands as long as the card did.
+            next.until = until
+            .Some(move next)
+        } catch { std.NotFound { .. } => .None }
     }
 }
 
@@ -1135,8 +1142,8 @@ fn App.named(mut a: App) {
 /// Undo: what the card says is taken back, and then each removal under it, the newest first, so that everything comes to
 /// where it was.
 fn App.take_back(mut a: App) {
-    // One on its way off the screen is closed.
-    if a.card.to == 0.0 { return }
+    // One on its way off the screen is closed, and one whose time is up, though a finger may still hold it.
+    if a.card.to == 0.0 || (a.undo is .Some(last) && a.clock >= last.until) { return }
     let .Some(u) = std.mem.replace<Option<Undo>>(mut a.undo, .None) else { return }
     a.reverse(u)
     while !a.under.is_empty() {

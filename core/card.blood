@@ -61,7 +61,14 @@ fn App.card_rise(a: App) -> f32 {
     // A video fills the cover's place, over anything drawn there.
     let rows = if a.watches() && !a.kept.sound_only { 0.0 } else { p.names + p.sound + p.sung + p.next }
     let player = a.bottom + a.controls() + rows * shut + a.shares(.Words).next * words + 6.0
-    page + (player - page) * up
+    // On a low screen there is not that much room: it goes no higher than under the status bar.
+    std.num.min<f32>(page + (player - page) * up, std.num.max<f32>(a.height - a.top - CARD_SAYS, 0.0))
+}
+
+/// Under a video it stands in the row of "Audio only", which makes room for it where the two would not pass each other.
+fn App.card_room(a: App) -> f32 {
+    if a.undo is .None || !a.watches() || a.kept.sound_only || a.card_width() <= a.width - SIDES - SOUND_KEY { return 0.0 }
+    (CARD_SAYS + 6.0) * a.card.at
 }
 
 /// Whether the card is at `y` down the screen, and `a.x` across.
@@ -87,7 +94,7 @@ fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
     let ground = v.style(ui.Style { bg: fill(mixed(look.ink.card, WHITE, 0.09)), radii: .Some(radii), clip_children: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.6 })
     // In its place, or `away` further toward its edge.
     let beside = a.width - w + away
-    v.row("said", ui.Box { h: .Fill, align: .End, justify: a.far(), pad: ui.Insets { left: if hand { 0.0 } else { beside }, top: 0.0, right: if hand { beside } else { 0.0 }, bottom: a.card_rise() } }) { mut v =>
+    v.row("said", ui.Box { h: .Fill, align: .End, justify: a.near(), pad: ui.Insets { left: if hand { 0.0 } else { beside }, top: 0.0, right: if hand { beside } else { 0.0 }, bottom: a.card_rise() } }) { mut v =>
         v.stack("card", ui.Box { w: .Fixed(w), h: .Fixed(CARD_SAYS), style: ground }) { mut v =>
             blocks(mut v)
             v.row("all", ui.Box { h: .Fixed(CARD_SAYS), align: .Center, justify: a.near(), pad: a.sided(SIDE_PAD, 0.0, 0.0, 0.0) }) { mut v =>

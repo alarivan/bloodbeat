@@ -14,6 +14,9 @@ fn App.fits(a: App) -> (bool, bool) {
     (a.rows_two() && left >= 2.0 * FOLD_ROW, a.rows_two() && left >= FOLD_ROW)
 }
 
+/// How wide "Audio only" is.
+const SOUND_KEY: f32 = 160.0
+
 /// Whether what plays has the rows of lyrics and of what comes next; an episode stands alone and is not sung.
 fn App.rows_two(a: App) -> bool { a.playing is .Some(i) && !is_cast(a.tracks[i].id) }
 
@@ -107,7 +110,7 @@ fn App.shares(a: App, place: Place) -> Shares {
         }
         _ => {
             let (sung, next) = a.fits()
-            let s = Shares { names: NAMES, sound: if a.watches() { FOLD_ROW } else { 0.0 }, sung: if sung { FOLD_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
+            let s = Shares { names: NAMES, sound: if a.watches() { FOLD_ROW + a.card_room() } else { 0.0 }, sung: if sung { FOLD_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
             s.cover = std.num.max<f32>(all - s.names - s.sound - s.sung - s.next, 0.0)
             s
         }
@@ -252,15 +255,15 @@ fn audio_only(a: App, mut v: ui.View<Msg>, look: Look) {
     let on = a.kept.sound_only
     let ground = v.style(ui.Style { bg: fill(if on { look.ink.key } else { mixed(look.ink.ground, WHITE, 0.12) }), radius: CORNER })
     let rgb = if on { look.ink.on_key } else { WHITE }
-    v.col("sound", ui.Box { h: .Fixed(FOLD_ROW), align: if a.kept.left { .End } else { .Start }, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 8.0 } }) { mut v =>
-        v.stack("only", ui.Box { w: .Fixed(160.0), h: .Fixed(48.0), style: ground }) { mut v =>
+    v.col("sound", ui.Box { h: .Fixed(FOLD_ROW + a.card_room()), align: if a.kept.left { .End } else { .Start }, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 8.0 } }) { mut v =>
+        v.stack("only", ui.Box { w: .Fixed(SOUND_KEY), h: .Fixed(48.0), style: ground }) { mut v =>
             v.row("mark", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, justify: .Center }) { mut v =>
                 sign_in(mut v, .Headphones, 24.0, rgb)
                 let word = ink(mut v, rgb, 16.0, ui.FACE_MEDIUM, .Left)
                 v.text_box("says", "Audio only", .Hug, .Fixed(21.0), word)
             }
             v.decorative()
-            v.button_box("press", if on { "Audio only, on" } else { "Audio only, off" }, .Fixed(160.0), .Fixed(48.0), look.press, .AudioOnly)
+            v.button_box("press", if on { "Audio only, on" } else { "Audio only, off" }, .Fixed(SOUND_KEY), .Fixed(48.0), look.press, .AudioOnly)
             if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
         }
     }

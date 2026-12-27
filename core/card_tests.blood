@@ -158,6 +158,65 @@ test "the card stands over the foot, over the menu, and in the player over nothi
     assert a.card_rise() >= a.bottom + a.controls() && a.card_rise() < a.bottom + a.controls() + FOLD_ROW
 }
 
+test "a finger held on the card does not keep Undo past the file's deletion" {
+    let a = casting("Other")?
+    a.fit(412.0, 900.0, 40.0, 24.0)
+    does(mut a, .Erase(0))
+    later(mut a, 400)
+    later(mut a, 9_400)
+    a.x = a.width - 90.0
+    let y = a.height - a.card_rise() - CARD_SAYS / 2.0
+    assert a.down(y)
+    later(mut a, 700)
+    a.wishes.clear()
+    assert !a.up()
+    does(mut a, .Undo)
+    assert a.wishes.is_empty() && listed(a) == ["No episodes here"]
+    later(mut a, 400)
+    assert a.undo is .None
+}
+
+test "what a new queue leaves on the card stands as long as the card did" {
+    let a = two_lists()?
+    open_list(mut a, 1)
+    does(mut a, .Do(.Delete))
+    later(mut a, 9_000)
+    does(mut a, .Queue)
+    chooses(mut a, 2, .Remove)
+    does(mut a, .Back)
+    does(mut a, .Part(.Songs))
+    later(mut a, 2_000)
+    does(mut a, .Song(0))
+    later(mut a, 16)
+    assert shown(a) == "Playlist deleted" && a.card.to == 1.0
+    does(mut a, .Undo)
+    assert a.kept.lists.len() == 2
+}
+
+test "on a phone on its side the player's card stays under the status bar" {
+    let a = removed()?
+    a.fit(800.0, 360.0, 24.0, 24.0)
+    does(mut a, .Open)
+    later(mut a, 400)
+    later(mut a, 400)
+    assert a.undo is .Some(_) && a.height - a.card_rise() - CARD_SAYS >= a.top
+}
+
+test "under a video the card is under Audio only, not on it" {
+    let a = casting("Show")?
+    does(mut a, .Song(place_of(a, "cast:Show/Ep 9")))
+    a.fit(360.0, 800.0, 30.0, 20.0)
+    a.go(.Player)
+    later(mut a, 0)
+    later(mut a, 400)
+    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 0, length: 1_800_000, on: true, last: true, picture: true })
+    a.done("Saved for later", .None, .None)
+    later(mut a, 400)
+    // How high over the screen's lower edge the button ends.
+    let button = a.bottom + a.controls() + a.shares(.Player).sound - 48.0
+    assert a.watches() && button >= a.card_rise() + CARD_SAYS
+}
+
 test "a failure has its mark and six seconds; a note has none" {
     let a = two_lists()?
     a.silent("phone:3")
