@@ -156,6 +156,20 @@ test "a sideways row goes with a finger to the side, only it, to its end, and st
     assert a.pages[0].sects[i].along == end && a.pages[0].list.offset() != at
 }
 
+test "a new search's sideways rows start at their start, and an answer leaves one where it was slid" {
+    let a = holding(made(12, 1))?
+    does(mut a, .Do(.Search))
+    type_in(mut a, "rec")
+    let _ = a.down(part_top(a, "Albums") + SECT + 40.0)
+    let _ = a.pull(-100.0, 0.0)
+    assert a.pages[1].sects[part_of(a, "Albums")].along == 100.0
+    later(mut a, 250)
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found {})
+    assert a.pages[1].sects[part_of(a, "Albums")].along == 100.0
+    type_in(mut a, "reco")
+    assert a.pages[1].sects[part_of(a, "Albums")].along == 0.0
+}
+
 test "only the covers in view of a sideways row are asked for" {
     let a = holding(made(12, 1))?
     folds(mut a, "Albums")

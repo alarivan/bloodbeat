@@ -420,7 +420,8 @@ fn App.lay(mut a: App) {
 fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
     let was = old.list.shown()
     let offset = old.list.offset()
-    for s in mut fresh.sects { for x in old.sects { if x.id == s.id && x.count > 0 && s.count > 0 { s.along = std.num.min<f32>(x.along, a.rail_end(s)) } } }
+    // A page read anew, as a new search, has its sideways rows at their start.
+    if !reset { for s in mut fresh.sects { for x in old.sects { if x.id == s.id && x.count > 0 && s.count > 0 { s.along = std.num.min<f32>(x.along, a.rail_end(s)) } } } }
     // Where a catalogue adds songs, the first one on the screen stays where it is, whatever came above it.
     if fresh.place is .Album(_) | .Artist(_) | .Far(_) && offset > 0 && old.songs != fresh.songs && a.hold_song(old, mut fresh, was.anchor, offset) { return }
     let _ = old.list.scroll_by(1.0e7)
