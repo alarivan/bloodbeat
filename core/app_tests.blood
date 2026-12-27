@@ -182,6 +182,52 @@ test "a row is found where it stands, on every page, scrolled or not" {
     rows_are_found(a)
 }
 
+test "a screen made anew goes back where the last stood, once it is told what is there" {
+    let songs = made(45, 2)
+    let a = holding(made(45, 2))?
+    does(mut a, .Part(.Songs))
+    let _ = a.scroll(-1500.0)
+    does(mut a, .Song(20))
+    a.go(.Album("al3"))
+    does(mut a, .Open)
+    does(mut a, .Queue)
+    let stood = a.stood()
+    let places = [p.place.clone() for p in a.pages]
+    let scrolled = a.pages[0].list.offset()
+
+    let b = App.new()
+    b.stand(stood)
+    b.fit(412.0, 900.0, 40.0, 20.0)
+    assert !b.go_back()
+    b.nothing_kept()
+    b.folder_is("Songs", true)
+    assert !b.go_back()
+    let _ = b.music(json(songs))?
+    // The player's pages wait for what plays; until then the screen still keeps where it was to go.
+    assert !b.go_back() && b.stood() == stood
+    b.queued(std.json.encode<Queued>(Queued { queue: a.queue.clone() }))?
+    player_at(mut b, a.queue[a.at], a.at)
+    assert b.go_back()
+    assert [p.place.clone() for p in b.pages] == places && b.pages[0].list.offset() == scrolled && scrolled > 0 && b.part == .Songs
+    assert b.swing.at == 1.0 && !b.go_back()
+}
+
+test "a finger before the screen is back keeps it where the finger is, and a source's page is asked again" {
+    let a = holding(made(2, 2))?
+    a.open_shelf(Shelf { id: "deezer:5", kind: "artist", name: "Björk" })
+    let stood = a.stood()
+
+    let b = holding(made(2, 2))?
+    b.nothing_kept()
+    b.stand(stood)
+    b.stay()
+    assert !b.go_back()
+    b.stand(stood)
+    b.folder_is("Songs", false)
+    assert b.go_back() && b.top_place() is .Far(_) && b.shelves.get_view("deezer:5") is .Some(s) && s.name == "Björk"
+    assert b.questions.values_view().any({ q => q.source == "deezer" })
+}
+
 test "turning the phone keeps the place" {
     let a = holding(made(45, 2))?
     for part in [Part.Albums, .Songs] {

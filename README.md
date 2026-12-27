@@ -48,4 +48,4 @@ The fake is not part of this repository. It lives in `~/.local/share/mock-youtub
 
 ## Licence
 
-[MIT](LICENSE). `android/native/` and `app/java/org/bloodlang/` are copied from Blood, also [MIT](android/native/LICENSE). The font, Schibsted Grotesk, is under the [SIL Open Font License](app/assets/fonts/OFL.txt).
+[MIT](LICENSE). `android/native/` and `app/java/org/bloodlang/` are copied from Blood, with a few lines of our own marked there, also [MIT](android/native/LICENSE). The font, Schibsted Grotesk, is under the [SIL Open Font License](app/assets/fonts/OFL.txt).

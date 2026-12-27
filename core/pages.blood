@@ -2,7 +2,7 @@
 namespace bloodbeat.core
 
 /// Known by what stays the same when the music is read anew.
-@derive(Eq)
+@derive(Eq, std.Json)
 pub enum Place {
     Home, Library, Album(str), Artist(str), List(u64), Player, Queue, Words, Search, Settings
     /// An album, artist or playlist at a source, by its id: a `Shelf`.
@@ -11,7 +11,7 @@ pub enum Place {
     Cast(str)
 }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Json)
 pub enum Part { All, Lists, Albums, Artists, Songs, Podcasts }
 
 @derive(Copy, Eq)

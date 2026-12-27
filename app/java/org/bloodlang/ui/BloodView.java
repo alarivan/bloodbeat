@@ -200,7 +200,8 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
             });
             // Give an idle app one frame to save; otherwise use the last snapshot.
             try {
-                saved.await(16, TimeUnit.MILLISECONDS);
+                // Bloodbeat's own line, not in Blood 0.0.22: a frame on its way takes longer, and there is no last snapshot.
+                saved.await(250, TimeUnit.MILLISECONDS);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }

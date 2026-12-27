@@ -20,6 +20,9 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - Shape says the kind: a square is an album or a playlist, a circle an artist. A playlist shows four of its covers.
 - **The foot,** from its top: what can be done with the page; what plays; the places. What plays and the places are always there.
   The search has its field over what plays.
+- **A screen made anew is where the last one was** (27 December 2026): after another text size, display size or language, or
+  when Android dropped the screen while the app was away, the same page stands there, scrolled as it was, an open player open.
+  Sheets and menus do not come back.
 - **The places,** each with its sign and its word: Home, Search, Library, Songs, More. The one one is at is white with its sign filled; a
   page gone into belongs to the place it was opened from. The app begins with Home.
 - **What can be done with the page** has a row of its own over what plays, only on pages that were gone into: Back, Save or Saved

@@ -374,6 +374,8 @@ pub struct App {
     recalled: bool = false
     /// The words searched for, as typed.
     pub query: ui.android.Editor = ui.android.Editor { size: 20.0, height: 52.0, line_height: 30.0, rgb: WHITE, face: ui.FACE_REGULAR }
+    /// Where the screen before this one stood, until this one is back there.
+    back: Option<Stood> = .None
     /// What a search found, and whether more is on its way.
     hits: bloodbeat.sources.Found = bloodbeat.sources.Found {}
     seeks: bool = false

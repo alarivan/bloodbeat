@@ -59,7 +59,7 @@ struct Sect {
 }
 
 /// The parts an artist's page shows one at a time.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
 pub enum Piece { Yours, Popular, Albums, Singles, Similar }
 
 fn Piece.name(p: Piece) -> str { match p { .Yours => "Yours", .Popular => "Popular", .Albums => "Albums", .Singles => "Singles", .Similar => "Similar" } }
