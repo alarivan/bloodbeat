@@ -36,7 +36,7 @@ fn App.swing_to(a: App) -> f32 { if a.playing is .Some(_) && of_song(a.top_place
 
 /// Sends the player where the pages say it is to be, unless a finger has it.
 fn App.aim(mut a: App) {
-    if a.finger is .Slides { zone, way, .. } && way == .Along && (zone == .Player || zone == .Card) { return }
+    if a.finger is .Slides { zone, way, .. } && way == .Along && (zone == .Player || zone == .Lift) { return }
     let to = a.swing_to()
     if a.swing.to != to { a.swing.go(to, a.clock) }
 }

@@ -122,7 +122,8 @@ test "a slide up on what plays brings the player with the finger, to stay or to 
     assert a.down(780.0)
     a.clock += 300_000_000
     assert a.moved(760.0)
-    assert a.top_place() is .Player && a.swing.at == 20.0 / 900.0
+    // Seen, but no page has changed yet.
+    assert a.top_place() is .Library && a.swing.at == 20.0 / 900.0
     a.clock += 300_000_000
     assert a.up()
     assert a.top_place() is .Library
@@ -142,6 +143,75 @@ test "a slide up on what plays brings the player with the finger, to stay or to 
     assert a.top_place() is .Player
     later(mut a, 400)
     assert a.swing.at == 1.0
+}
+
+test "a slide down and then up leaves the places where they were" {
+    let a = listening()?
+    for end in [700.0f32, 765.0] {
+        assert a.down(780.0)
+        a.clock += 300_000_000
+        assert a.moved(800.0) && a.nav.at < 1.0
+        a.clock += 300_000_000
+        assert a.moved(end) && a.nav.at == 1.0
+        assert a.up()
+        later(mut a, 400)
+        assert a.nav.at == 1.0
+        if a.top_place() is .Player {
+            does(mut a, .Back)
+            later(mut a, 400)
+        }
+    }
+    // From More too, with nothing playing and so no other way to bring them back.
+    let b = holding(made(1, 5))?
+    b.fit(412.0, 900.0, 40.0, 24.0)
+    b.x = 360.0
+    assert b.down(850.0) && b.moved(870.0) && b.moved(750.0) && b.up()
+    later(mut b, 400)
+    assert b.open() && b.nav.at == 1.0
+}
+
+test "a slide up on what plays that does not finish leaves the way back to the player" {
+    let a = listening()?
+    does(mut a, .Open)
+    a.go(.Artist("Artist 0"))
+    later(mut a, 400)
+    // A nudge that goes back, and a slide Android takes: Back still leads to the player.
+    assert a.down(780.0)
+    a.clock += 300_000_000
+    assert a.moved(765.0)
+    a.clock += 300_000_000
+    assert a.up()
+    later(mut a, 400)
+    assert a.down(780.0) && a.moved(600.0) && a.taken()
+    later(mut a, 400)
+    assert a.swing.at == 0.0
+    assert a.top_place() is .Artist(_)
+    does(mut a, .Back)
+    assert a.top_place() is .Player
+}
+
+test "a slide up on what plays that does not finish leaves a playlist's Order on" {
+    let a = playlist(5)?
+    does(mut a, .Song(1))
+    does(mut a, .Do(.Order))
+    later(mut a, 400)
+    assert a.orders
+    assert a.down(780.0)
+    assert a.moved(740.0)
+    assert a.swing.at == 40.0 / 900.0
+    assert a.taken()
+    assert a.orders
+}
+
+test "the player caught on its way up goes on from where it is" {
+    let a = listening()?
+    does(mut a, .Open)
+    later(mut a, 30)
+    assert a.down(300.0)
+    later(mut a, 100)
+    let at = a.swing.at
+    assert a.moved(309.0)
+    assert (a.swing.at - (at - 9.0 / 900.0)).abs() < 0.001
 }
 
 test "a touch Android takes away leaves the player where it was" {

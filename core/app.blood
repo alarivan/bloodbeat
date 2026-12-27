@@ -581,8 +581,7 @@ pub fn App.down(mut a: App, y: f32) -> bool {
     a.pulled = false
     a.pulls = ""
     if a.zone(y) is .Some(zone) {
-        let stood = if zone == .Player { a.swing.at } else { a.nav.to }
-        a.finger = .Slides { zone, x: a.x, y, stood, last: y, since: a.clock, speed: 0.0, way: .Still }
+        a.finger = .Slides { zone, x: a.x, y, stood: a.nav.to, last: y, since: a.clock, speed: 0.0, way: .Still }
         return true
     }
     a.finger = .Off
@@ -633,6 +632,8 @@ pub fn App.moved(mut a: App, y: f32) -> bool {
         if std.f32.hypot(dx, dy) < SLOP { return false }
         way = if dx.abs() > dy.abs() { .Across } else { .Along }
         speed = 0.0
+        // The player may have been coming still when the finger came down: it is caught where it is now.
+        if zone == .Player { stood = a.swing.at }
     }
     let dt = a.clock.saturating_sub(since)
     let now = if dt > 0 { (y - last) / (dt.to_f32() / 1.0e9) } else { speed }
@@ -683,8 +684,7 @@ pub fn App.taken(mut a: App) -> bool {
     if way == .Still { return false }
     a.slid = 0.0
     if zone == .Menu || zone == .Sheet { a.fold.go(1.0, a.clock) }
-    if zone == .Card && of_song(a.top_place()) { a.close_player() }
-    else if zone == .More && a.open() { a.shut() }
+    if zone == .More && a.open() { a.shut() }
     else if zone == .Card || zone == .Places || zone == .More { a.put_away(stood < 0.5) }
     a.aim()
     a.roomed()
@@ -1313,7 +1313,7 @@ fn App.pictures(a: App) -> Vec<str> {
     if a.playing is .Some(i) {
         shows(mut out, .Row, a.tracks[i].cover)
         // The queue and the words lie on the player: going back must not fetch it again.
-        if of_song(p.place) { shows(mut out, .Large, a.tracks[i].cover) }
+        if of_song(p.place) || a.swing.at > 0.0 { shows(mut out, .Large, a.tracks[i].cover) }
     }
     if a.picking is .Some(q) { a.pictures_of(q, mut out) }
     a.pictures_of(p, mut out)
