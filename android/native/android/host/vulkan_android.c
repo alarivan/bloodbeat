@@ -1683,3 +1683,6 @@ static const BloodAndroidRendererOps k_blood_android_vulkan_ops = {
 BLOOD_ANDROID_EXPORT const BloodAndroidRendererOps *blood_android_vulkan_renderer_ops(void) {
     return &k_blood_android_vulkan_ops;
 }
+
+// Bloodbeat's own, not in Blood 0.0.22.
+bool blood_android_vulkan_lost(const BloodAndroidRenderer *r) { return r->device_lost; }

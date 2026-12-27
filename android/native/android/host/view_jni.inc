@@ -123,6 +123,18 @@ static jint view_event(JNIEnv *env, jclass cls, jlong token, jint kind, jint mod
         s->event_in_flight = false;
         blood_android_borrow_remove(slot, s->handle, s);
         view_check_trap();
+        // Bloodbeat's own, not in Blood 0.0.22: a lost device draws nothing again, so the renderer is made anew, and the
+        // next frame lays the screen out and draws it.
+        if (s->renderer && blood_android_vulkan_lost(s->renderer)) {
+            s->renderer_ops.destroy(s->renderer);
+            s->renderer = s->renderer_ops.create(s->window, s->width_px, s->height_px, s->scale);
+            s->has_renderer = s->configured = s->renderer != NULL;
+            if (s->renderer) {
+                s->renderer_ops.set_fonts(s->renderer, &s->fonts);
+                s->renderer_ops.set_images(s->renderer, &s->images);
+                s->retry = true;
+            }
+        }
         if (s->retry) flags |= BLOOD_ANDROID_REQ_WANTS_FRAME;
         (void)blood_android_unpin(s);
     }

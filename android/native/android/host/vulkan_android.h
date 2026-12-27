@@ -27,6 +27,9 @@ extern "C" {
 // Returns the static Vulkan 1.1 renderer vtable (valid for the lifetime of the DSO).
 BLOOD_ANDROID_EXPORT const BloodAndroidRendererOps *blood_android_vulkan_renderer_ops(void);
 
+// Bloodbeat's own, not in Blood 0.0.22: whether the device was lost, after which this renderer draws nothing more.
+bool blood_android_vulkan_lost(const BloodAndroidRenderer *r);
+
 // Set the process-wide `JavaVM` used to initialize the JNI text backend for subsequent
 // renderer creations (mutex-protected). Calling this explicitly (including with `NULL`)
 // pins the choice and prevents `on_activity_create` from overwriting it automatically;
