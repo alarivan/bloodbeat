@@ -866,6 +866,8 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     a.waits = !phone_id(a.tracks[songs[from]].id)
     a.source = ""
     a.cast_begin()
+    // What was still to be told of the old queue would be told with the songs of the new one.
+    a.wishes.retain({ w => !(w is .Arrange(_) | .Add(_) | .Drop { .. } | .Jump(_)) })
     a.wishes.push(.Start(from))
 }
 

@@ -369,7 +369,10 @@ test "what was held comes while a song of the queue is carried: the finger lets 
     a.x = a.width - 24.0
     let _ = a.down(on_song(a, 3))
     assert a.moved(on_song(a, 4)) && a.held == .Some(4)
+    a.wishes.clear()
     comes(mut a)
+    // The phone builds what a wish says from the queue as it is by then: an order of the old queue must not stay.
+    assert !a.wishes.any({ w => w is .Arrange(_) }) && a.wishes.contains(.Start(0))
     assert a.queue == ["eclipse:radio:a0", "eclipse:radio:a1"] && a.held is .None
     let _ = a.moved(on_song(a, 0) + 120.0)
     let _ = a.up()
