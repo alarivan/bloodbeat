@@ -112,7 +112,10 @@ fn App.playable(a: App, i: u64) -> bool {
     phone_id(song.id) || is_cast(song.id) || !a.sound_asks(song).is_empty()
 }
 
-fn App.offered(a: App, mut songs: Vec<u64>) { songs.retain({ i => i == GONE || a.playable(i) }) }
+/// Takes out what cannot be played; what was saved stays.
+fn App.offered(a: App, mut songs: Vec<u64>) {
+    songs.retain({ i => i == GONE || a.playable(i) || a.kept.songs.any({ s => s.id == a.tracks[i].id }) })
+}
 
 /// A catalogue names songs and has no sound: whether anything that is on finds them elsewhere.
 fn App.finds_named(a: App) -> bool {
@@ -901,6 +904,8 @@ fn App.receive(mut a: App, n: u64, text: str) {
         if answer.trouble.is_empty() || answer.trouble == "offline" {
             a.kept.torbox = q.key.clone()
             a.wishes.push(.Keep)
+            // What the pages offer goes by the sources that are on: each change of those lays them anew.
+            a.lay()
         } else { a.done("That key does not work", .None, .None) }
         return
     }
@@ -915,7 +920,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
             a.wishes.push(.Keep)
             a.forget_catalogs(addon.id)
             a.home_laid_anew()
-            a.repage(.Settings, false)
+            a.lay()
         } else { a.done("No addon there", .None, .None) }
         return
     }
@@ -933,6 +938,7 @@ fn App.trouble_on(a: App, p: Page) -> str {
 }
 
 fn App.says(a: App, p: Page) -> str {
+    if p.unplayable { return "No source that is on can play these." }
     if p.place is .Cast(_) || (p.place is .Library && a.part == .Podcasts) { return a.cast_says() }
     if p.place is .List(_) { return "Add songs from the dots beside them." }
     if p.place is .Artist(_) && p.piece == .Similar { return "Similar artists could not be fetched." }
@@ -940,8 +946,6 @@ fn App.says(a: App, p: Page) -> str {
     if p.place is .Search && a.missed() { return "More songs could not be fetched." }
     if p.place is .Search && !p.songs.is_empty() { return "No source answered. This is what you have yourself." }
     if p.place is .Home { return "What you play will stand here. Start with the music you have, or search online." }
-    // A catalogue's page, come, with nothing that can be played.
-    if p.place is .Far(id) && catalogue_id(id) && !a.finds_named() && a.trouble_on(p).is_empty() { return "No source that is on can play these." }
     if p.place is .Library {
         return if a.reading == .Waiting { "" } else if a.folder.is_empty() { "Nothing here yet. Bloodbeat only sees the folder you choose." } else if a.reading == .Busy { "Reading ${a.folder}" } else if a.phone_count == 0 { "No music in ${a.folder}" } else { "Nothing here yet" }
     }
@@ -989,10 +993,10 @@ fn App.set_option(mut a: App, value: Setting) {
     match value {
         .Folder => a.wishes.push(.Ask)
         .Podcasts => a.wishes.push(.AskPodcasts)
-        .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep) }
+        .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep); a.lay() }
         .Similar => a.act(.Continue)
         .LeftHand => { a.kept.left = !a.kept.left; a.wishes.push(.Keep) }
-        .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep) }
+        .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep); a.lay() }
         .TorBox | .NewAddon => {
             a.field.set("", 0, 0)
             a.rise()
@@ -1005,7 +1009,7 @@ fn App.submit_source(mut a: App, what: Typing, text: str) {
     if what == .Key {
         if a.key_question is .Some(n) { let _ = a.questions.remove(n); a.key_question = .None }
         if text.is_empty() {
-            if !a.kept.torbox.is_empty() { a.kept.torbox = ""; a.wishes.push(.Keep) }
+            if !a.kept.torbox.is_empty() { a.kept.torbox = ""; a.wishes.push(.Keep); a.lay() }
         } else {
             let n = a.question(bloodbeat.sources.Question { source: "torbox", what: "check", key: text.clone() })
             a.key_question = .Some(n)

@@ -86,6 +86,8 @@ struct Page {
     runs: Vec<(u64, u64)> = []
     whole: bool = false
     says: str = ""
+    /// It had songs or records, and nothing that is on can play any.
+    unplayable: bool = false
 }
 
 const SIDES: f32 = 20.0
@@ -166,9 +168,11 @@ fn App.shelf_rows(a: App, mut p: Page, s: Shelf) {
     }
     p.rows.push(.Head)
     p.songs = if s.waits || missed { move own } else if s.kind == "album" { a.placed(move theirs, move own) } else { move theirs }
+    let had = !p.songs.is_empty()
     a.offered(mut p.songs)
+    p.unplayable = had && p.songs.is_empty()
     a.songs_part(mut p, if s.kind == "album" { "album:songs" } else { "list:songs" }, s.waits)
-    if missed { a.nothing(mut p) } else if p.songs.is_empty() && !s.waits && !a.finds_named() && catalogue_id(s.id) { a.nothing(mut p) }
+    if missed || p.unplayable { a.nothing(mut p) }
     if s.kind == "album" { a.album_parts(mut p) }
 }
 
