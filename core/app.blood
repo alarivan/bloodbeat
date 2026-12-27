@@ -1196,7 +1196,7 @@ fn App.reverse(mut a: App, u: Undo) {
         shift(mut a.kept.addons, last, std.num.min<u64>(at, last))
         a.wishes.push(.Keep)
         a.shut_now()
-        a.repage(.Settings, false)
+        a.sources_changed()
         // Its catalogs stand on Home again.
         a.home_laid_anew()
     }

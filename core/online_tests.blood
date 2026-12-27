@@ -724,6 +724,48 @@ test "a queue taken up again asks only the sources that are on now, with the key
     assert orders(kept, "not json") == ""
 }
 
+test "a source switched off takes its hits from Search at once, and one switched on is asked for the words" {
+    let a = holding([own(1, "Venus Phone", "Me", 1000)])?
+    settled(mut a, true, "", [])
+    does(mut a, .Do(.Search))
+    seek(mut a, "venus")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:v", "Venus", "Bananarama", 1)], albums: [bloodbeat.sources.Album { id: "youtube:MPx", title: "Venus", artist: "Bananarama" }] })
+    assert on_page(a, 1) == ["phone:1", "youtube:v"] && a.pages[1].albums.len() == 1
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.YouTube))
+    does(mut a, .Back)
+    assert on_page(a, 1) == ["phone:1"] && a.pages[1].albums.is_empty()
+    // On again: what it said stands, and it is not asked twice.
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.YouTube))
+    does(mut a, .Back)
+    assert on_page(a, 1) == ["phone:1", "youtube:v"] && asked(a, "youtube", "search") == std.u64.MAX
+
+    // One that was off when the words were typed is asked when it comes on; one switched off while out, again.
+    settled(mut a, false, "", [])
+    seek(mut a, "venu")
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.YouTube))
+    let first = asked(a, "youtube", "search")
+    assert first != std.u64.MAX
+    does(mut a, .Set(.YouTube))
+    answer(mut a, first, bloodbeat.sources.Found { songs: [far("youtube:w", "Venus Two", "Bananarama", 1)] })
+    does(mut a, .Set(.YouTube))
+    assert asked(a, "youtube", "search") != std.u64.MAX
+}
+
+test "a source switched off takes its records off an artist's open page" {
+    let a = holding([])?
+    settled(mut a, true, "", [])
+    a.open_shelf(Shelf { id: "youtube:UCs", kind: "artist", name: "Sade" })
+    answer(mut a, asked(a, "youtube", "artist"), bloodbeat.sources.Found { albums: [bloodbeat.sources.Album { id: "youtube:MPp", title: "Promise", artist: "Sade" }] })
+    assert a.pages[top(a)].albums.len() == 1
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.YouTube))
+    does(mut a, .Back)
+    assert a.pages[top(a)].albums.is_empty()
+}
+
 fn bjork_works(mut a: App) {
     let records: Vec<bloodbeat.sources.Album> = [
         bloodbeat.sources.Album { id: "deezer:1", title: "Post", artist: "Björk", year: 1995 }

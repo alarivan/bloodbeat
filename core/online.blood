@@ -245,18 +245,48 @@ fn App.typing_query(mut a: App) {
 
 fn App.start_search(mut a: App) {
     a.type_at = .None
-    if a.kept.youtube {
+    a.ask_search()
+    a.repage(.Search, false)
+}
+
+/// Asks each source that is on and searches, that has not been asked for these words.
+fn App.ask_search(mut a: App) {
+    if a.kept.youtube && !a.batches.any({ b => b.source == "youtube" }) {
         let n = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: a.search_text.clone() })
         a.batches.push(SearchBatch { n, source: "youtube" })
     }
     let addons = [s.addon.clone() for s in a.kept.addons if s.on && s.addon.searches]
     for addon in addons {
+        if a.batches.any({ b => b.addon is .Some(x) && x.id == addon.id }) { continue }
         let n = a.question(bloodbeat.sources.Question { source: "eclipse", what: "search", text: a.search_text.clone(), addon: .Some(addon.clone()) })
         a.batches.push(SearchBatch { n, source: "eclipse", addon: .Some(addon.clone()) })
     }
-    a.seeks = !a.batches.is_empty()
-    a.repage(.Search, false)
+    a.seeks = a.batches.any({ b => b.n != 0 })
 }
+
+/// A source was switched on or off, added or taken out. What only it could play goes at once, from Search and from the
+/// open pages; one newly there is asked for the words in Search, and for the pages that found it off.
+fn App.sources_changed(mut a: App) {
+    if !a.search_text.is_empty() {
+        // While the words are still being typed, all that are on will be asked.
+        if a.type_at is .None { a.ask_search() }
+        a.merge_hits()
+    }
+    let off: Vec<str> = []
+    for p in a.pages.view_of() {
+        if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) && s.trouble == "off" { off.push(id.clone()) }
+    }
+    for id in off { a.ask_shelf(id) }
+    a.lay_anew()
+}
+
+/// Whether the source that was asked for this batch is on.
+fn App.batch_on(a: App, b: SearchBatch) -> bool {
+    hears(a, bloodbeat.sources.Question { source: b.source.clone(), what: "search", addon: b.addon.clone() })
+}
+
+/// Whether something that is on can open what a source has under this id; a name alone is looked for elsewhere.
+fn App.opens(a: App, what: str, id: str) -> bool { id.is_empty() || a.for_source(what, id).is_some() }
 
 fn App.end_of_search(mut a: App, dy: f32) -> bool {
     if !(a.top_place() is .Search) || dy >= 0.0 || a.seeks || a.type_at is .Some(_) { return false }
@@ -329,11 +359,13 @@ fn App.merge_hits(mut a: App) {
     out.albums = own.albums.clone()
     out.artists = own.artists.clone()
     for batch in a.batches {
-        if !batch.more.is_empty() && out.more.is_empty() { out.more = batch.more.clone() }
-        merge_songs(mut out.songs, mut ids, mut codes, mut names, batch.found.songs)
-        for x in batch.found.albums { if !out.albums.any({ y => y.id == x.id }) { out.albums.push(x.clone()) } }
-        for x in batch.found.artists { if !out.artists.any({ y => y.id == x.id }) { out.artists.push(x.clone()) } }
-        for x in batch.found.lists { if !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
+        // Of one that is off, only what another that is on can play or open.
+        let on = a.batch_on(batch)
+        if on && !batch.more.is_empty() && out.more.is_empty() { out.more = batch.more.clone() }
+        merge_songs(mut out.songs, mut ids, mut codes, mut names, [s.clone() for s in batch.found.songs if on || (a.places.lookup(s.id) is .Some(i) && a.playable(i))])
+        for x in batch.found.albums { if (on || a.opens("album", x.id)) && !out.albums.any({ y => y.id == x.id }) { out.albums.push(x.clone()) } }
+        for x in batch.found.artists { if (on || (!x.id.is_empty() && a.opens("artist", x.id))) && !out.artists.any({ y => y.id == x.id }) { out.artists.push(x.clone()) } }
+        for x in batch.found.lists { if (on || a.opens("list", x.id)) && !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
     }
     let best: u64 = 0
     let score: u64 = 0
@@ -354,8 +386,11 @@ fn App.receive_search(mut a: App, i: u64, q: bloodbeat.sources.Question, answer:
             if answer.found.more != q.text || q.what != "more" { a.batches[i].more = answer.found.more.clone() }
             append_hits(mut a.batches[i].found, answer.found)
         }
+        a.batches[i].n = 0
+    } else {
+        // Switched off while it was out: it is asked anew when it is on again.
+        let _ = a.batches.remove(i) catch { std.NotFound { .. } => return }
     }
-    a.batches[i].n = 0
     a.seeks = a.batches.any({ b => b.n != 0 })
     a.merge_hits()
     a.repage(.Search, false)
@@ -925,8 +960,8 @@ fn App.receive(mut a: App, n: u64, text: str) {
         if answer.trouble.is_empty() || answer.trouble == "offline" {
             a.kept.torbox = q.key.clone()
             a.wishes.push(.Keep)
-            // What the pages offer goes by the sources that are on: each change of those lays them anew.
-            a.lay_anew()
+            // What the pages offer goes by the sources that are on.
+            a.sources_changed()
         } else { a.done("That key does not work", .None, .None) }
         return
     }
@@ -941,7 +976,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
             a.wishes.push(.Keep)
             a.forget_catalogs(addon.id)
             a.home_laid_anew()
-            a.lay_anew()
+            a.sources_changed()
         } else { a.done("No addon there", .None, .None) }
         return
     }
@@ -953,7 +988,7 @@ fn App.trouble_on(a: App, p: Page) -> str {
     let trouble = "nothing"
     if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) { trouble = s.trouble.clone() }
     if p.place is .Search {
-        for b in a.batches { if !b.trouble.is_empty() && b.trouble != "nothing" && trouble != "offline" { trouble = b.trouble.clone() } }
+        for b in a.batches { if a.batch_on(b) && !b.trouble.is_empty() && b.trouble != "nothing" && trouble != "offline" { trouble = b.trouble.clone() } }
     }
     trouble
 }
@@ -1020,10 +1055,10 @@ fn App.set_option(mut a: App, value: Setting) {
     match value {
         .Folder => a.wishes.push(.Ask)
         .Podcasts => a.wishes.push(.AskPodcasts)
-        .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep); a.lay() }
+        .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep); a.sources_changed() }
         .Similar => a.act(.Continue)
         .LeftHand => { a.kept.left = !a.kept.left; a.wishes.push(.Keep) }
-        .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep); a.lay() }
+        .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep); a.sources_changed() }
         .TorBox | .NewAddon => {
             a.field.set("", 0, 0)
             a.rise()
@@ -1036,7 +1071,7 @@ fn App.submit_source(mut a: App, what: Typing, text: str) {
     if what == .Key {
         if a.key_question is .Some(n) { let _ = a.questions.remove(n); a.key_question = .None }
         if text.is_empty() {
-            if !a.kept.torbox.is_empty() { a.kept.torbox = ""; a.wishes.push(.Keep); a.lay() }
+            if !a.kept.torbox.is_empty() { a.kept.torbox = ""; a.wishes.push(.Keep); a.sources_changed() }
         } else {
             let n = a.question(bloodbeat.sources.Question { source: "torbox", what: "check", key: text.clone() })
             a.key_question = .Some(n)
@@ -1057,7 +1092,7 @@ fn App.remove_addon(mut a: App, i: u64) {
     a.shut_now()
     a.wishes.push(.Keep)
     // Its catalogs leave Home too.
-    a.lay()
+    a.sources_changed()
 }
 
 /// What the held song's sheet saves: a song that is not on the phone.
