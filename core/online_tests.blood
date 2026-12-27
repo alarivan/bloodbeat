@@ -819,3 +819,26 @@ test "an addon's album with nothing that can be played says why" {
     let p = a.pages.view_of()[top(a)]
     assert p.songs.is_empty() && p.rows.contains(Row.Says) && a.says(p) == "No source that is on can play these."
 }
+
+test "an open song menu stays with its song when a source's answer lays the pages anew" {
+    let a = one_of_three()?
+    settled(mut a, false, "", [])
+    answer(mut a, asked(a, "deezer", "whole"), bloodbeat.sources.Found { songs: [listing(10, "Hunter", "Björk"), listing(11, "Joga", "Björk"), listing(12, "Bachelorette", "Björk")] })
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.TorBox))
+    name(mut a, "k")
+    does(mut a, .Back)
+    options(mut a, 0)
+    answer(mut a, asked(a, "torbox", "check"), bloodbeat.sources.Found {})
+    assert on_page(a, top(a)) == ["deezer:10", "phone:1", "deezer:12"] && a.open() && a.held == .Some(1)
+}
+
+test "a catalogue's artist with only similar ones, none of them playable, says why" {
+    let a = holding([])?
+    settled(mut a, false, "", [])
+    a.open_shelf(Shelf { id: "deezer:5", kind: "artist", name: "Björk" })
+    let them: Vec<bloodbeat.sources.Artist> = [bloodbeat.sources.Artist { id: "deezer:9", name: "Portishead" }]
+    answer(mut a, asked(a, "deezer", "artist"), bloodbeat.sources.Found { artists: move them })
+    let p = a.pages.view_of()[top(a)]
+    assert p.pieces.is_empty() && p.rows.contains(Row.Says) && a.says(p) == "No source that is on can play these."
+}

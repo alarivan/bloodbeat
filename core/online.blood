@@ -112,6 +112,13 @@ fn App.playable(a: App, i: u64) -> bool {
     phone_id(song.id) || is_cast(song.id) || !a.sound_asks(song).is_empty()
 }
 
+/// A source's answer brought a source: all pages are laid anew, and a song's open menu stays with its song.
+fn App.lay_anew(mut a: App) {
+    let place = a.top_place().to_owned()
+    a.repage(place, false)
+    a.lay()
+}
+
 /// Takes out what cannot be played; what was saved stays.
 fn App.offered(a: App, mut songs: Vec<u64>) {
     songs.retain({ i => i == GONE || a.playable(i) || a.kept.songs.any({ s => s.id == a.tracks[i].id }) })
@@ -905,7 +912,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
             a.kept.torbox = q.key.clone()
             a.wishes.push(.Keep)
             // What the pages offer goes by the sources that are on: each change of those lays them anew.
-            a.lay()
+            a.lay_anew()
         } else { a.done("That key does not work", .None, .None) }
         return
     }
@@ -920,7 +927,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
             a.wishes.push(.Keep)
             a.forget_catalogs(addon.id)
             a.home_laid_anew()
-            a.lay()
+            a.lay_anew()
         } else { a.done("No addon there", .None, .None) }
         return
     }

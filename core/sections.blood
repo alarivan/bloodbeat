@@ -306,7 +306,7 @@ fn App.artist_rows(a: App, mut p: Page, move w: Works) {
     a.offered(mut best)
     let popular = a.topped([], move best)
     let found = a.finds_named()
-    let had = !w.theirs.is_empty() || !w.records.is_empty()
+    let had = !w.theirs.is_empty() || !w.records.is_empty() || !w.alike.is_empty()
     let (albums, singles, own) = a.records(mut p, w.name, std.mem.take(mut w.records))
     // Of those like him, without a way to play what a catalogue names, only those he has songs of.
     p.artists = w.alike.clone()
