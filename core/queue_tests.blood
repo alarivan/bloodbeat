@@ -397,3 +397,17 @@ test "a screen made anew knows the queue is shuffled, and Shuffle off puts it ba
     does(mut a, .Do(.Mix))
     assert a.order is .None && a.queue == phones([0, 1, 2, 3])
 }
+
+test "a song put in while mixed keeps its place when Repeat All comes on before Shuffle goes off" {
+    let a = playing(5, 0)?
+    a.queue = phones([0, 1, 2, 3])
+    does(mut a, .Do(.Mix))
+    // Play next: after what plays, and it starts.
+    let coming = a.queue.slice(1, a.queue.len())
+    a.queue = phones([0, 4])
+    for id in coming { a.queue.push(id.clone()) }
+    player_at(mut a, "phone:4", 1)
+    does(mut a, .Do(.Repeat))
+    does(mut a, .Do(.Mix))
+    assert a.queue == phones([0, 4, 1, 2, 3]) && a.at == 1
+}
