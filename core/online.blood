@@ -922,7 +922,7 @@ fn App.to_named(mut a: App, x: bloodbeat.sources.Artist) {
         if a.artist_question is .Some(old) { let _ = a.questions.remove(old) }
         a.artist_question = .Some(n)
     } else if a.artists.any({ y => y.name == name }) { a.go(.Artist(name)) }
-    else { a.done("No page for $name", .None, .None) }
+    else { a.failed("No page for $name") }
 }
 
 fn App.receive(mut a: App, n: u64, text: str) {
@@ -943,7 +943,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
         let name = s.1.clone()
         a.sought = .None
         if hears(a, q) && answer.trouble.is_empty() && !answer.found.artists.is_empty() { a.play_shelf(artist_shelf(answer.found.artists[0])) }
-        else { a.done("Could not play $name", .None, .None) }
+        else { a.failed("Could not play $name") }
         return
     }
     if q.what == "about" { return a.receive_about(q, answer) }
@@ -952,7 +952,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
     if a.artist_question == .Some(n) {
         a.artist_question = .None
         if hears(a, q) && answer.trouble.is_empty() && !answer.found.artists.is_empty() { a.open_shelf(artist_shelf(answer.found.artists[0])) }
-        else { a.done("No page for ${q.text}", .None, .None) }
+        else { a.failed("No page for ${q.text}") }
         return
     }
     if q.what == "check" && a.key_question == .Some(n) {
@@ -962,7 +962,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
             a.wishes.push(.Keep)
             // What the pages offer goes by the sources that are on.
             a.sources_changed()
-        } else { a.done("That key does not work", .None, .None) }
+        } else { a.failed("That key does not work") }
         return
     }
     if q.what == "manifest" {
@@ -977,7 +977,7 @@ fn App.receive(mut a: App, n: u64, text: str) {
             a.forget_catalogs(addon.id)
             a.home_laid_anew()
             a.sources_changed()
-        } else { a.done("No addon there", .None, .None) }
+        } else { a.failed("No addon there") }
         return
     }
     if a.loading.lookup(q.text) == .Some(n) { a.receive_shelf(q, answer) }
@@ -1080,7 +1080,7 @@ fn App.submit_source(mut a: App, what: Typing, text: str) {
         let address = if text.contains("://") { text.clone() } else { "https://$text" }
         if bloodbeat.sources.eclipse.addon(address) is .Some(addon) {
             let _ = a.question(bloodbeat.sources.Question { source: "eclipse", what: "manifest", text: address.clone(), addon: .Some(addon.clone()) })
-        } else { a.done("No addon there", .None, .None) }
+        } else { a.failed("No addon there") }
     }
     a.shut_now()
 }

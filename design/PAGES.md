@@ -60,7 +60,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   - **Removals add up:** songs out of playlists and the queue, playlists, episodes, addons and what was taken out of the library.
     "2 removed", ten seconds from the last, and one Undo brings all of them back to where they were. Anything else done takes the
     card's place, and they stay done.
-  - What cannot be taken back is said on the same card, without Undo and for six seconds; a failure has a red mark.
+  - What cannot be taken back is said on the same card, without Undo and for six seconds; a failure has a red mark. A failure
+    never takes a way back away: it is said once that has gone. Under a sheet its time runs only once the sheet is shut.
 - **There is always a picture:** where a song has no cover, or it has not come yet, a note stands in its place, a microphone for an
   episode. While an episode plays, a small microphone stands after the folder's name and in the player before "From …", with no word
   beside it. A screen reader says "podcast".
@@ -76,6 +77,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   the place of its number, and its name in the page's colour.
 - **An artist's name opens the artist's page wherever it stands:** in the player, on what plays, in the lists, on albums and under
   their covers. Back returns. Where there are several, a sheet offers them. In a list the rest of the row still plays the song.
+  Where the page has to be looked for at a source and he goes on to something else meanwhile, it does not open over that.
 - Each song has three dots beside it, but for what plays on top of Up next when it leads nowhere (48 dp wide, as tall as its row; "Options for" and its title to a screen reader). They bring up
   its sheet: to the artist, to the album, out of this playlist or the queue, Save, Add to list, Play next. Holding a song opens
   nothing: it is for carrying it within a playlist or the queue. In the queue, and in a playlist while Order is on, each song also has

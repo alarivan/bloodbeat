@@ -218,7 +218,7 @@ fn App.receive_catalog(mut a: App, key: str, q: bloodbeat.sources.Question, answ
         c.more = ""
     } else if q.what == "more" {
         // What came before stands, and the rest can be asked for again.
-        for row in a.catalog_rows() { if row.0 == key { a.done("Could not fetch more of ${row.1.name}", .None, .None) } }
+        for row in a.catalog_rows() { if row.0 == key { a.failed("Could not fetch more of ${row.1.name}") } }
     } else {
         c.trouble = answer.trouble.clone()
     }
@@ -407,7 +407,7 @@ fn App.play_artist(mut a: App, x: bloodbeat.sources.Artist) {
     else if a.kept.youtube {
         let q = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: x.name.clone() })
         a.sought = .Some((q, x.name.clone()))
-    } else { a.done("Could not play ${x.name}", .None, .None) }
+    } else { a.failed("Could not play ${x.name}") }
 }
 
 /// What a tile of Home is known by while what was held of it is fetched.
@@ -455,7 +455,7 @@ fn App.shelf_came(mut a: App, id: str) {
 /// Plays what was held; where there is nothing to play, that is said, and what plays goes on.
 fn App.play_held(mut a: App, move songs: Vec<u64>, name: str, move from: Option<Late>) {
     songs.retain({ i => i != GONE })
-    if songs.is_empty() { return a.done("Could not play $name", .None, .None) }
+    if songs.is_empty() { return a.failed("Could not play $name") }
     // The queue changes under the player: what is carried or has its sheet open there is let go of first. A playlist
     // being picked or named for songs already has them, and stays.
     if of_song(a.top_place()) && a.picking.is_none() && a.naming.is_none() { a.shut_now() }

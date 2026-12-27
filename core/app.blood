@@ -413,6 +413,8 @@ pub struct App {
     undo: Option<Undo> = .None
     /// The removals before the one in `undo`, which its Undo brings back too; the oldest first.
     under: Vec<Undo> = []
+    /// What could not be done, said once the way back that is up has gone.
+    after: Option<str> = .None
     /// How far the card that says it is in from its edge of the screen: 0 is off it.
     card: Fold = Fold {}
 
@@ -497,7 +499,15 @@ pub fn App.on_field(a: App, y: f32) -> bool {
 }
 
 /// The words in it changed.
-pub fn App.typed(mut a: App) { if a.top_place() is .Search && a.query.value.trim() != a.search_text { a.typing_query() } }
+pub fn App.typed(mut a: App) {
+    a.moved_on()
+    if a.top_place() is .Search && a.query.value.trim() != a.search_text { a.typing_query() }
+}
+
+/// He went on to something else: an artist's page still looked for does not come over it.
+fn App.moved_on(mut a: App) {
+    if std.mem.replace<Option<u64>>(mut a.artist_question, .None) is .Some(n) { let _ = a.questions.remove(n) }
+}
 
 /// An answer came to the question of this number.
 pub fn App.answered(mut a: App, n: u64, answer: str) { a.receive(n, answer) }
@@ -505,7 +515,7 @@ pub fn App.answered(mut a: App, n: u64, answer: str) { a.receive(n, answer) }
 /// The song would not play: none of its questions had its sound, or what came could not be played. It has stopped there.
 pub fn App.silent(mut a: App, id: str) {
     let title = if a.places.lookup(id) is .Some(i) { a.tracks[i].title.clone() } else { "this song" }
-    a.done("Could not play $title", .None, .None)
+    a.failed("Could not play $title")
 }
 
 /// What the player is given for a song: its id when it is on the phone, else its `Order` as JSON.
@@ -608,6 +618,7 @@ fn App.part_done(a: App) -> f32 {
 
 /// A finger came down. True when all its movement is to be told, small and upwards too.
 pub fn App.down(mut a: App, y: f32) -> bool {
+    a.moved_on()
     a.y = y
     a.pulled = false
     a.pulls = ""
@@ -769,7 +780,7 @@ pub fn App.turn(mut a: App, on: bool) -> bool {
 /// Whether it has to be told of every frame.
 pub fn App.busy(a: App) -> bool {
     let waits = match a.finger { .On { .. } => true, .Holds { moved } => moved, _ => false }
-    waits || !a.fold.still() || !a.nav.still() || !a.swing.still() || a.swing.to != a.swing_to() || !a.glide.ways.is_empty() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || a.type_at.is_some() || a.seeks || a.fetching() || a.waits || a.words_busy()
+    waits || !a.fold.still() || !a.nav.still() || !a.swing.still() || a.swing.to != a.swing_to() || !a.glide.ways.is_empty() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || a.after.is_some() || a.type_at.is_some() || a.seeks || a.fetching() || a.waits || a.words_busy()
 }
 
 /// A frame is due. `still`: the phone is set to move nothing. True when it has to be drawn anew.
@@ -822,13 +833,27 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
         if a.card.to == 0.0 {
             // It has gone off the screen.
             if a.card.still() { a.say(.None); anew = true }
+        } else if a.open() && !a.undoable() {
+            // A failure under a sheet keeps its time until it can be read.
+            a.stand_for(SAID_NS)
         } else if a.clock >= u.until {
             // A finger on it does not hold it: the phone deletes an episode's file on a clock of its own.
             a.card.go(0.0, a.clock)
             anew = true
         }
     }
+    if a.after.is_some() && a.undo.is_none() && std.mem.replace<Option<str>>(mut a.after, .None) is .Some(says) {
+        a.failed(says)
+        anew = true
+    }
     anew
+}
+
+/// The card stays this much longer from now.
+fn App.stand_for(mut a: App, ns: u64) {
+    let .Some(u) = std.mem.replace<Option<Undo>>(mut a.undo, .None) else { return }
+    u.until = a.clock + ns
+    a.undo = .Some(move u)
 }
 
 /// The song under the finger's hold goes where the finger is, in a playlist of one's own.
@@ -882,6 +907,11 @@ fn App.loosen(mut a: App) {
         a.finger = .Holds { moved: false }
         a.set_down()
     }
+}
+
+/// Says what could not be done. It never takes a way back away: then it is said once that has gone.
+fn App.failed(mut a: App, says: str) {
+    if a.undoable() && a.card.to > 0.0 { a.after = .Some(says.clone()) } else { a.done(says, .None, .None) }
 }
 
 /// Says what was done, with a way back where there is one.
@@ -1220,6 +1250,7 @@ impl ui.App<Msg> for App {
     fn draw(a: App, mut v: ui.View<Msg>) { screen(a, mut v) }
 
     fn on(mut a: App, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        a.moved_on()
         let typed = a.naming is .Some(_)
         let searched = a.top_place() is .Search
         match msg {

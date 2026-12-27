@@ -514,7 +514,7 @@ fn App.repage(mut a: App, place: Place, reset: bool) {
 fn App.go(mut a: App, place: Place) {
     a.shut_now()
     a.rolled()
-    if a.artist_question is .Some(n) { let _ = a.questions.remove(n); a.artist_question = .None }
+    a.moved_on()
     if place is .Far(id) {
         let .Some(s) = a.shelf_for(id) else { return }
         if !a.shelves.contains(id) { a.shelves.insert(id.clone(), s.clone()) }
@@ -555,7 +555,7 @@ fn App.leave(mut a: App) {
     }
     a.shut_now()
     a.rolled()
-    if a.artist_question is .Some(n) { let _ = a.questions.remove(n); a.artist_question = .None }
+    a.moved_on()
     a.orders = false
     let place = a.top_place().to_owned()
     a.pops()
