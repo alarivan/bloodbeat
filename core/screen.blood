@@ -207,6 +207,7 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Recent { at, song } => recent_row(a, mut v, r, at, song, look)
         .Item(k) => item_row(a, mut v, p, r, k, look)
         .Cards(at) => cards_row(a, mut v, p, r, at, look)
+        .Apart => v.row_ix(r, ui.Box { h: .Fixed(p.talls[r]), style: look.row }) { _v => }
         .Make => button_row(a, mut v, p, r, "New playlist", .Plus, .Do(.New), false, look)
         .Pick(_) => {}
     }

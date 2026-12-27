@@ -107,7 +107,8 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
     for i in 0..2 { cuts.push(broken(a.thing_name(p, p.tiles[at + i]), words, { piece => v.measure_text(piece, font) })) }
     v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), gap: CARD_GAP, pad: ui.Insets.xy(CARD_SIDE, CARD_GAP / 2.0) }) { mut v =>
         for i in 0..2 {
-            let k = at + a.nth(i, 2)
+            // The order stays as it is in the other hand; only the picture changes sides.
+            let k = at + i
             let t = p.tiles[k]
             if t == .Gap {
                 v.spacer("none", .Fixed(wide), .Fixed(CARD_H))
@@ -116,7 +117,7 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
             let name = a.thing_name(p, t)
             let (_under, _phone, kind) = a.thing_under(p, t, true)
             let lit = a.tile_plays(p, t)
-            let cut = cuts.view_of()[a.nth(i, 2)]
+            let cut = cuts.view_of()[i]
             v.stack_ix(k, ui.Box { w: .Fixed(wide), h: .Fixed(CARD_H), style: bed }) { mut v =>
                 v.row("mark", ui.Box { h: .Fixed(CARD_H), gap: PAD + 2.0, align: .Center, justify: a.near() }) { mut v =>
                     for j in 0..2 {
@@ -136,6 +137,12 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
             }
         }
     }
+}
+
+/// Another order or shape is read from its beginning.
+fn App.to_top(mut a: App) {
+    let n = a.pages.len() - 1
+    let _ = a.pages[n].list.scroll_to(0)
 }
 
 /// Whether the place shows Library's filters on the foot.

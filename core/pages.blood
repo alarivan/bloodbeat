@@ -26,6 +26,8 @@ enum Row {
     Cards(u64)
     /// The button for a new playlist, where Library has nothing.
     Make
+    /// Between what stands under Earlier and the grid.
+    Apart
     /// A picture and whose page it is.
     Head
     /// The name of a part that folds, by its place in `Page.sects`; and its tiles, where they slide sideways.
@@ -291,6 +293,7 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Item(_) => LROW
         .Cards(_) => CARD_H + CARD_GAP
         .Make => KEY + PAD
+        .Apart => 2.0 * PAD
         .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else { SECT }
         .Rail(i) => p.sects[i].wide + RAIL
         .Word => if p.place is .Search { WORD } else { SECT }
@@ -343,6 +346,8 @@ fn App.head_open(a: App, place: Place) -> f32 { a.openness(a.head_id(place), tru
 
 /// Where a page's rows begin. Most go under the status bar.
 fn App.above(a: App, place: Place) -> f32 {
+    // Library's list has no name over it that would keep it from under the clock.
+    if a.filtered(place) && a.part != .Podcasts { return a.top }
     match place { .Player | .Search => a.top, .Queue | .Words => a.top + a.over_open(place), _ => 0.0 }
 }
 

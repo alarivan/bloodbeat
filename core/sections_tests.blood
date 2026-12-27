@@ -571,3 +571,14 @@ test "a folded catalog's small covers are square for albums and round only for a
     assert a.pages[0].sects[part_of(a, "New")].peek is .Covers(_)
     assert a.pages[0].sects[part_of(a, "Bands")].peek is .Faces(_)
 }
+
+test "Library begins under the clock, and another order or shape is read from its beginning" {
+    let a = holding(made(40, 1))?
+    assert row_top(a, 0) >= a.top - 0.5
+    let _ = a.scroll(-600.0)
+    does(mut a, .Sorted(.Name))
+    assert row_top(a, 0) >= a.top - 0.5 && a.pages[0].list.offset() == 0
+    let _ = a.scroll(-600.0)
+    does(mut a, .Covers(true))
+    assert a.pages[0].list.offset() == 0
+}
