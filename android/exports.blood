@@ -358,7 +358,7 @@ fn scrolled(mut p: Phone, mods: u32, dx: i32, dy: i32) {
             p.still = true
             p.surface.inner.window.invalidate()
         }
-    } else if !p.left && !(glides && p.still) && p.app.pull(dx.to_f32() / 16.0, dy.to_f32() / 16.0) {
+    } else if !(p.left && (phase != 0 || glides)) && !(glides && p.still) && p.app.pull(dx.to_f32() / 16.0, dy.to_f32() / 16.0) {
         p.surface.inner.window.invalidate()
     }
 }
