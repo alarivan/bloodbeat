@@ -23,6 +23,8 @@ pub struct Playlist {
     pub id: u64
     pub name: str
     pub songs: Vec<Entry>
+    /// When it was made, as `Song.added`; 0 of one made before 0.7 beta 4.
+    pub added: u64 = 0
 }
 
 /// What is written down, the newest playlist first.
@@ -51,10 +53,17 @@ pub struct Kept {
     pub left: bool = false
     /// The parts of pages that were folded or opened by hand.
     pub folds: Vec<Folded> = []
-    /// The albums, artists and playlists played last, the newest first: `kind` is `album`, `artist`, `list` or, of
-    /// one's own playlists, `mix`.
+    /// The albums, artists and playlists started last, the newest first: `kind` is `album`, `artist`, `list` or, of
+    /// one's own playlists, `mix`. Until 0.7 beta 3 every song's album and artist went in, eight of a kind.
     pub played: Vec<Late> = []
+    /// How Library is ordered, and whether it shows covers.
+    pub order: Sorting = .Played
+    pub covers: bool = false
 }
+
+/// Library's order: by what was started last, by what was added last, or by name.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Sorting { Played, Added, Name }
 
 /// An addon, and whether it is asked.
 @derive(std.Json)

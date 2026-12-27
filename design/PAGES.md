@@ -39,8 +39,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - **A row of covers goes sideways** where a part has one; begun up or down, the finger scrolls the page.
 - **The picture of an album, an artist or a playlist folds too,** by the arrow beside the name: it then stands small before it.
 - **Nothing repeats.** More holds only what no row above it has. It opens between what plays and the places, in two parts: "Go to"
-  (Settings, Podcasts, Artists, Albums, Playlists) and "Actions" (a playlist: Delete, Rename, Order, Play next; an album or an
-  artist: Add to list, Play next; Library and the playlists: New list; the songs: Shuffle). Last there, right over More, stands Fold all,
+  (Settings) and "Actions" (a playlist: Delete, Rename, Order, Play next; an album or an
+  artist: Add to list, Play next; the songs: Shuffle). Last there, right over More, stands Fold all,
   which becomes Open all; the menu stays, so that a second tap undoes the first: where only some parts were open it is Open again, and
   opens those. On a page without parts it is Fold photo. The page
   darkens, More has become Close, and a tap beside it shuts it. A slide up that begins on More opens it too, with the finger.
@@ -98,11 +98,16 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 A note whose head is a drop of blood, on Bloodypipe's water with its reflection.
 
 ## 1 Home
-What was played last, newest first, in parts that fold: Albums, Artists (folded) and Playlists, each "played lately", as sideways
-rows with the names under the covers, eight at the most. A tap opens, a hold plays at once. Under them the catalogs of the addons that
-are on, one part each in the addons' order, with the addon's name beside the catalog's, folded until they are opened.
-- **Played** is what sounded: a song puts its album and its artist first; a playlist goes first when it was started. Podcasts never.
-- **Nothing reorders while Home is looked at;** what was played meanwhile stands first when it is come to again.
+What was started last stands lowest, right over what plays, in a grid of eight cards, two across: a square picture flush at the
+card's edge (a circle for an artist) and the name beside it, on two lines where it needs them. Newest top left. A tap opens, a
+hold plays at once; over the one that plays stand bars, and its name has the cover's colour. The eight before them are under
+**Earlier**, folded, over the grid; the grid does not fold and stays where it is, whatever comes or opens over it. Over Earlier
+stand the catalogs of the addons that are on, one part each in the addons' order, with the addon's name beside the catalog's,
+folded until they are opened.
+- **Started** is what he began himself and then sounded: an album (from its page, with Play, Shuffle or a song), a playlist, an
+  artist. A single song from Search or Songs starts nothing. Podcasts never. What 0.7 beta 3 and before wrote (every song's album
+  and artist) loads and stands as started.
+- **Nothing reorders while Home is looked at;** what was started meanwhile stands first when it is come to again.
 - **Holding** an album or a playlist plays it, an artist his songs on the phone, else his top songs. A source's album is fetched
   whole, also where some of its songs are saved. What has to be fetched first leaves what plays alone until it comes, with Search's
   pulsing line under the held cover; choosing another song meanwhile takes it back. If it does not come, "Could not play …" and
@@ -174,7 +179,7 @@ not known is left out, never shown as empty; the page never waits or jumps for i
   show: never another artist's or edition's songs as theirs. What was fetched is kept until the app closes.
 
 ## Podcasts
-From a folder of their own, chosen in Settings or on the page itself; the music never shows them. Podcasts is behind More, there before
+From a folder of their own, chosen in Settings or on the page itself; the music never shows them. Podcasts is a filter of Library, there before
 a folder is chosen too. The page is the folder as it is ordered on the phone: a directory's directories, then its files, by name. Each
 directory is a part that opens in its place, further in than the one it is in; folded until it is opened. The number beside it is of
 all episodes below it. Empty directories stay, with 0; hidden ones are not shown. A tap plays that one episode from where it was left; at its end it stops, and no other starts. Under each name what is left, with
@@ -183,12 +188,19 @@ A bin stands where songs have their dots, on what plays and in the player: one p
 Undo is gone: after its ten seconds, or ten seconds from the press where it was closed before. Deleting the one that plays stops it, and nothing else starts. Nothing is ever deleted by itself, and directories never.
 
 ## 5 Library
-A little of everything in parts that fold, each with All: Playlists (open), Albums, Artists (the newest eight, as
-sideways rows), Songs (five), Podcasts (their directories, once a folder is chosen). Playlists, Albums and Artists each have a page of
-their own, too: covers in threes, **from the top, the newest first**; Back leads from there to Library. Songs has a place of its own,
-in parts by when they came: Saved, Added this week, Earlier this month, Before that. What was saved last comes first, the phone's songs go by name. Where all came at one time
-there are no parts. A new playlist is made with New list behind More; while there is none, its tile stands on the page. Where there is
-nothing, the page says why, with a button to choose the folder.
+**One list** of everything: the playlists, albums, artists, the podcasts' top folders and the chosen folder's own episodes, one row
+each, with a small cover (a circle for an artist), the name, and under it what it is and by whom ("Album · Massive Attack",
+"Playlist · 9 songs", "Podcast · 4 episodes"; the phone sign before what is on the phone). **The saved songs stand first;** a tap
+opens them as a page. Over the one that plays stand bars. A tap opens, a hold plays at once: a folder of episodes plays the one
+last heard part of, else the first not heard.
+- **Filters** lie on the foot in one row: Playlists, Albums, Artists, Podcasts. One shows only its kind; tapped again, or Back, it
+  lets go. Under Podcasts the folder stands as it is on the phone, its folders opening in place.
+- **One button** at the thumb's end of that row brings up a sheet: Lately played (what was started last first, then what was added
+  last), Lately added, By name; as a list or as covers, four across; and, lowest, New playlist. The order and the way of showing
+  are kept.
+- Where there is nothing, the page says why, with a button to choose the folder and one for a new playlist.
+Songs has a place of its own, in parts by when they came: Saved, Added this week, Earlier this month, Before that. What was saved
+last comes first, the phone's songs go by name. Where all came at one time there are no parts.
 
 ## 6 One playlist
 Like an album: four of its covers with name, number of songs and length, then the songs with covers.

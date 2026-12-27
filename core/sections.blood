@@ -133,7 +133,7 @@ fn App.tile_cover(a: App, p: Page, t: Tile) -> str {
         .FarAlbum(x) => p.albums[x].cover.clone()
         .FarArtist(x) => p.artists[x].cover.clone()
         .FarList(x) => p.lists[x].cover.clone()
-        .Gap | .New => ""
+        .Gap | .New | .Saved | .Dir(_) | .Episode(_) => ""
     }
 }
 
@@ -221,39 +221,90 @@ fn App.own_artists(a: App, mut p: Page) -> Vec<Tile> {
     them
 }
 
-/// Library: a little of everything there is, each with the way to all of it.
+/// What a thing of Library is ordered by.
+struct Sorted {
+    /// Where it stands among what was started; `u64.MAX` for what never was.
+    started: u64 = std.u64.MAX
+    added: u64 = 0
+    name: str
+    tile: Tile
+}
+
+/// Library: one list of all there is, or of the kind chosen on the foot, the latest at the top; what was saved stays first.
 fn App.library_rows(a: App, mut p: Page) {
-    let lists = a.own_lists()
-    let n = lists.len()
-    if lists.is_empty() { lists.push(.New) }
-    a.rail(mut p, Sect { id: "library:lists", name: "Playlists", many: if n > 0 { "$n" } else { "" }, to: if n > 0 { .Some(.Part(.Lists)) } else { .None }, wide: WIDE }, move lists)
-    let albums = a.own_albums(mut p)
-    let n = albums.len()
-    albums.truncate(8)
-    a.rail(mut p, Sect { id: "library:albums", name: "Albums", many: "$n", to: .Some(.Part(.Albums)), open: false, wide: WIDE }, move albums)
-    let artists = a.own_artists(mut p)
-    let n = artists.len()
-    artists.truncate(8)
-    a.rail(mut p, Sect { id: "library:artists", name: "Artists", many: "$n", to: .Some(.Part(.Artists)), open: false, wide: WIDE }, move artists)
-    let (songs, _parts) = a.by_day()
-    p.songs = move songs
-    if !p.songs.is_empty() {
-        let i = p.sects.len()
-        let peek = Peek.Covers(a.song_covers(p.songs))
-        if a.begins(mut p, Sect { id: "library:songs", name: "Songs", many: "${p.songs.len()}", peek, to: .Some(.Part(.Songs)), open: false }) {
-            for x in 0..std.num.min<u64>(5, p.songs.len()) { p.rows.push(.Song(x)) }
+    // Under their own filter the podcasts stand as their folder is ordered on the phone, folders opening in place.
+    if a.part == .Podcasts {
+        p.rows.push(.Title)
+        a.cast_rows(mut p, "", 0)
+        if p.rows.len() == 1 { a.nothing(mut p) }
+        return
+    }
+    let all = a.part == .All
+    let them: Vec<Tile> = []
+    if all || a.part == .Lists { for t in a.own_lists() { them.push(t) } }
+    if all || a.part == .Albums { for t in a.own_albums(mut p) { them.push(t) } }
+    if all || a.part == .Artists { for t in a.own_artists(mut p) { them.push(t) } }
+    if all {
+        for i in 0..a.casts.dirs.len() { if a.casts.dirs[i].within.is_empty() { them.push(.Dir(i)) } }
+        for i in 0..a.casts.episodes.len() { if a.casts.episodes[i].dir.is_empty() && !a.erased.contains(a.casts.episodes[i].id) { them.push(.Episode(i)) } }
+    }
+    let ordered: Vec<Tile> = []
+    if (all || a.part == .Lists) && !a.kept.songs.is_empty() { ordered.push(.Saved) }
+    for t in a.ordered(p, them) { ordered.push(t) }
+    if ordered.is_empty() {
+        a.nothing(mut p)
+        p.rows.push(.Make)
+        return
+    }
+    if a.kept.covers { return tiled(mut p, move ordered, ACROSS_LIBRARY) }
+    for t in ordered {
+        p.rows.push(.Item(p.tiles.len()))
+        p.tiles.push(t)
+    }
+}
+
+/// `them` in the order chosen.
+fn App.ordered(a: App, p: Page, move them: Vec<Tile>) -> Vec<Tile> {
+    let started: Map<str, u64> = Map.new()
+    for i in 0..a.kept.played.len() {
+        let key = late_key(a.kept.played[i])
+        if !started.contains(key) { started.insert(move key, i) }
+    }
+    let out: Vec<Sorted> = []
+    for t in them {
+        let (name, added): (str, u64) = match t {
+            .List(x) => (a.kept.lists[x].name.clone(), a.kept.lists[x].added)
+            .Album(x) => (a.albums[x].title.clone(), a.albums[x].added)
+            .FarAlbum(x) => (p.albums[x].title.clone(), 0)
+            .Artist(x) => {
+                let latest = 0u64
+                for i in a.artists[x].albums { if a.albums[i].added > latest { latest = a.albums[i].added } }
+                (a.artists[x].name.clone(), latest)
+            }
+            .FarArtist(x) => (p.artists[x].name.clone(), 0)
+            .Dir(x) => (a.casts.dirs[x].name.clone(), 0)
+            .Episode(x) => (a.casts.episodes[x].title.clone(), 0)
+            _ => ("", 0)
         }
-        a.closes(mut p, i)
+        let at = if a.tile_late(p, t) is .Some(x) { started.lookup(late_key(x)) ?? std.u64.MAX } else { std.u64.MAX }
+        out.push(Sorted { started: at, added, name: sound_word(name), tile: t })
     }
-    if a.in_library.is_empty() && a.kept.albums.is_empty() && a.kept.artists.is_empty() { a.nothing(mut p) }
-    if a.casts.folder.is_empty() { return }
-    let i = p.sects.len()
-    let top: u64 = 0
-    for d in a.casts.dirs { if d.within.is_empty() { top += 1 } }
-    if a.begins(mut p, Sect { id: "library:casts", name: "Podcasts", many: if top > 0 { count(top, "folder") } else { "" }, peek: .Mic, to: .Some(.Part(.Podcasts)), open: false }) {
-        a.cast_rows(mut p, "", 1)
+    match a.kept.order {
+        .Played => out.sort_by({ x, y => if x.started != y.started { x.started.cmp(y.started) } else { y.added.cmp(x.added) } })
+        .Added => out.sort_by({ x, y => y.added.cmp(x.added) })
+        .Name => out.sort_by({ x, y => x.name.cmp(y.name) })
     }
-    a.closes(mut p, i)
+    [x.tile for x in out]
+}
+
+/// What tells a started thing from others: an artist by his name, an album by its name and whose it is.
+fn late_key(x: Late) -> str {
+    match x.kind {
+        "artist" => "a${x.name}"
+        "album" => "b${x.name} ${x.by}"
+        "mix" => "m${x.id}"
+        _ => "l${x.id}"
+    }
 }
 
 /// What an artist's page is made of: the owner's songs, what a catalogue has, and how that stands.

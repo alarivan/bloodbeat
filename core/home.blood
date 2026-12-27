@@ -1,8 +1,10 @@
 /// Home: what was played last, then the rows of the addons' catalogs.
 namespace bloodbeat.core
 
-/// How many albums, artists and playlists played last are kept.
-const PLAYED: u64 = 8
+/// How many albums, artists and playlists started last are kept; Home shows the first of them, Library orders by them.
+const PLAYED: u64 = 200
+/// Those of Home's grid, and as many again under Earlier.
+const GRID: u64 = 8
 /// The songs of a catalog shown before more are asked for.
 const FIRST: u64 = 5
 /// So many catalogs are asked at a time: the rest of the HTTP threads stay free for searches and songs.
@@ -28,9 +30,6 @@ struct Catalog {
 
 fn Catalog.empty(c: Catalog) -> bool { c.songs.is_empty() && c.albums.is_empty() && c.artists.is_empty() && c.lists.is_empty() }
 
-/// The kind of row `x` stands in: both sorts of playlist are in one.
-fn row_of_kind(x: Late) -> str { if x.kind == "mix" { "list" } else { x.kind.clone() } }
-
 /// Whether these two are one tile.
 fn one_tile(a: Late, b: Late) -> bool {
     a.kind == b.kind && match a.kind {
@@ -40,75 +39,78 @@ fn one_tile(a: Late, b: Late) -> bool {
     }
 }
 
-/// Puts `x` first among what was played of its kind. False when it is there already.
+/// Puts `x` first among what was started. False when it is there already.
 fn App.note_played(mut a: App, move x: Late) -> bool {
-    let row = row_of_kind(x)
-    for y in a.kept.played {
-        if row_of_kind(y) != row { continue }
+    if a.kept.played.len() > 0 {
+        let y = a.kept.played.view_of()[0]
         if y.kind == x.kind && y.id == x.id && y.name == x.name && y.by == x.by && y.cover == x.cover { return false }
-        break
     }
     let all: Vec<Late> = [x.clone()]
-    let n: u64 = 1
     for y in a.kept.played {
-        if row_of_kind(y) == row {
-            if one_tile(x, y) || n == PLAYED { continue }
-            n += 1
-        }
-        all.push(y.clone())
+        if all.len() == PLAYED { break }
+        if !one_tile(x, y) { all.push(y.clone()) }
     }
     a.kept.played = move all
     true
 }
 
-/// The song at `i` sounds: its album and its artist were played last, and the playlist it was started from.
+/// What was started sounds: it was started last.
 fn App.sounds(mut a: App, now: Now) {
     // Before what was written down is read, writing would put nothing over it.
     if !a.recalled || !now.on || now.waits || is_cast(now.id) { return }
-    let .Some(i) = a.playing else { return }
-    let changed = false
     // Any song of what was started will do: its first may not play.
     if a.begun is .Some(b) && a.queue.contains(now.id) {
-        let list = b.clone()
+        let from = b.clone()
         a.begun = .None
-        changed = a.note_played(move list)
+        a.going = .Some(from.clone())
+        if a.note_played(move from) { a.wishes.push(.Keep) }
     }
-    if a.heard != now.id {
-        a.heard = now.id.clone()
-        let t = a.tracks.view_of()[i].clone()
-        if !t.record.is_empty() && !t.album.is_empty() {
-            let x = Late { kind: "album", id: t.album.clone(), name: t.record.clone(), by: t.artist.clone(), cover: t.cover.clone() }
-            for y in a.albums {
-                if y.id != t.album { continue }
-                x.name = y.title.clone()
-                x.by = y.artist.clone()
-                if !y.cover.is_empty() { x.cover = y.cover.clone() }
-                break
-            }
-            if a.note_played(move x) { changed = true }
-        }
-        let who = a.artists_of(i)
-        if !who.is_empty() && !who[0].name.is_empty() {
-            if a.note_played(Late { kind: "artist", id: who[0].id.clone(), name: who[0].name.clone(), cover: t.cover.clone() }) { changed = true }
-        }
-    }
-    if changed { a.wishes.push(.Keep) }
 }
 
-/// The playlist whose page is at `place`, as it is remembered; none for another page.
+/// The playlist, album or artist whose page is at `place`, as it is remembered; none for another page.
 fn App.list_played(a: App, place: Place) -> Option<Late> {
     match place {
+        .Album(id) => {
+            for x in a.albums { if x.id == id { return .Some(a.album_late(x)) } }
+            .None
+        }
+        .Artist(name) => {
+            for x in a.artists {
+                if x.name == name { return .Some(Late { kind: "artist", id: "", name: name.clone(), cover: a.albums[x.albums[0]].cover.clone() }) }
+            }
+            .None
+        }
         .List(id) => {
             let .Some(at) = a.list_at(id) else { return .None }
             .Some(Late { kind: "mix", id: "$id", name: a.kept.lists[at].name.clone() })
         }
         .Far(id) => {
             let .Some(s) = a.shelves.get_view(id) else { return .None }
-            if s.kind != "list" { return .None }
-            .Some(Late { kind: "list", id: id.clone(), name: s.name.clone(), by: s.by.clone(), cover: s.cover.clone() })
+            .Some(Late { kind: s.kind.clone(), id: id.clone(), name: s.name.clone(), by: s.by.clone(), cover: s.cover.clone() })
         }
         _ => .None
     }
+}
+
+/// One's own or a saved album, as it is remembered.
+fn App.album_late(_a: App, x: Album) -> Late { Late { kind: "album", id: x.id.clone(), name: x.title.clone(), by: x.artist.clone(), cover: x.cover.clone() } }
+
+/// What a tile stands for, as it is remembered; none for what is not started.
+fn App.tile_late(a: App, p: Page, t: Tile) -> Option<Late> {
+    match t {
+        .List(x) => .Some(Late { kind: "mix", id: "${a.kept.lists[x].id}", name: a.kept.lists[x].name.clone() })
+        .Album(x) => .Some(a.album_late(a.albums[x]))
+        .Artist(x) => .Some(Late { kind: "artist", id: "", name: a.artists[x].name.clone() })
+        .FarAlbum(x) => .Some(Late { kind: "album", id: p.albums[x].id.clone(), name: p.albums[x].title.clone(), by: p.albums[x].artist.clone() })
+        .FarArtist(x) => .Some(Late { kind: "artist", id: p.artists[x].id.clone(), name: p.artists[x].name.clone() })
+        .FarList(x) => .Some(Late { kind: "list", id: p.lists[x].id.clone(), name: p.lists[x].name.clone() })
+        _ => .None
+    }
+}
+
+/// Whether what a tile stands for is what was started and now plays.
+fn App.tile_plays(a: App, p: Page, t: Tile) -> bool {
+    a.playing is .Some(_) && a.going is .Some(x) && a.tile_late(p, t) is .Some(y) && one_tile(x, y)
 }
 
 /// Home is come to: what was played stands as it is now until it is left, and the catalogs not asked yet are asked.
@@ -242,18 +244,17 @@ fn App.own_album(a: App, x: Late) -> Option<u64> {
     .None
 }
 
-fn App.home_rows(a: App, mut p: Page) {
-    p.rows.push(.Title)
-    let albums: Vec<Tile> = []
-    let artists: Vec<Tile> = []
-    let lists: Vec<Tile> = []
+/// What Home shows of what was started, as tiles; what is not there now is left out.
+fn App.started(a: App, mut p: Page) -> Vec<Tile> {
+    let out: Vec<Tile> = []
     for x in a.home {
+        if out.len() == 2 * GRID { break }
         match x.kind {
             "album" => {
                 // Of a source's album only some songs may be here: it is opened and played from its source.
-                if !online_id(x.id) && a.own_album(x) is .Some(i) { albums.push(.Album(i)) }
+                if !online_id(x.id) && a.own_album(x) is .Some(i) { out.push(.Album(i)) }
                 else if !phone_id(x.id) {
-                    albums.push(.FarAlbum(p.albums.len()))
+                    out.push(.FarAlbum(p.albums.len()))
                     p.albums.push(bloodbeat.sources.Album { id: x.id.clone(), title: x.name.clone(), artist: x.by.clone(), cover: x.cover.clone() })
                 }
             }
@@ -264,32 +265,59 @@ fn App.home_rows(a: App, mut p: Page) {
                     // With only saved songs of him here, the source that is known has the rest.
                     if a.artists[i].name == x.name && (x.id.is_empty() || a.artists[i].songs.any({ s => s < phone })) { own = .Some(i) }
                 }
-                if own is .Some(i) { artists.push(.Artist(i)) } else {
+                if own is .Some(i) { out.push(.Artist(i)) } else {
                     let cover = x.cover.clone()
                     for y in a.kept.artists { if y.name == x.name && !y.cover.is_empty() { cover = y.cover.clone() } }
-                    artists.push(.FarArtist(p.artists.len()))
+                    out.push(.FarArtist(p.artists.len()))
                     p.artists.push(bloodbeat.sources.Artist { id: x.id.clone(), name: x.name.clone(), cover })
                 }
             }
             "mix" => {
-                for i in 0..a.kept.lists.len() { if "${a.kept.lists[i].id}" == x.id { lists.push(.List(i)) } }
+                for i in 0..a.kept.lists.len() { if "${a.kept.lists[i].id}" == x.id { out.push(.List(i)) } }
             }
             _ => {
-                lists.push(.FarList(p.lists.len()))
+                out.push(.FarList(p.lists.len()))
                 p.lists.push(bloodbeat.sources.List { id: x.id.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() })
             }
         }
     }
+    out
+}
+
+/// Cards two across, the first of `them` at the top.
+fn carded(mut p: Page, them: [Tile]) {
+    let from = p.tiles.len()
+    for i in 0..them.len() {
+        if i % 2 == 0 { p.rows.push(.Cards(from + i)) }
+        p.tiles.push(them[i])
+    }
+    if them.len() % 2 == 1 { p.tiles.push(.Gap) }
+}
+
+/// The catalogs, what was started before under Earlier, and lowest, right over what plays, the latest in a grid.
+fn App.home_rows(a: App, mut p: Page) {
+    p.rows.push(.Title)
+    let them = a.started(mut p)
+    for row in a.catalog_rows() { a.catalog_part(mut p, row.0, row.1, row.2) }
+    if them.len() > GRID {
+        let i = p.sects.len()
+        let covers: Vec<str> = []
+        for t in them.slice(GRID, std.num.min<u64>(GRID + 3, them.len())) {
+            let cover = a.tile_cover(p, t)
+            if !cover.is_empty() { covers.push(move cover) }
+        }
+        if a.begins(mut p, Sect { id: "home:earlier", name: "Earlier", peek: .Covers(move covers), open: false }) {
+            carded(mut p, them.slice(GRID, them.len()))
+        }
+        a.closes(mut p, i)
+    }
     // Before the music is read, what was played may only not be found yet.
-    if albums.is_empty() && artists.is_empty() && lists.is_empty() && a.reading == .Done {
+    if them.is_empty() && a.reading == .Done {
         p.rows.push(.Says)
         if !a.remedy(p).0.is_empty() { p.rows.push(.Press) }
         p.rows.push(.Find)
     }
-    a.rail(mut p, Sect { id: "home:albums", name: "Albums", many: "played lately", wide: WIDE }, move albums)
-    a.rail(mut p, Sect { id: "home:artists", name: "Artists", many: "played lately", wide: WIDE, open: false }, move artists)
-    a.rail(mut p, Sect { id: "home:lists", name: "Playlists", many: "played lately", wide: WIDE }, move lists)
-    for row in a.catalog_rows() { a.catalog_part(mut p, row.0, row.1, row.2) }
+    carded(mut p, them.slice(0, std.num.min<u64>(GRID, them.len())))
 }
 
 /// One catalog: its name and whose it is, folded until it is opened. One with nothing in it is left out.
@@ -345,11 +373,25 @@ fn App.longer_says(a: App, p: Page, k: u64) -> str {
     if rest == 0 { "Show more" } else { "Show ${std.num.min<u64>(MORE, rest)} more" }
 }
 
-/// Which of Home's tiles is under the finger, by its cover or its name.
+/// Which of the tiles of Home or Library is under the finger: of a sideways row by its cover or its name.
 fn App.tile_at(a: App, y: f32) -> Option<u64> {
     let .Some(r) = a.row_at(y) else { return .None }
     let p = a.pages.view_of()[a.pages.len() - 1]
-    let .Rail(i) = p.rows[r] else { return .None }
+    let i = match p.rows[r] {
+        .Rail(i) => i
+        .Item(k) => return .Some(k)
+        .Cards(at) => {
+            let k = at + if (a.x >= a.width / 2.0) != a.kept.left { 1 } else { 0 }
+            return if p.tiles[k] == .Gap { .None } else { .Some(k) }
+        }
+        .Tiles { at, across } => {
+            let step = a.side(across) + GAP
+            let x = std.num.max<f32>(a.x - SIDES, 0.0)
+            let k = at + std.num.min<u64>((x / step).to_u64(), across - 1)
+            return if p.tiles[k] == .Gap || p.tiles[k] == .New { .None } else { .Some(k) }
+        }
+        _ => return .None
+    }
     let s = p.sects.view_of()[i]
     let top = a.above(p.place) + a.page_gap(p) - ui.engine.points(p.list.offset())
     for k in 0..r { top += p.talls[k] }
@@ -382,6 +424,15 @@ fn App.play_tile(mut a: App, k: u64) {
             let name = a.artists[x].name.clone()
             a.play_artist(bloodbeat.sources.Artist { id: "", name })
         }
+        .Saved => {
+            let songs = [a.places.lookup(s.id) ?? GONE for s in a.kept.songs]
+            a.play_held(move songs, "Saved songs", .None)
+        }
+        .Dir(x) => a.play_dir(x)
+        .Episode(x) => {
+            let .Some(i) = a.places.lookup(a.casts.episodes[x].id) else { return }
+            a.play_held([i], a.casts.episodes[x].title.clone(), .None)
+        }
         .FarAlbum(x) => { let y = a.pages[n].albums[x].clone(); a.play_found_album(y) }
         .FarList(x) => { let s = list_shelf(a.pages[n].lists[x]); a.play_shelf(move s) }
         .FarArtist(x) => { let who = a.pages[n].artists[x].clone(); a.play_artist(who) }
@@ -394,8 +445,9 @@ fn App.play_album(mut a: App, x: u64) {
     let album = a.albums.view_of()[x]
     let id = album.id.clone()
     let name = album.title.clone()
-    let songs = if a.page(.Album(id)) is .Some(q) { q.songs.clone() } else { [] }
-    a.play_held(move songs, name, .None)
+    let songs = if a.page(.Album(id.clone())) is .Some(q) { q.songs.clone() } else { [] }
+    let from = a.list_played(.Album(id))
+    a.play_held(move songs, name, move from)
 }
 
 /// An album by what is known of it: one's own where it is that, else from its source.
@@ -410,12 +462,26 @@ fn App.play_artist(mut a: App, x: bloodbeat.sources.Artist) {
     let own = a.songs_by(x.name)
     let phone = a.phone_count
     own.retain({ i => i < phone })
-    if !own.is_empty() { a.play_held(move own, x.name, .None) }
+    let from = Late { kind: "artist", id: x.id.clone(), name: x.name.clone(), cover: x.cover.clone() }
+    if !own.is_empty() { a.play_held(move own, x.name, .Some(move from)) }
     else if !x.id.is_empty() { a.play_shelf(artist_shelf(x)) }
     else if a.kept.youtube {
         let q = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: x.name.clone() })
         a.sought = .Some((q, x.name.clone()))
     } else { a.done("Could not play ${x.name}", .None, .None) }
+}
+
+/// Holding a folder of episodes plays the one last heard part of, else the first not heard.
+fn App.play_dir(mut a: App, x: u64) {
+    let dir = a.casts.dirs.view_of()[x].id.clone()
+    let name = a.casts.dirs.view_of()[x].name.clone()
+    let episodes = [i for i in 0..a.casts.episodes.len() if a.casts.episodes[i].dir == dir && !a.erased.contains(a.casts.episodes[i].id)]
+    let pick: Option<u64> = if episodes.is_empty() { .None } else { .Some(episodes[0]) }
+    for i in episodes { if !a.casts.episodes[i].heard { pick = .Some(i); break } }
+    for i in episodes { if !a.casts.episodes[i].heard && a.casts.episodes[i].at > 0 { pick = .Some(i); break } }
+    let songs: Vec<u64> = []
+    if pick is .Some(i) { songs.push(a.places.lookup(a.casts.episodes[i].id) ?? GONE) }
+    a.play_held(move songs, name, .None)
 }
 
 /// What a tile of Home is known by while what was held of it is fetched.
@@ -472,18 +538,3 @@ fn App.play_held(mut a: App, move songs: Vec<u64>, name: str, move from: Option<
     a.repage(.Queue, false)
 }
 
-/// The part at the top of Home's screen stays where it is, whatever comes or goes above it.
-fn App.hold_part(_a: App, old: Page, mut fresh: Page, top: u64, offset: i64) -> bool {
-    let found: Option<u64> = .None
-    for i in 0..old.sects.len() { if old.sects[i].at <= top { found = .Some(i) } }
-    let .Some(i) = found else { return false }
-    for s in fresh.sects {
-        if s.id != old.sects[i].id { continue }
-        let y = offset
-        for r in 0..old.sects[i].at { y -= ui.engine.height_units(old.talls[r]) }
-        for r in 0..s.at { y += ui.engine.height_units(fresh.talls[r]) }
-        let _ = fresh.list.scroll_to(y)
-        return true
-    }
-    false
-}

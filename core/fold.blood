@@ -80,7 +80,7 @@ fn App.here(a: App) -> Vec<Act> {
     let some = !p.songs.is_empty()
     match p.place {
         // Without playlists the page itself has the tile for a new one.
-        .Library => if a.part is .All | .Lists && !a.kept.lists.is_empty() { row.push(.New) } else if a.part == .Songs && some { row.push(.Shuffle) }
+        .Library => if a.part == .Songs && some { row.push(.Shuffle) }
         .List(_) => {
             row.push(.Delete)
             row.push(.Rename)
@@ -147,6 +147,7 @@ fn App.shut_now(mut a: App) {
 
 fn App.let_go(mut a: App) {
     a.unfolds.clear()
+    a.sorting = false
     a.held = .None
     a.picking = .None
     // The pages were not laid anew while a name was typed.

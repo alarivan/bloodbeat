@@ -94,6 +94,7 @@ fn screen(a: App, mut v: ui.View<Msg>) {
             }
             foot(a, mut v, p, low)
             foot_keys(a, mut v, p, low)
+            filter_keys(a, mut v, p.place, low)
             if p.place is .Search { query_field(a, mut v, low) }
         }
         if up > 0.0 {
@@ -204,6 +205,9 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Again(k) => button_row(a, mut v, p, r, "Try again", .Repeat, .Again(k), false, look)
         .Set(s) => setting_row(a, mut v, p, r, s, look)
         .Recent { at, song } => recent_row(a, mut v, r, at, song, look)
+        .Item(k) => item_row(a, mut v, p, r, k, look)
+        .Cards(at) => cards_row(a, mut v, p, r, at, look)
+        .Make => button_row(a, mut v, p, r, "New playlist", .Plus, .Do(.New), false, look)
         .Pick(_) => {}
     }
 }
@@ -586,7 +590,7 @@ fn tile(a: App, mut v: ui.View<Msg>, p: Page, k: u64, side: f32, tall: f32, look
             .Artist(x) => {
                 let artist = a.artists.view_of()[x]
                 round_cover(a, mut v, a.albums[artist.albums[0]].cover, side, look)
-                tile_words(mut v, artist.name, "", false, side, look)
+                tile_words(mut v, artist.name, if p.place is .Library { "Artist" } else { "" }, false, side, look)
             }
             .FarAlbum(x) => {
                 let album = p.albums.view_of()[x]
@@ -602,6 +606,11 @@ fn tile(a: App, mut v: ui.View<Msg>, p: Page, k: u64, side: f32, tall: f32, look
                 let list = p.lists.view_of()[x]
                 framed(a, mut v, "art", .Tile, list.cover, side, look.square, look)
                 tile_words(mut v, list.name, list.by, false, side, look)
+            }
+            .Saved | .Dir(_) | .Episode(_) => {
+                thing_art(a, mut v, p, t, .Tile, side, look)
+                let (under, _phone, _kind) = a.thing_under(p, t, true)
+                tile_words(mut v, a.thing_name(p, t), under, false, side, look)
             }
             .Gap => {}
         }

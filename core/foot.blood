@@ -23,6 +23,7 @@ fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
                 if a.aside(place) { return }
                 if a.artist_page(place) { pieces_row(a, mut v, p, look) }
                 if acted(place) { acts_row(a, mut v, p, look) }
+                if a.filtered(place) { filters_row(a, mut v, look) }
                 if a.playing is .Some(_) { card(a, mut v, look) }
                 if out > 0.0 { menu(a, mut v, out, look) }
                 if a.nav.at > 0.0 { nav(a, mut v, look) }
@@ -213,16 +214,8 @@ fn menu(a: App, mut v: ui.View<Msg>, out: f32, look: Look) {
     v.stack("menu", ui.Box { h: .Fixed(out), style: ground }) { mut v =>
         v.col("all", ui.Box { h: .Fixed(a.full()) }) { mut v =>
             menu_word(mut v, "Go to", look)
-            v.row("go", ui.Box { h: .Fixed(MENU), pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
-                let parts = [Part.Podcasts, .Artists, .Albums, .Lists]
-                for k in 0..5 {
-                    let n = a.nth(k, 5)
-                    if n == 0 { labelled(mut v, "Settings", .Settings, 0.0, a.top_place() is .Settings, .Do(.Settings), look) } else {
-                        let part = parts[n - 1]
-                        let sign: Sign = match part { .Podcasts => .Podcast, .Artists => .Person, .Albums => .Disc, _ => .Lists }
-                        labelled(mut v, part.name(), sign, 0.0, a.top_place() is .Library && a.part == part, .Part(part), look)
-                    }
-                }
+            v.row("go", ui.Box { h: .Fixed(MENU), justify: a.far(), pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+                labelled(mut v, "Settings", .Settings, (a.width - 8.0) / 5.0, a.top_place() is .Settings, .Do(.Settings), look)
             }
             if !here.is_empty() {
                 menu_word(mut v, "Actions", look)

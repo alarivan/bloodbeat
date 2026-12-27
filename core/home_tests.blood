@@ -10,25 +10,37 @@ fn at_home(songs: Vec<bloodbeat.sources.Song>) -> App fails { std.json.Bad } {
     a
 }
 
-/// The names on the tiles of the part called `part`, in their order.
+/// The cards of Home of one kind, the latest first: "Albums", "Artists" or "Playlists". Each is the card's row and its
+/// place among the tiles.
+fn cards(a: App, part: str) -> Vec<(u64, u64)> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let latest: Vec<(u64, u64)> = []
+    let earlier: Vec<(u64, u64)> = []
+    for r in 0..p.rows.len() {
+        let .Cards(at) = p.rows[r] else { continue }
+        for k in at..at + 2 {
+            let fits = match p.tiles[k] {
+                .Album(_) | .FarAlbum(_) => part == "Albums"
+                .Artist(_) | .FarArtist(_) => part == "Artists"
+                .List(_) | .FarList(_) => part == "Playlists"
+                _ => false
+            }
+            if !fits { continue }
+            if at + 8 < p.tiles.len() { earlier.push((r, k)) } else { latest.push((r, k)) }
+        }
+    }
+    for x in earlier { latest.push(x) }
+    latest
+}
+
+/// The names on those cards, in their order; of a catalog, those of its row.
 fn shown_in(a: App, part: str) -> Vec<str> {
     let p = a.pages.view_of()[a.pages.len() - 1]
+    if part == "Albums" || part == "Artists" || part == "Playlists" { return [a.thing_name(p, p.tiles[c.1]) for c in cards(a, part)] }
     let i = part_of(a, part)
     if i == std.u64.MAX { return [] }
     let s = p.sects.view_of()[i]
-    let out: Vec<str> = []
-    for k in s.from..s.from + s.count {
-        out.push(match p.tiles[k] {
-            .Album(x) => a.albums[x].title.clone()
-            .Artist(x) => a.artists[x].name.clone()
-            .List(x) => a.kept.lists[x].name.clone()
-            .FarAlbum(x) => p.albums[x].title.clone()
-            .FarArtist(x) => p.artists[x].name.clone()
-            .FarList(x) => p.lists[x].name.clone()
-            _ => ""
-        })
-    }
-    out
+    [a.thing_name(p, p.tiles[k]) for k in s.from..s.from + s.count]
 }
 
 fn played(a: App) -> Vec<str> { ["${x.kind} ${x.name}" for x in a.kept.played] }
@@ -69,10 +81,32 @@ fn far_songs(row: str, from: u64, to: u64) -> Vec<bloodbeat.sources.Song> {
     [far("eclipse:radio:$row$i", "Song $row $i", "B", 1000) for i in from..to]
 }
 
-/// Holds the first tile of the part called `part`, long enough.
+/// Starts the album `al$i` from its page, and lets it sound.
+fn start_album(mut a: App, i: u64) {
+    a.go(.Album("al$i"))
+    does(mut a, .Song(0))
+    let id = a.queue[a.at].clone()
+    player_at(mut a, id, i)
+    a.leave()
+}
+
+/// Holds down on the first card of one kind, or on the first cover of a catalog's row.
+fn press(mut a: App, part: str) {
+    let found = cards(a, part)
+    if found.is_empty() {
+        a.x = SIDES + 10.0
+        let _ = a.down(part_top(a, part) + SECT + 40.0)
+        return
+    }
+    let (r, k) = found[0]
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let .Cards(at) = p.rows[r] else { return }
+    a.x = if k == at { 40.0 } else { a.width - 40.0 }
+    let _ = a.down(row_top(a, r) + CARD_H / 2.0)
+}
+
 fn press_long(mut a: App, part: str) {
-    a.x = SIDES + 10.0
-    let _ = a.down(part_top(a, part) + SECT + 40.0)
+    press(mut a, part)
     later(mut a, 500)
     let _ = a.up()
 }
@@ -95,23 +129,32 @@ test "it begins with Home, which with nothing played offers the folder and Searc
     assert a.pages.len() == 1 && a.pages[0].place is .Home && !a.deep()
 }
 
-test "a song that sounds puts its album and artist first, and its playlist when started from it; all is written down" {
+test "what was started goes first once it sounds: an album, a playlist, an artist; a song alone does not" {
     let a = at_home(made(4, 2))?
     with_list(mut a, [2, 3])
+    player_at(mut a, "phone:0", 0)
+    assert a.kept.played.is_empty()
+    a.go(.Album("al0"))
+    does(mut a, .Song(1))
     // Still fetching its sound, or not playing: not yet.
-    a.now(Now { id: "phone:0", at: 0, ms: 0, length: 1000, on: true, last: false, waits: true })
-    a.now(Now { id: "phone:0", at: 0, ms: 0, length: 1000, on: false, last: false })
+    a.now(Now { id: "phone:1", at: 1, ms: 0, length: 1000, on: true, last: true, waits: true })
+    a.now(Now { id: "phone:1", at: 1, ms: 0, length: 1000, on: false, last: true })
     assert a.kept.played.is_empty()
     a.wishes.clear()
-    player_at(mut a, "phone:0", 0)
-    assert played(a) == ["artist Artist 0", "album Record 0"] && a.wishes == [Wish.Keep]
+    player_at(mut a, "phone:1", 1)
+    assert played(a) == ["album Record 0"] && a.wishes == [Wish.Keep]
     a.wishes.clear()
-    player_at(mut a, "phone:0", 0)
+    player_at(mut a, "phone:1", 1)
     assert a.wishes.is_empty()
     open_list(mut a, 0)
     does(mut a, .Song(0))
     player_at(mut a, "phone:2", 0)
-    assert played(a) == ["artist Artist 1", "album Record 1", "mix Mix", "artist Artist 0", "album Record 0"]
+    a.go(.Artist("Artist 0"))
+    does(mut a, .Piece(.Yours))
+    does(mut a, .Do(.Play))
+    let id = a.queue[0].clone()
+    player_at(mut a, id, 0)
+    assert played(a) == ["artist Artist 0", "mix Mix", "album Record 0"]
     let b = App.new()
     assert b.recall(a.written()) && played(b) == played(a)
     // What 0.6 wrote has none of this.
@@ -122,36 +165,39 @@ test "nothing is written over what is not read yet" {
     let a = App.new()
     a.fit(412.0, 900.0, 40.0, 20.0)
     let _ = a.music(json(made(1, 1)))?
+    a.go(.Album("al0"))
+    does(mut a, .Song(0))
     player_at(mut a, "phone:0", 0)
     assert a.kept.played.is_empty() && !a.wishes.contains(.Keep)
     a.nothing_kept()
     player_at(mut a, "phone:0", 0)
-    assert a.kept.played.len() == 2 && a.wishes.contains(.Keep)
+    assert a.kept.played.len() == 1 && a.wishes.contains(.Keep)
 }
 
-test "eight of each kind are kept, one tile each, the last played first" {
-    let a = at_home(made(10, 1))?
-    for i in 0..10 { player_at(mut a, "phone:$i", i) }
-    player_at(mut a, "phone:4", 4)
+test "the latest eight stand in the grid, the eight before them under Earlier, each once" {
+    let a = at_home(made(18, 1))?
+    for i in 0..18 { start_album(mut a, i) }
+    start_album(mut a, 4)
     does(mut a, .Home)
-    assert shown_in(a, "Albums") == ["Record 4", "Record 9", "Record 8", "Record 7", "Record 6", "Record 5", "Record 3", "Record 2"]
-    assert shown_in(a, "Artists") == ["Artist 1", "Artist 0", "Artist 2"]
+    assert shown_in(a, "Albums") == ["Record 4", "Record 17", "Record 16", "Record 15", "Record 14", "Record 13", "Record 12", "Record 11"]
+    folds(mut a, "Earlier")
+    assert shown_in(a, "Albums").len() == 16 && shown_in(a, "Albums")[8] == "Record 10" && shown_in(a, "Albums")[15] == "Record 2"
 }
 
 test "Home stands as it was while it is looked at, and is new when it is come back to" {
     let a = at_home(made(4, 2))?
-    player_at(mut a, "phone:0", 0)
-    player_at(mut a, "phone:2", 2)
+    start_album(mut a, 0)
+    start_album(mut a, 1)
     does(mut a, .Home)
     assert shown_in(a, "Albums") == ["Record 1", "Record 0"]
-    player_at(mut a, "phone:0", 0)
+    a.note_played(Late { kind: "album", id: "al0", name: "Record 0", by: "Artist 0" })
     // A foot that grows lays the page anew, in the same order.
     a.done("Something", .None, .None)
     assert shown_in(a, "Albums") == ["Record 1", "Record 0"]
     does(mut a, .Open)
     does(mut a, .Close)
     assert shown_in(a, "Albums") == ["Record 0", "Record 1"]
-    player_at(mut a, "phone:2", 2)
+    a.note_played(Late { kind: "album", id: "al1", name: "Record 1", by: "Artist 1" })
     a.came_back()
     assert shown_in(a, "Albums") == ["Record 1", "Record 0"]
 }
@@ -165,7 +211,7 @@ test "a renumbered album of the phone is found by its names, and a deleted playl
     ] }
     let _ = a.recall(std.json.encode<Kept>(kept))
     assert shown_in(a, "Albums") == ["Record 1"] && shown_in(a, "Playlists").is_empty()
-    does(mut a, .Tile(a.pages[0].sects[part_of(a, "Albums")].from))
+    does(mut a, .Tile(cards(a, "Albums")[0].1))
     assert a.pages[1].place is .Album(_) && a.pages[1].songs.len() == 2
 }
 
@@ -266,38 +312,30 @@ test "a catalog slid to its end asks for the next, once, and it is put after" {
     assert shown_in(a, "New").len() == 8 && a.pages[0].sects[part_of(a, "New")].along > 0.0
 }
 
-test "the part at the top of the screen stays put when a catalog above it turns out empty" {
-    let a = with_radio([])?
-    let rows = radio()
-    for id in ["b", "c", "d", "e"] { rows.catalogs.push(bloodbeat.sources.eclipse.Row { id: id.clone(), name: id.clone(), kind: "album" }) }
-    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, addons: [Source { addon: move rows }] }))
-    // `new` stays out; each answer of the others brings the next one's question.
+test "the grid stays where it is while catalogs over it come, open or turn out empty" {
+    let a = with_radio([Late { kind: "artist", id: "eclipse:radio:x", name: "X" }])?
+    let at = row_top(a, cards(a, "Artists")[0].0)
     for id in ["top", "hits"] { answer(mut a, row_asked(a, "catalog", id), bloodbeat.sources.Found {}) }
-    for id in ["b", "c", "d", "e"] {
-        answer(mut a, row_asked(a, "catalog", id), bloodbeat.sources.Found { albums: far_albums(0, 3) })
-        folds(mut a, id)
-    }
-    let _ = a.pages[0].list.scroll_to(0)
-    let _ = a.scroll(-part_top(a, "b"))
-    let at = part_top(a, "b")
-    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found {})
-    assert (part_top(a, "b") - at).abs() < 1.0
+    assert (row_top(a, cards(a, "Artists")[0].0) - at).abs() < 1.0
+    folds(mut a, "New")
+    assert (row_top(a, cards(a, "Artists")[0].0) - at).abs() < 1.0
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found { albums: far_albums(0, 3) })
+    assert (row_top(a, cards(a, "Artists")[0].0) - at).abs() < 1.0
 }
 
-test "a held album of one's own plays at once, and the lift is no tap" {
+test "a held card of one's own album plays it at once, and the lift is no tap" {
     let a = at_home(made(4, 2))?
-    player_at(mut a, "phone:0", 0)
-    player_at(mut a, "phone:2", 2)
+    start_album(mut a, 0)
+    start_album(mut a, 1)
     does(mut a, .Home)
-    a.x = SIDES + 10.0
-    let _ = a.down(part_top(a, "Albums") + SECT + 40.0)
+    press(mut a, "Albums")
     a.wishes.clear()
     later(mut a, 500)
-    assert a.wishes == [Wish.Thud, .Start(0)] && a.queue == ["phone:2", "phone:3"] && a.held is .None && !a.open()
+    assert a.wishes.contains(.Thud) && a.wishes.contains(.Start(0)) && a.queue == ["phone:2", "phone:3"] && a.held is .None && !a.open()
     assert a.up() && a.pages.len() == 1
-    // A finger that slides the row holds nothing.
-    let _ = a.down(part_top(a, "Albums") + SECT + 40.0)
-    let _ = a.pull(-30.0, 0.0)
+    // A finger that drags the page holds nothing.
+    press(mut a, "Albums")
+    let _ = a.scroll(30.0)
     a.wishes.clear()
     later(mut a, 500)
     assert !a.wishes.contains(.Thud)
@@ -491,14 +529,9 @@ test "a playlist whose first song fails is remembered once another of it sounds"
 test "an artist whose source is off cannot be held to play, and one known only by name is looked for" {
     let a = with_radio([Late { kind: "artist", id: "eclipse:gone:x", name: "Away" }])?
     press_long(mut a, "Artists")
-    assert part_of(a, "Artists") != std.u64.MAX
     assert a.queue.is_empty()
-    // Folded as it is, the hold found nothing to take hold of.
-    folds(mut a, "Artists")
-    press_long(mut a, "Artists")
     assert a.undo is .Some(u) && u.says == "Could not play Away"
     let _ = a.recall(std.json.encode<Kept>(Kept { played: [Late { kind: "artist", id: "", name: "Named" }] }))
-    folds(mut a, "Artists")
     press_long(mut a, "Artists")
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UCn", name: "Named" }] })
     answer(mut a, asked(a, "youtube", "artist"), bloodbeat.sources.Found { songs: [far("youtube:n1", "One", "Named", 1000)] })

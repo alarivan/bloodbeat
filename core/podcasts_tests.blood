@@ -284,3 +284,20 @@ test "a video episode can be heard only, and that is remembered; nothing else ha
     let _ = again.recall(a.written())
     assert again.kept.sound_only
 }
+
+test "holding a folder of Library plays the one last heard part of, else the first not heard; its new fields load" {
+    let a = holding(made(1, 1))?
+    let part = episode("Talks/b.mp3", "b", "cast:Talks")
+    part.at = 60_000
+    let done = episode("Talks/a.mp3", "a", "cast:Talks")
+    done.heard = true
+    hears_of(mut a, Podcasts { folder: "Talks", dirs: [Dir { id: "cast:Talks", name: "Talks" }], episodes: [done, episode("Talks/c.mp3", "c", "cast:Talks"), move part] })?
+    let p = a.pages.view_of()[0]
+    let k: u64 = 0
+    for r in p.rows { if r is .Item(x) && p.tiles[x] is .Dir(_) { k = x } }
+    a.play_tile(k)
+    assert a.queue == ["cast:Talks/b.mp3"]
+    // What a later build wrote does not stop an older reading of the fields it knows.
+    let b = App.new()
+    assert b.recall("{\"next\":2,\"lists\":[],\"unheard of\":true,\"order\":\"Name\",\"covers\":true}") && b.kept.covers && b.kept.order == .Name
+}

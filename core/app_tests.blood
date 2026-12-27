@@ -69,11 +69,12 @@ fn player_at(mut a: App, id: str, at: u64) {
     let _ = a.now(Now { id: id.clone(), at, ms: 30_000, length: 120_000, on: true, last: false })
 }
 
-test "Library without music: a tile for the first playlist, and no songs" {
+test "Library without music says so, with a button for a folder and one for a new playlist" {
     let a = App.new()
     a.fit(412.0, 900.0, 40.0, 20.0)
+    a.folder_is("", false)
     does(mut a, .Part(.All))
-    assert a.pages.len() == 1 && a.pages[0].tiles.contains(Tile.New) && a.wanted().is_empty() && !a.deep()
+    assert a.pages.len() == 1 && a.pages[0].rows == [Row.Says, Row.Press, Row.Make] && a.wanted().is_empty() && !a.deep()
 }
 
 test "only the rows near the view are laid out, and the ends of the list stop it" {
@@ -253,6 +254,7 @@ fn kept_bytes(a: App) -> u64 {
 
 test "no more pictures are kept than there is room for, and those in view stay" {
     let a = holding(made(60, 1))?
+    a.kept.covers = true
     player_at(mut a, "phone:0", 0)
     for key in [picture(.Large, "a"), picture(.Large, "b"), picture(.Large, "c"), picture(.Large, "d"), picture(.Large, "e"), picture(.Large, "f")] {
         let _ = a.cover(key, ui.ImageId { raw: 1 })
@@ -267,6 +269,7 @@ test "no more pictures are kept than there is room for, and those in view stay" 
 
 test "more in view than there is room for is not fetched in circles" {
     let a = holding(made(60, 1))?
+    a.kept.covers = true
     a.fit(412.0, 4000.0, 40.0, 20.0)
     does(mut a, .Part(.Albums))
     assert feed(mut a) == KEPT_BYTES / weight("1") && a.wanted().is_empty()
@@ -330,9 +333,9 @@ test "the page keeps its place when the card of what plays comes, and when it go
 test "a page gone into has its own row, a place has none, and the menu repeats nothing of it" {
     let a = holding(made(2, 3))?
     with_list(mut a, [0, 1])
-    assert a.acts().is_empty() && a.here() == [Act.New, .FoldAll]
+    assert a.acts().is_empty() && a.here().is_empty()
     does(mut a, .Part(.Lists))
-    assert a.here() == [Act.New]
+    assert a.here().is_empty()
     does(mut a, .Part(.Songs))
     assert a.acts().is_empty() && a.here() == [Act.Shuffle]
     open_list(mut a, 0)
@@ -421,6 +424,7 @@ test "no letters go under the clock without the page's colour there, and at its 
 test "in Library every album cover in view, four across, is fetched and kept" {
     for (w, h) in [(412.0f32, 915.0f32), (360.0, 800.0)] {
         let a = holding(made(40, 1))?
+        a.kept.covers = true
         a.fit(w, h, 36.0, 20.0)
         does(mut a, .Part(.Albums))
         let _ = feed(mut a)
@@ -430,6 +434,7 @@ test "in Library every album cover in view, four across, is fetched and kept" {
 
 test "in Library every playlist's four covers in view are fetched and kept" {
     let a = many_lists(412.0, 915.0)?
+    a.kept.covers = true
     does(mut a, .Part(.Lists))
     let _ = feed(mut a)
     for key in a.pictures() { assert a.covers.contains(key) }
@@ -437,6 +442,7 @@ test "in Library every playlist's four covers in view are fetched and kept" {
 
 test "while songs go by in the player, the covers of the page under it are kept" {
     let a = holding(made(40, 1))?
+    a.kept.covers = true
     a.fit(412.0, 915.0, 36.0, 20.0)
     does(mut a, .Part(.Albums))
     player_at(mut a, "phone:39", 0)

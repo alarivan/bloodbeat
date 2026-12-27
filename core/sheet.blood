@@ -3,11 +3,11 @@
 namespace bloodbeat.core
 
 /// Whether what is open, or would open, is a sheet and not the menu behind More.
-fn App.sheeted(a: App) -> bool { a.held is .Some(_) || a.picking is .Some(_) || a.naming is .Some(_) || of_song(a.top_place()) }
+fn App.sheeted(a: App) -> bool { a.sorting || a.held is .Some(_) || a.picking is .Some(_) || a.naming is .Some(_) || of_song(a.top_place()) }
 
 /// Its height, down to the screen's edge, or to the keyboard's.
 fn App.sheet_height(a: App) -> f32 {
-    let rows: f32 = if a.naming is .Some(_) { TYPED } else if a.picking is .Some(p) { a.picks_room(p) } else {
+    let rows: f32 = if a.naming is .Some(_) { TYPED } else if a.sorting { ITEM * (if a.in_pairs(SORT_ROWS) { SORT_ROWS / 2 } else { SORT_ROWS }).to_f32() } else if a.picking is .Some(p) { a.picks_room(p) } else {
         let n = a.sheet_acts().len()
         ITEM * (if a.in_pairs(n) { (n + 1) / 2 } else { n }).to_f32()
     }
@@ -131,7 +131,7 @@ fn sheet(a: App, mut v: ui.View<Msg>, look: Look) {
         v.stack("ground", ui.Box { h: .Fixed(out), style: ground }) { mut v =>
             blocks(mut v)
             v.col("all", ui.Box { h: .Fixed(all), pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                if a.naming is .Some(n) { naming(a, mut v, n, look) } else if a.picking is .Some(p) { picking(a, mut v, p, look) } else { song_sheet(a, mut v, look) }
+                if a.naming is .Some(n) { naming(a, mut v, n, look) } else if a.sorting { sort_sheet(a, mut v, look) } else if a.picking is .Some(p) { picking(a, mut v, p, look) } else { song_sheet(a, mut v, look) }
             }
         }
     }
