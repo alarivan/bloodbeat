@@ -174,8 +174,10 @@ fn App.longer(mut a: App, k: u64) {
     if k >= p.catalogs.len() { return }
     let key = p.catalogs[k].clone()
     let .Some(c) = a.catalogs.remove(key) else { return }
-    let ask = c.shown + MORE >= c.songs.len()
-    c.shown = std.num.min<u64>(c.shown + MORE, c.songs.len())
+    // Of those that can be played, which are all the page has.
+    let all = a.catalog_songs(c.songs).len()
+    let ask = c.shown + MORE >= all
+    c.shown = std.num.max<u64>(c.shown, std.num.min<u64>(c.shown + MORE, all))
     a.catalogs.insert(key.clone(), move c)
     if ask { a.ask_rest(key) }
     a.repage(.Home, false)
