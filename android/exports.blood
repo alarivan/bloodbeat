@@ -443,6 +443,13 @@ pub fn talk_open(question: [u8]) -> u64 {
     std.hot.box_new<Talking>(opening(question))
 }
 
+/// The orders of online songs for a player that takes up a queue again, to be read with `says` like a talk's.
+@export("bloodbeat_talk_orders")
+pub fn talk_orders(kept: [u8], songs: [u8]) -> u64 {
+    let lines = bloodbeat.core.orders(std.text.from_utf8_slice(kept) ?? "", std.text.from_utf8_slice(songs) ?? "")
+    std.hot.box_new<Talking>(Talking { talk: .None, says: std.bytes.of_str(lines) })
+}
+
 @export("bloodbeat_talk_says")
 pub fn talk_says(handle: u64, mut out: [u8]) -> u64 {
     std.hot.try_with_box<Talking, u64>(handle) { t =>

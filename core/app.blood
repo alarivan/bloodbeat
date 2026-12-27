@@ -557,7 +557,8 @@ pub fn App.now(mut a: App, now: Now) {
     a.sounds(now)
     a.unplayed()
     if moved { a.queue_moved(was_at) }
-    a.goes_on()
+    // Not of one that stands paused, as a queue taken up again does: nothing is asked for it before Play.
+    if now.on { a.goes_on() }
 }
 
 /// A song's length, from the player when its source did not say.

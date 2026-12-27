@@ -5,6 +5,7 @@ import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -17,14 +18,34 @@ final class Talks {
     private static final ScheduledExecutorService blood = Executors.newSingleThreadScheduledExecutor(r -> new Thread(null, r, "source talks", 8 << 20));
     private static final ExecutorService net = Executors.newFixedThreadPool(4, r -> new Thread(r, "source HTTP"));
 
+    // Also a process with no screen asks, for a queue taken up again.
+    static {
+        System.loadLibrary("bloodbeat");
+    }
+
     private Talks() {}
 
     private static native long open(byte[] question);
+    private static native long orders(byte[] kept, byte[] songs);
     private static native byte[] says(long handle);
     private static native boolean hear(long handle, int status, byte[] body);
     private static native void close(long handle);
 
     static byte[] bytes(JSONObject value) { return value.toString().getBytes(StandardCharsets.UTF_8); }
+
+    /** What the player is given for these online songs, a line each, by what is written down. Waits for it. */
+    static String[] renewed(byte[] kept, byte[] songs) {
+        try {
+            return blood.submit(() -> {
+                long handle = orders(kept, songs);
+                byte[] lines = handle == 0 ? null : says(handle);
+                if (handle != 0) close(handle);
+                return lines == null ? new String[0] : new String(lines, StandardCharsets.UTF_8).split("\n", -1);
+            }).get();
+        } catch (InterruptedException | ExecutionException e) {
+            throw new AssertionError(e);
+        }
+    }
 
     static CompletableFuture<JSONObject> ask(byte[] question) {
         CompletableFuture<JSONObject> out = new CompletableFuture<>();

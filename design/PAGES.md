@@ -188,6 +188,11 @@ is 488 dp wide they stand in one row.
 - The player comes up from the bottom edge and goes back down, over the page it was opened from, in a third of a second,
   however it is opened or shut. A slide up on what plays brings it with the finger, and a slide down on the cover, the names
   or the rows takes it; let go, it goes on or back. The cover goes with the finger sideways, to the song before or after.
+- **The queue stays** when the app ends or the phone restarts (27 December 2026): the songs, the one that plays and where in it,
+  their mixed order and repeat. It stands paused there, in the player and in Android's media controls, and never starts to
+  sound by itself. Play on a headset, a car or in the controls goes on from there, also with the app not running; only Android's
+  own "Force stop" keeps it silent until the app is opened. A song from a source is asked for only when Play is pressed, of the
+  sources that are on by then. Songs that have gone from the phone meanwhile leave the queue, the rest stays.
 - Previous goes to the start of the song, or to the song before within its first three seconds. A slide always changes song.
 - Shuffle mixes what comes after the song that plays. With Repeat All every other song comes again, so it mixes all of them,
   the played ones too (27 December 2026): the one playing goes to the top of Up next and all that come are under it. Repeat All

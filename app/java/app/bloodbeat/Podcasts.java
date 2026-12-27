@@ -57,6 +57,8 @@ final class Podcasts {
     private static volatile Context app;
     /** A newer reading ends the one before it. */
     private static volatile int turn;
+    /** What {@link #items} holds is all there is. */
+    private static volatile boolean listed;
     private static volatile String folder = "";
     /** The episodes as the player takes them, and their lengths, by their ids. */
     private static volatile Map<String, MediaItem> items = Map.of();
@@ -170,6 +172,26 @@ final class Podcasts {
         return items.containsKey(id);
     }
 
+    /** Not in the folder that was read; one not read yet, or not readable, says nothing of what is in it. */
+    static boolean gone(String id) {
+        return listed && !items.containsKey(id);
+    }
+
+    /** Before the folder is read: an episode of a queue taken up again. False where no folder is chosen. */
+    static boolean standIn(Context context, String id, String title, String artist) {
+        // The player's marks ask it for the file's size before anything is read.
+        app = context.getApplicationContext();
+        Uri tree = tree(context);
+        if (tree == null) return false;
+        if (!items.containsKey(id)) {
+            Map<String, MediaItem> more = new HashMap<>(items);
+            more.put(id, new MediaItem.Builder().setMediaId(id).setUri(uri(tree, id))
+                    .setMediaMetadata(new MediaMetadata.Builder().setTitle(title).setArtist(artist).build()).build());
+            items = more;
+        }
+        return true;
+    }
+
     static MediaItem item(String id) {
         MediaItem found = items.get(id);
         // One that is gone keeps its place in the queue and fails to open.
@@ -194,7 +216,10 @@ final class Podcasts {
         folder = tree == null ? "" : Music.name(app, tree);
         reading = tree != null && episodes.isEmpty();
         tell(app, true);
-        if (tree == null) return;
+        if (tree == null) {
+            listed = true;
+            return;
+        }
         List<Dir> foundDirs = new ArrayList<>();
         List<Episode> found = new ArrayList<>();
         // A card taken out, or the leave gone: the list is empty, and what was kept stays.
@@ -204,6 +229,7 @@ final class Podcasts {
         episodes = read ? found : List.of();
         reading = false;
         tell(app, false);
+        listed = read;
         ArrayDeque<Episode> left = new ArrayDeque<>();
         for (Episode e : episodes) {
             Length known = measured.get(e.id);

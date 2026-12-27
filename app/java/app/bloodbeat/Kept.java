@@ -23,6 +23,15 @@ final class Kept {
         return new AtomicFile(new File(app.getFilesDir(), NAME));
     }
 
+    /** What is there now, read at once; nothing when that cannot be. */
+    static byte[] now(Context app) {
+        try {
+            return file(app).readFully();
+        } catch (IOException e) {
+            return new byte[0];
+        }
+    }
+
     /** Tells Blood what is there; nothing when there is nothing yet. */
     static void read(Context app) {
         thread.execute(() -> {

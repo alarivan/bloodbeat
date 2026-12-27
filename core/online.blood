@@ -79,6 +79,20 @@ fn App.orders(a: App, id: str) -> str {
     std.json.encode(bloodbeat.sources.Order { song: move song, ask: move ask })
 }
 
+/// What the player is given for online songs of a queue it takes up again after the app ended, a line each. By what is
+/// written down now: a source switched off since is not asked. `songs` is their JSON.
+pub fn orders(kept: str, songs: str) -> str {
+    let a = App.new()
+    let _ = a.recall(kept)
+    let all = try { std.json.decode<Vec<bloodbeat.sources.Song>>(songs)? } catch { std.json.Bad { .. } => return "" }
+    let lines: Vec<str> = []
+    for t in all {
+        let _ = a.meet(t)
+        lines.push(a.orders(t.id))
+    }
+    std.text.join(lines, "\n")
+}
+
 /// Whom to ask for the sound of a song that is not on the phone, in that order.
 fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
     let id = song.id

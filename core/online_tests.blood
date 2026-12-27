@@ -713,6 +713,17 @@ test "a song only a catalogue names is asked of the addons that can find one, af
     assert asked_of(a, "deezer:1")? == ["youtube", "names", "codes"]
 }
 
+test "a queue taken up again asks only the sources that are on now, with the key there is now" {
+    let songs: Vec<bloodbeat.sources.Song> = [far("deezer:1", "Creep", "Radiohead", 1), far("youtube:v", "Nude", "Radiohead", 1)]
+    let kept = std.json.encode<Kept>(Kept { youtube: false, torbox: "new", addons: [Source { addon: finder("names") }, Source { addon: finder("off"), on: false }] })
+    let lines = orders(kept, std.json.encode<Vec<bloodbeat.sources.Song>>(songs)).split("\n")
+    assert lines.len() == 2
+    let first = std.json.decode<bloodbeat.sources.Order>(lines[0])?
+    assert first.song.title == "Creep" && [q.source.clone() for q in first.ask] == ["torbox", "eclipse"] && first.ask[0].key == "new"
+    assert std.json.decode<bloodbeat.sources.Order>(lines[1])?.song.id == "youtube:v"
+    assert orders(kept, "not json") == ""
+}
+
 fn bjork_works(mut a: App) {
     let records: Vec<bloodbeat.sources.Album> = [
         bloodbeat.sources.Album { id: "deezer:1", title: "Post", artist: "Björk", year: 1995 }

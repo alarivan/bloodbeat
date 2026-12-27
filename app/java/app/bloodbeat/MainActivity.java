@@ -63,6 +63,11 @@ public final class MainActivity extends Activity {
         // Not before it is attached: Blood is not there to be told.
         screen.post(() -> {
             Phone.today();
+            // The queue left when the app ended, in the player and in the system's controls.
+            if (Playback.player() == null) {
+                Playback.restore(getApplicationContext());
+                if (Playback.player() != null) Session.begin(getApplicationContext());
+            }
             Music.read(getApplicationContext());
             Podcasts.read(getApplicationContext());
         });

@@ -7,6 +7,7 @@
 extern int32_t blood_thread_enter(void);
 extern int32_t blood_last_trap_code(void);
 extern uint64_t bloodbeat_talk_open(const uint8_t *, size_t);
+extern uint64_t bloodbeat_talk_orders(const uint8_t *, size_t, const uint8_t *, size_t);
 extern uint64_t bloodbeat_talk_says(uint64_t, uint8_t *, size_t);
 extern void bloodbeat_talk_hear(uint64_t, uint32_t, const uint8_t *, size_t);
 extern void bloodbeat_talk_close(uint64_t);
@@ -38,13 +39,28 @@ static jbyteArray array(JNIEnv *env, const uint8_t *from, size_t count) {
 }
 
 // Only the talk executor uses these entry points; it owns every handle it opens.
+static bool enter(void) {
+    static _Thread_local bool entered;
+    if (!entered) entered = blood_thread_enter() == 0;
+    return entered;
+}
+
+static jlong talk_orders(JNIEnv *env, jclass type, jbyteArray kept, jbyteArray songs) {
+    (void)type;
+    if (!enter()) return 0;
+    jbyte *written = (*env)->GetByteArrayElements(env, kept, NULL);
+    if (!written) return 0;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, songs, NULL);
+    jlong handle = !bytes ? 0 : (jlong)bloodbeat_talk_orders((const uint8_t *)written, (size_t)(*env)->GetArrayLength(env, kept),
+        (const uint8_t *)bytes, (size_t)(*env)->GetArrayLength(env, songs));
+    if (bytes) (*env)->ReleaseByteArrayElements(env, songs, bytes, JNI_ABORT);
+    (*env)->ReleaseByteArrayElements(env, kept, written, JNI_ABORT);
+    return handle;
+}
+
 static jlong talk_open(JNIEnv *env, jclass type, jbyteArray question) {
     (void)type;
-    static _Thread_local bool entered;
-    if (!entered) {
-        if (blood_thread_enter() != 0) return 0;
-        entered = true;
-    }
+    if (!enter()) return 0;
     jbyte *bytes = (*env)->GetByteArrayElements(env, question, NULL);
     if (!bytes) return 0;
     jlong handle = (jlong)bloodbeat_talk_open((const uint8_t *)bytes, (size_t)(*env)->GetArrayLength(env, question));
@@ -87,6 +103,7 @@ static bool register_talks(JNIEnv *env) {
     if (settle(env) || !type) return false;
     const JNINativeMethod methods[] = {
         {"open", "([B)J", (void *)talk_open},
+        {"orders", "([B[B)J", (void *)talk_orders},
         {"says", "(J)[B", (void *)talk_says},
         {"hear", "(JI[B)Z", (void *)talk_hear},
         {"close", "(J)V", (void *)talk_close},
