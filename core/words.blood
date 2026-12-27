@@ -145,7 +145,7 @@ fn App.words_rough(a: App, text: str) -> f32 {
     let letters = 0.0f32
     for _c in text.chars() { letters += 1.0 }
     let wide = std.num.max<f32>(a.width - 2.0 * SIDES, 1.0)
-    let rows = std.f32.ceil(letters * 14.5 / wide)
+    let rows = std.f32.ceil(letters * T_LINE * 0.537 / wide)
     std.num.max<f32>(rows * L_LINE + 16.0, SHORT)
 }
 

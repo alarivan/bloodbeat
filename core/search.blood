@@ -44,6 +44,10 @@ fn App.in_view(a: App) -> Vec<(str, i64)> {
 fn fit_of(name: str, by: str, query: str, words: [str]) -> u64 {
     let fit = name_fit(name, query, words)
     if fit == 4 || by.is_empty() || words.len() < 2 { return fit }
+    // The whole name typed, and all else typed is of those it is by: they may be several, one of them left out.
+    let typed = " $query "
+    let sought = " $name "
+    if typed.contains(sought) && typed.replace(sought, " ").split(" ").all({ w => " $by".contains(" $w") }) { return 4 }
     let before = name_fit("$by $name", query, words)
     let after = name_fit("$name $by", query, words)
     std.num.max<u64>(fit, std.num.max<u64>(before, after))
@@ -145,7 +149,8 @@ fn App.found(mut a: App, more: bool) {
     a.repage(.Search, false)
     // What slid where a finger is about to come down takes no press.
     let now = if on { a.in_view() } else { [] }
-    if was.any({ row => !now.contains(row) }) { a.settles = a.clock + SETTLE_NS }
+    // From one dp on: a short page and a full one round their places differently.
+    if was.any({ row => !now.any({ x => x.0 == row.0 && std.num.max<i64>(x.1 - row.1, row.1 - x.1) < ui.engine.height_units(1.0) }) }) { a.settles = a.clock + SETTLE_NS }
 }
 
 fn App.search_rows(a: App, mut p: Page) {

@@ -204,3 +204,11 @@ test "a podcast is never asked for words" {
     assert a.playing is .Some(_)
     assert asks(mut a).is_empty()
 }
+
+test "a line of one row is dragged as far as it is high" {
+    let a = singing(made(1, 1), 10_000)?
+    a.fit(412.0, 900.0, 40.0, 20.0)
+    hears_words(mut a, [bloodbeat.sources.Line { ms: (j + 1) * 10_000, text: "a line of twenty nine letters" } for j in 0..9], "", "")
+    does(mut a, .Words)
+    assert a.scroll(-48.0) && a.words.pos == 1.0
+}

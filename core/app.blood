@@ -1369,6 +1369,8 @@ fn App.pictures(a: App) -> Vec<str> {
     }
     if a.picking is .Some(q) { a.pictures_of(q, mut out) }
     a.pictures_of(p, mut out)
+    // Last, what stands under the player: it is drawn as the player slides away, and the large covers would push it out.
+    if of_song(p.place) || a.swing.at > 0.0 { a.pictures_of(a.pages.view_of()[a.under()], mut out) }
     out
 }
 

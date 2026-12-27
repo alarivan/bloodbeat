@@ -434,3 +434,22 @@ test "in Library every playlist's four covers in view are fetched and kept" {
     let _ = feed(mut a)
     for key in a.pictures() { assert a.covers.contains(key) }
 }
+
+test "while songs go by in the player, the covers of the page under it are kept" {
+    let a = holding(made(40, 1))?
+    a.fit(412.0, 915.0, 36.0, 20.0)
+    does(mut a, .Part(.Albums))
+    player_at(mut a, "phone:39", 0)
+    does(mut a, .Open)
+    later(mut a, 400)
+    let _ = feed(mut a)
+    for i in 1..9 {
+        player_at(mut a, "phone:${39 - i}", i)
+        later(mut a, 400)
+        let _ = feed(mut a)
+    }
+    let under: Vec<str> = []
+    a.pictures_of(a.pages.view_of()[a.under()], mut under)
+    assert under.len() > 20
+    for key in under { assert a.covers.contains(key) }
+}

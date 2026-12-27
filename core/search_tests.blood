@@ -165,3 +165,24 @@ test "a change out of sight leaves the rows in view to be pressed" {
     does(mut a, .Song(i))
     assert !a.queue.is_empty()
 }
+
+test "his song by several artists stands nearer the thumb than karaoke of it" {
+    let a = holding([own(1, "This Is What You Came For", "Calvin Harris, Rihanna", 222_000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "calvin harris this is what you came for")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:k", "Calvin Harris - This Is What You Came For (Karaoke)", "Karaoke Kings", 250_000)] })
+    assert on_page(a, top(a)) == ["phone:1", "youtube:k"] && on_song(a, 0) > on_song(a, 1)
+}
+
+test "one's own song that stays where it was on the screen is pressed at once, whatever the status bar's height" {
+    for bar in [113u64, 115, 118, 121] {
+        let a = holding([own(1, "Song one", "A", 1000)])?
+        a.fit(412.0, 758.0, bar.to_f32() / 3.0, 20.0)
+        does(mut a, .Do(.Search))
+        seek(mut a, "song")
+        later(mut a, 600)
+        answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:$i", "Song $i", "A", 1000) for i in 0..20] })
+        does(mut a, .Song(0))
+        assert a.queue == ["phone:1"]
+    }
+}
