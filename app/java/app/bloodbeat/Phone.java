@@ -107,6 +107,11 @@ final class Phone {
         main.post(() -> Playback.arrange(songs, at));
     }
 
+    static void unshuffled(byte[] ids) {
+        String[] songs = lines(ids);
+        main.post(() -> Playback.unshuffled(songs));
+    }
+
     static void erase(byte[] id) {
         String episode = new String(id, StandardCharsets.UTF_8);
         main.post(() -> Podcasts.erase(app, episode));

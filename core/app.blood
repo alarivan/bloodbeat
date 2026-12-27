@@ -499,12 +499,17 @@ pub fn App.silent(mut a: App, id: str) {
 /// What the player is given for a song: its id when it is on the phone, else its `Order` as JSON.
 pub fn App.line_for(a: App, id: str) -> str { a.orders(id) }
 
+/// The queue's order from before it was shuffled, its ids a line each; nothing when it is not. The player holds it for a
+/// screen made later.
+pub fn App.unshuffled(a: App) -> str { if a.order is .Some(order) { std.text.join(order, "\n") } else { "" } }
+
 /// The online songs a player was given by an older screen.
 pub fn App.queued(mut a: App, data: str) fails { std.json.Bad } {
     let has = std.json.decode<Queued>(data)?
     for t in has.songs { let _ = a.meet(t) }
     a.queue = has.queue.clone()
     a.repeat = has.repeat
+    a.order = if has.order.is_empty() { .None } else { .Some(has.order.clone()) }
     a.lay()
 }
 
@@ -514,6 +519,8 @@ pub struct Queued {
     pub queue: Vec<str> = []
     pub songs: Vec<bloodbeat.sources.Song> = []
     pub repeat: Repeat = .Off
+    /// The order it had before it was shuffled.
+    pub order: Vec<str> = []
 }
 
 /// How far the song is now, in ms: the player tells it only now and then.

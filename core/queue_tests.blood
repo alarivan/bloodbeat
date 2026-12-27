@@ -351,3 +351,12 @@ test "the player's dots are there only for a song that leads somewhere" {
     assert !b.dotted(b.pages[1], 0) && b.dotted(b.pages[1], 1)
     assert a.leads(a.places.lookup("phone:0") ?? GONE) == [Act.Artist, .Album]
 }
+
+test "a screen made anew knows the queue is shuffled, and Shuffle off puts it back" {
+    let a = holding(made(1, 4))?
+    a.queued("{\"queue\":[\"phone:0\",\"phone:3\",\"phone:1\",\"phone:2\"],\"repeat\":\"Off\",\"order\":[\"phone:0\",\"phone:1\",\"phone:2\",\"phone:3\"]}")?
+    player_at(mut a, "phone:0", 0)
+    assert a.order is .Some(_)
+    does(mut a, .Do(.Mix))
+    assert a.order is .None && a.queue == phones([0, 1, 2, 3])
+}

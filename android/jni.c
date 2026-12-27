@@ -13,7 +13,7 @@ extern void bloodbeat_talk_close(uint64_t);
 
 static JavaVM *java;
 static jclass phone;
-static jmethodID cover, start, add, drop, arrange, erase, spare, keep, find, command;
+static jmethodID cover, start, add, drop, arrange, unshuffled, erase, spare, keep, find, command;
 
 static JNIEnv *here(void) {
     JNIEnv *env = NULL;
@@ -112,6 +112,7 @@ int32_t bloodbeat_load(uint64_t vm) {
     METHOD(add, "([BI)V");
     METHOD(drop, "(II)V");
     METHOD(arrange, "([BI)V");
+    METHOD(unshuffled, "([B)V");
     METHOD(erase, "([B)V");
     METHOD(spare, "([B)V");
     METHOD(keep, "([B)V");
@@ -143,6 +144,8 @@ static void hand_at(jmethodID to, const uint8_t *from, size_t count, uint64_t at
 void bloodbeat_cover(const uint8_t *key, size_t count) { hand(cover, key, count); }
 
 void bloodbeat_keep(const uint8_t *json, size_t count) { hand(keep, json, count); }
+
+void bloodbeat_unshuffled(const uint8_t *ids, size_t count) { hand(unshuffled, ids, count); }
 
 void bloodbeat_erase(const uint8_t *id, size_t count) { hand(erase, id, count); }
 

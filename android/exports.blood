@@ -13,6 +13,8 @@ extern service Bridge {
     fn drop(at: u64, count: u64) = "bloodbeat_drop";
     /// Makes these songs the player's queue, what plays going on undisturbed at `at` in it.
     fn arrange(ids: [u8], at: u64) = "bloodbeat_arrange";
+    /// The queue's order from before it was shuffled, for the player to hold.
+    fn unshuffled(ids: [u8]) = "bloodbeat_unshuffled";
     /// Deletes an episode's file, after the wait in which `spare` takes it back.
     fn erase(id: [u8]) = "bloodbeat_erase";
     fn spare(id: [u8]) = "bloodbeat_spare";
@@ -260,9 +262,15 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
         for wish in p.app.wishes {
             match wish {
                 .Start(at) => Bridge.start(lines(p.app, p.app.queue), at)
-                .Add(at) => Bridge.add(lines(p.app, p.app.added), at)
+                .Add(at) => {
+                    Bridge.unshuffled(std.bytes.of_str(p.app.unshuffled()))
+                    Bridge.add(lines(p.app, p.app.added), at)
+                }
                 .Drop { at, count } => Bridge.drop(at, count)
-                .Arrange(at) => Bridge.arrange(lines(p.app, p.app.queue), at)
+                .Arrange(at) => {
+                    Bridge.unshuffled(std.bytes.of_str(p.app.unshuffled()))
+                    Bridge.arrange(lines(p.app, p.app.queue), at)
+                }
                 .Jump(at) => Bridge.command(JUMP, at)
                 .Repeat(r) => Bridge.command(REPEAT, match r { .Off => 0, .All => 1, .One => 2 })
                 .Awake(on) => Bridge.command(AWAKE, if on { 1 } else { 0 })
