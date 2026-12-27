@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 
 import androidx.media3.common.Player;
+import androidx.media3.common.util.Util;
 import androidx.media3.session.CacheBitmapLoader;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
@@ -37,10 +38,12 @@ public final class Session extends MediaSessionService {
         return START_NOT_STICKY;
     }
 
-    /** Swiped away from the recent apps: playing music goes on, paused music ends. */
+    /**
+     * Swiped away from the recent apps: playing music goes on, paused music ends. A song still loading, or held back by a
+     * call, is playing.
+     */
     @Override public void onTaskRemoved(Intent root) {
-        Player player = Playback.player();
-        if (player == null || !player.isPlaying()) stopSelf();
+        if (Util.shouldShowPlayButton(Playback.player(), false)) stopSelf();
     }
 
     @Override public void onDestroy() {
