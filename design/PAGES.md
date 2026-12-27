@@ -1,7 +1,7 @@
 # Bloodbeat, page by page
 
-Decided with the owner. `prototype.html` is every page to try in a browser; it needs the covers in `build/design/covers/`
-(so it is served from `build/design/fold/`), which are real ones and not kept here.
+Decided with the owner. `prototype.html` is every page to try in a browser, in the look of 0.6; it needs the covers in
+`build/design/covers/` (so it is served from `build/design/fold/`), which are real ones and not kept here.
 
 ## Everywhere
 - **The look is "Tint", drawn for the owner and chosen by him on 26 December 2026.** Letters in Schibsted Grotesk, white on dark
