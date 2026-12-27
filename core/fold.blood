@@ -238,6 +238,8 @@ fn App.unmoved(mut a: App, stood: f32) {
     if a.nav.at == stood { return }
     a.nav.put(stood)
     a.reroom(true)
+    // They may have been on the move by themselves: the pages further down get their room here, or never.
+    a.roomed()
 }
 
 /// From here on the player comes with the finger, from where it is. No page changes until it is let go far enough up.

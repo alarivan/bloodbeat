@@ -170,6 +170,27 @@ test "a slide down and then up leaves the places where they were" {
     assert b.open() && b.nav.at == 1.0
 }
 
+test "places still coming back when the finger takes the player give the pages below their room" {
+    let a = holding(made(1, 40))?
+    a.fit(412.0, 900.0, 40.0, 24.0)
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(1))
+    does(mut a, .Away)
+    later(mut a, 400)
+    a.go(.Artist("Artist 0"))
+    does(mut a, .Away)
+    later(mut a, 100)
+    assert a.nav.at > 0.5 && a.nav.at < 1.0
+    assert a.down(800.0)
+    a.clock += 300_000_000
+    assert a.moved(785.0) && a.up()
+    later(mut a, 400)
+    does(mut a, .Back)
+    let _ = a.scroll(-1.0e7)
+    // Near the top of the last row: a page left with more room than it has would show the one before it there.
+    assert a.row_at(a.room(.Library) - 55.0) == .Some(a.pages[0].rows.len() - 1)
+}
+
 test "a slide up on what plays that does not finish leaves the way back to the player" {
     let a = listening()?
     does(mut a, .Open)
