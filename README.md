@@ -42,7 +42,7 @@ An APK you built is signed with your own key, so the released app has to be unin
 
 `./build.sh fake run` installs a second app, "Bloodbeat fake", beside the real one. It asks a fake YouTube on your computer (`127.0.0.1:18780`, brought to the phone or emulator by `adb reverse`) and nothing else: every other address goes to the fake too, which refuses it. The released app has none of this.
 
-The fake is not part of this repository. It lives in `~/.local/share/mock-youtube` on the author's computer; start it there with `python3 mock.py`, and see its README for the made-up songs and for making it refuse, stall or drop requests.
+The fake is not part of this repository. It lives in `~/.local/share/mock-youtube` on the author's computer; start it there with `blood run --release`, and see its README for the made-up songs and for making it refuse, stall or drop requests.
 
 ## Licence
 
