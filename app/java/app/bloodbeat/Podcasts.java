@@ -14,6 +14,7 @@ import android.provider.DocumentsContract.Document;
 import android.util.AtomicFile;
 import android.util.Log;
 
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
@@ -68,16 +69,24 @@ final class Podcasts {
      */
     private static Map<String, Long> markedSizes;
     private static volatile Map<String, Long> sizes = Map.of();
-    /** The episode the player holds, and its file's size when it took it: another may stand under its name by now. */
+    /**
+     * The episode the player holds, its file's size when it took it and its length as the player has it, 0 until then:
+     * another may stand under its name by now.
+     */
     private static String held;
     private static Long heldSize;
+    private static long heldLength;
 
     /** As it is now, which the last reading of the folder may not know; else as that had it. */
     private static Long size(Context app, MediaItem item) {
-        try (Cursor c = app.getContentResolver().query(item.localConfiguration.uri, new String[] {Document.COLUMN_SIZE}, null, null, null)) {
-            if (c != null && c.moveToNext()) return c.getLong(0);
-        } catch (RuntimeException e) {
-            // Gone, or its card is out: it will not play either.
+        Uri file = item.localConfiguration.uri;
+        // Asked on the main thread, so only of the phone's own storage: another provider may take as long as its network.
+        if ("com.android.externalstorage.documents".equals(file.getAuthority())) {
+            try (Cursor c = app.getContentResolver().query(file, new String[] {Document.COLUMN_SIZE}, null, null, null)) {
+                if (c != null && c.moveToNext() && !c.isNull(0)) return c.getLong(0);
+            } catch (RuntimeException e) {
+                // Gone, or its card is out: it will not play either.
+            }
         }
         return sizes.get(item.mediaId);
     }
@@ -440,7 +449,7 @@ final class Podcasts {
             @Override public void onPositionDiscontinuity(Player.PositionInfo from, Player.PositionInfo to, int reason) {
                 if (!cast(from.mediaItem)) return;
                 String id = from.mediaItem.mediaId;
-                long length = lengths.getOrDefault(id, 0L);
+                long length = id.equals(held) ? heldLength : lengths.getOrDefault(id, 0L);
                 if (!Objects.equals(from.windowUid, to.windowUid)) {
                     left(id, from.positionMs, length, reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION);
                 } else if (reason == Player.DISCONTINUITY_REASON_SEEK) left(id, to.positionMs, length, false);
@@ -451,9 +460,16 @@ final class Podcasts {
                 player.setPauseAtEndOfMediaItems(cast(item));
                 held = cast(item) ? item.mediaId : null;
                 heldSize = held == null ? null : size(app, item);
+                heldLength = 0;
                 if (!cast(item)) return;
                 long at = mark(app, item.mediaId, heldSize);
                 if (at > 0) player.seekTo(at);
+            }
+
+            // After the others, so that a change of items is written down with the length of the one left.
+            @Override public void onEvents(Player p, Player.Events events) {
+                MediaItem now = p.getCurrentMediaItem();
+                if (now != null && now.mediaId.equals(held) && p.getDuration() != C.TIME_UNSET) heldLength = p.getDuration();
             }
 
             @Override public void onIsPlayingChanged(boolean playing) {
