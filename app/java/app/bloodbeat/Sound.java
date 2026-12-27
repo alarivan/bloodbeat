@@ -123,6 +123,9 @@ final class Sound {
         MediaMetadata.Builder metadata = new MediaMetadata.Builder().setTitle(song.optString("title")).setArtist(song.optString("artist"));
         String cover = song.optString("cover");
         if (!cover.isEmpty()) metadata.setArtworkUri(Uri.parse(cover));
+        // A sound from the net may carry no tags: a car has the album's name only from here.
+        String record = song.optString("record");
+        if (!record.isEmpty()) metadata.setAlbumTitle(record);
         MediaItem item = new MediaItem.Builder().setUri(uri).setMediaId(id).setCustomCacheKey(id).setTag(song)
                 .setMediaMetadata(metadata.build()).build();
         DataSource.Factory cached = () -> new ResolvingDataSource(new CacheDataSource.Factory().setCache(cache(app))

@@ -269,11 +269,12 @@ fn naming(a: App, mut v: ui.View<Msg>, n: Naming, look: Look) {
             let key = v.style(ui.Style { bg: fill(look.ink.key), radius: CORNER })
             v.stack("done", ui.Box { w: .Fixed(DONE), h: .Fixed(52.0), style: key }) { mut v =>
                 let word = ink(mut v, look.ink.on_key, 16.0, ui.FACE_SEMIBOLD, .Center)
+                let says = match n.what { .Address => "Add", .Name => if n.list is .Some(_) { "Save" } else { "Make" }, _ => "Save" }
                 v.col("mark", ui.Box { h: .Fixed(52.0), justify: .Center }) { mut v =>
-                    v.text_box("says", match n.what { .Address => "Add", .Name => if n.list is .Some(_) { "Save" } else { "Make" }, _ => "Save" }, .Fill, .Fixed(21.0), word)
+                    v.text_box("says", says, .Fill, .Fixed(21.0), word)
                 }
                 v.decorative()
-                v.button_box("press", "Done", .Fixed(DONE), .Fixed(52.0), look.press, .Named)
+                v.button_box("press", says, .Fixed(DONE), .Fixed(52.0), look.press, .Named)
             }
         }
     }
