@@ -58,7 +58,8 @@ const FOUND: i32 = 5
 const SILENT: i32 = 6
 /// The player's queue, for a screen that did not make it: `bloodbeat.core.Queued` as JSON.
 const QUEUED: i32 = 7
-/// The folder the music comes from: `1` while it is being read, else `0`, then its name; no name when none is chosen.
+/// The folder the music comes from: `1` while it is being read, `2` when it cannot be, else `0`, then its name; no name when
+/// none is chosen.
 const FOLDER: i32 = 8
 /// The podcasts' folder: `bloodbeat.core.Podcasts` as JSON.
 const PODCASTS: i32 = 9
@@ -169,7 +170,8 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             if a == NOW { playing(mut p, text) }
             if a == KEPT { kept(mut p, text) }
             if a == FOLDER && text.len() > 0 {
-                p.app.folder_is(std.text.from_utf8_slice(text[1..text.len()]) ?? "", text[0] == '1')
+                let name = std.text.from_utf8_slice(text[1..text.len()]) ?? ""
+                if text[0] == '2' { p.app.folder_gone(name) } else { p.app.folder_is(name, text[0] == '1') }
                 p.surface.inner.window.invalidate()
             }
             if a == PODCASTS {

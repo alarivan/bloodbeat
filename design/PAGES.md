@@ -216,6 +216,9 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
   address. A held one can be removed, with Undo. The separate Podcast folder needs write access for episode deletion.
 - **The app never looks for music on the phone.** It has none until a folder is chosen, in Android's own list of folders,
   and sees nothing outside it. A part of the library with nothing in it has a button for it.
+- **A folder that is gone or cannot be read says so** (27 December 2026): Songs and Library say "Cannot read …" with "Choose
+  it again" over what was read last, Podcasts in place of its episodes, Settings in the folder's row. Nothing kept is thrown
+  away, and it all works again once the folder can be read. A folder that is only slow is not gone.
 - This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), and Left
   hand (off: the right hand). Not built: Computer (when the library last synced; a tap syncs), Download on Wi-Fi only (on).
 - **Left hand** mirrors the screen at once, for every page, and stays so: the page's actions, what plays, the places and More, the

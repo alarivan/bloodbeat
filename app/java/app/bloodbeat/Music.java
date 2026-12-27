@@ -129,9 +129,9 @@ final class Music {
         }
         List<String> unread = new ArrayList<>();
         List<Found> files = list(app, tree, mine, unread);
-        // A card taken out, or a newer reading: what was known stays.
+        // A newer reading, or a folder that cannot be read: what was known stays, and the screen says which.
         if (files == null) {
-            if (mine == turn) folder(name, false);
+            if (mine == turn) Phone.tell(Phone.FOLDER, ("2" + name).getBytes(StandardCharsets.UTF_8));
             return;
         }
         Map<String, JSONObject> now = new ConcurrentHashMap<>();

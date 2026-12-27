@@ -110,6 +110,8 @@ final class Podcasts {
     private static List<Episode> episodes = List.of();
     private static Map<String, Length> measured = new HashMap<>();
     private static boolean reading;
+    /** The folder could not be read the last time. */
+    private static boolean unreadable;
     private static String told = "";
 
     private Podcasts() {}
@@ -210,6 +212,7 @@ final class Podcasts {
         if (!Objects.equals(tree, of)) {
             of = tree;
             listed = false;
+            unreadable = false;
             dirs = List.of();
             episodes = List.of();
             measured = tree == null ? new HashMap<>() : recall(app, tree);
@@ -229,6 +232,7 @@ final class Podcasts {
         dirs = read ? foundDirs : List.of();
         episodes = read ? found : List.of();
         reading = false;
+        unreadable = !read;
         tell(app, false);
         listed = read;
         if (read) main.post(Playback::listed);
@@ -339,7 +343,7 @@ final class Podcasts {
                 found.put(e.id, new MediaItem.Builder().setMediaId(e.id).setUri(uri(of, e.id))
                         .setMediaMetadata(new MediaMetadata.Builder().setTitle(e.title).setArtist(names.getOrDefault(e.dir, folder)).build()).build());
             }
-            all = new JSONObject().put("folder", folder).put("reading", reading).put("dirs", in).put("episodes", list).toString();
+            all = new JSONObject().put("folder", folder).put("reading", reading).put("gone", unreadable).put("dirs", in).put("episodes", list).toString();
         } catch (JSONException e) {
             throw new AssertionError(e);
         }

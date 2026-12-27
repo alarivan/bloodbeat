@@ -182,6 +182,32 @@ test "a row is found where it stands, on every page, scrolled or not" {
     rows_are_found(a)
 }
 
+test "a music folder that cannot be read says so over what was read, until it can be" {
+    let a = holding(made(2, 2))?
+    does(mut a, .Part(.Songs))
+    a.folder_gone("Songs")
+    assert a.pages[0].rows.contains(Row.Says) && a.pages[0].rows.contains(Row.Press) && a.pages[0].songs.len() == 4
+    assert a.says(a.pages[0]) == "Cannot read Songs. Was it moved, or its card taken out?" && a.remedy(a.pages[0]).0 == "Choose it again"
+    does(mut a, .Ask)
+    assert a.wishes == [Wish.Ask]
+    // Looked into again, it is not taken to be back until it was read.
+    a.folder_is("Songs", true)
+    assert a.reading == .Gone
+    a.folder_is("Songs", false)
+    assert a.reading == .Done && !a.pages[0].rows.contains(Row.Says)
+}
+
+test "a podcast folder that cannot be read says so, not that there are no episodes" {
+    let a = holding([])?
+    a.podcasts("{\"folder\":\"Casts\",\"gone\":true}")?
+    does(mut a, .Part(.Podcasts))
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    assert p.rows == [Row.Title, .Says, .Press] && a.says(p) == "Cannot read Casts. Was it moved, or its card taken out?" && a.remedy(p).0 == "Choose it again"
+    a.wishes.clear()
+    does(mut a, .Ask)
+    assert a.wishes == [Wish.AskPodcasts]
+}
+
 test "a screen made anew goes back where the last stood, once it is told what is there" {
     let songs = made(45, 2)
     let a = holding(made(45, 2))?

@@ -655,8 +655,8 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
     let h = a.tall(p, .Set(setting))
     // How much was found in a folder is said too, so that one with nothing to play does not look like a choice not taken.
     let (name, under, sign, on): (str, str, Sign, Option<bool>) = match setting {
-        .Folder => ("Music folder", folder_line(a.folder, a.reading == .Busy, a.phone_count, "song", "Choose where your music is"), .Folder, .None)
-        .Podcasts => ("Podcast folder", folder_line(a.casts.folder, a.casts.reading, a.casts.episodes.len(), "episode", "Choose one. So an episode can be deleted, it may write there"), .Podcast, .None)
+        .Folder => ("Music folder", folder_line(a.folder, a.reading == .Gone, a.reading == .Busy, a.phone_count, "song", "Choose where your music is"), .Folder, .None)
+        .Podcasts => ("Podcast folder", folder_line(a.casts.folder, a.casts.gone, a.casts.reading, a.casts.episodes.len(), "episode", "Choose one. So an episode can be deleted, it may write there"), .Podcast, .None)
         .YouTube => ("YouTube Music", "", .Play, .Some(a.kept.youtube))
         .TorBox => ("TorBox", if a.kept.torbox.is_empty() { "Asks for your key" } else { "Key is kept" }, .Key, .None)
         .Addon(i) => (a.kept.addons[i].addon.name.clone(), "Hold to remove", .Plug, .Some(a.kept.addons[i].on))
@@ -685,8 +685,8 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
     }
 }
 
-fn folder_line(folder: str, busy: bool, n: u64, what: str, none: str) -> str {
-    if folder.is_empty() { none.clone() } else { "$folder · ${if busy { "reading" } else { count(n, what) }}" }
+fn folder_line(folder: str, gone: bool, busy: bool, n: u64, what: str, none: str) -> str {
+    if folder.is_empty() { none.clone() } else { "$folder · ${if gone { "cannot be read" } else if busy { "reading" } else { count(n, what) }}" }
 }
 
 fn setting_switch(mut v: ui.View<Msg>, on: bool, look: Look) {

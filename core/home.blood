@@ -281,7 +281,7 @@ fn App.home_rows(a: App, mut p: Page) {
         }
     }
     // Before the music is read, what was played may only not be found yet.
-    if albums.is_empty() && artists.is_empty() && lists.is_empty() && a.reading == .Done {
+    if albums.is_empty() && artists.is_empty() && lists.is_empty() && a.reading is .Done | .Gone {
         p.rows.push(.Says)
         if !a.remedy(p).0.is_empty() { p.rows.push(.Press) }
         p.rows.push(.Find)

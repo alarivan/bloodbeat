@@ -272,12 +272,13 @@ fn App.library_rows(a: App, mut p: Page) {
         }
         a.closes(mut p, i)
     }
-    if a.in_library.is_empty() && a.kept.albums.is_empty() && a.kept.artists.is_empty() { a.nothing(mut p) }
+    if a.reading != .Gone && a.in_library.is_empty() && a.kept.albums.is_empty() && a.kept.artists.is_empty() { a.nothing(mut p) }
     if a.casts.folder.is_empty() { return }
     let i = p.sects.len()
     let top: u64 = 0
     for d in a.casts.dirs { if d.within.is_empty() { top += 1 } }
-    if a.begins(mut p, Sect { id: "library:casts", name: "Podcasts", many: if top > 0 { count(top, "folder") } else { "" }, peek: .Mic, to: .Some(.Part(.Podcasts)), open: false }) {
+    let many = if a.casts.gone { "cannot be read" } else if top > 0 { count(top, "folder") } else { "" }
+    if a.begins(mut p, Sect { id: "library:casts", name: "Podcasts", many, peek: .Mic, to: .Some(.Part(.Podcasts)), open: false }) {
         a.cast_rows(mut p, "", 1)
     }
     a.closes(mut p, i)

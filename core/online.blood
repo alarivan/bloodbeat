@@ -967,6 +967,7 @@ fn App.says(a: App, p: Page) -> str {
     if p.place is .Search && a.missed() { return "More songs could not be fetched." }
     if p.place is .Search && !p.songs.is_empty() { return "No source answered. This is what you have yourself." }
     if p.place is .Home { return "What you play will stand here. Start with the music you have, or search online." }
+    if p.place is .Library | .Home && a.reading == .Gone { return unreadable(a.folder) }
     if p.place is .Library {
         return if a.reading == .Waiting { "" } else if a.folder.is_empty() { "Nothing here yet. Bloodbeat only sees the folder you choose." } else if a.reading == .Busy { "Reading ${a.folder}" } else if a.phone_count == 0 { "No music in ${a.folder}" } else { "Nothing here yet" }
     }
@@ -978,10 +979,15 @@ fn App.says(a: App, p: Page) -> str {
     }
 }
 
+fn unreadable(folder: str) -> str { "Cannot read $folder. Was it moved, or its card taken out?" }
+
 /// What a tap can do about it, in words with a sign; no words when nothing can.
 fn App.remedy(a: App, p: Page) -> (str, Sign) {
-    if p.place is .Library && a.part == .Podcasts { return if a.casts.folder.is_empty() { ("Choose a podcast folder", .Folder) } else { ("", .Folder) } }
+    if p.place is .Library && a.part == .Podcasts {
+        return if a.casts.folder.is_empty() { ("Choose a podcast folder", .Folder) } else if a.casts.gone { ("Choose it again", .Folder) } else { ("", .Folder) }
+    }
     if p.place is .Library | .Home {
+        if a.reading == .Gone { return ("Choose it again", .Folder) }
         if a.reading != .Done || a.phone_count > 0 { return ("", .Folder) }
         return (if a.folder.is_empty() { "Choose your music folder" } else { "Choose another folder" }, .Folder)
     }

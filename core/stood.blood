@@ -86,7 +86,7 @@ pub fn App.go_back(mut a: App) -> bool {
 
 /// Whether what these pages show is there: what was written down, the phone's music, and what plays where they are of it.
 fn App.ready_for(a: App, s: Stood) -> bool {
-    if a.width == 0.0 || !a.recalled || (a.reading != .Done && a.read.is_empty()) { return false }
+    if a.width == 0.0 || !a.recalled || (a.reading is .Waiting | .Busy && a.read.is_empty()) { return false }
     let casts = !a.casts.folder.is_empty() && !a.casts.reading
     if s.part == .Podcasts && !casts { return false }
     for stop in s.pages.view_of() {

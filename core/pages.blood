@@ -245,6 +245,9 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
         }
         .Library => {
             p.rows.push(.Title)
+            // Said over what was read last: none of it plays.
+            let gone = a.reading == .Gone && a.part is .All | .Songs
+            if gone { a.nothing(mut p) }
             match a.part {
                 .All => a.library_rows(mut p)
                 .Lists => {
@@ -261,7 +264,7 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
                     if p.rows.len() == 1 { a.nothing(mut p) }
                 }
             }
-            if a.part is .Lists | .Albums | .Artists | .Songs && p.tiles.is_empty() && p.songs.is_empty() { a.nothing(mut p) }
+            if !gone && a.part is .Lists | .Albums | .Artists | .Songs && p.tiles.is_empty() && p.songs.is_empty() { a.nothing(mut p) }
         }
         .Cast(dir) => {
             if !a.has_dir(dir) { return .None }
