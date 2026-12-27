@@ -10,15 +10,19 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.zip.GZIPInputStream;
 
 /** The phone's HTTP wire, with no cookie store and no request details in diagnostics. */
@@ -66,7 +70,8 @@ final class Http {
         return all;
     }
 
-    static Reply send(JSONObject request) {
+    /** {@code own}: the host of the addon that is asked, or nothing. */
+    static Reply send(JSONObject request, String own) {
         try {
             String text = request.getString("url");
             Map<String, String> headers = headers(request);
@@ -83,7 +88,8 @@ final class Http {
             }
             boolean quick = quick(request);
             Reply reply = send(address(text), request.optString("method", "GET"), headers,
-                    request.optString("body").getBytes(StandardCharsets.UTF_8), quick ? QUICK : CONNECT, quick ? QUICK : READ);
+                    request.optString("body").getBytes(StandardCharsets.UTF_8), quick ? QUICK : CONNECT, quick ? QUICK : READ,
+                    own::equalsIgnoreCase);
             // An answer whose body was lost on the way has none, and is not kept.
             if (key != null && reply.status == 200 && reply.body.length > 0) lists.put(key, new Listed(reply, System.nanoTime() + LIST_NS));
             if (kept != null && (reply.status == 200 || reply.status == 404) && reply.body.length > 0) keep(kept, reply);
@@ -108,9 +114,39 @@ final class Http {
                 .put(reply.body).array(), LYRICS_BYTES);
     }
 
-    static byte[] image(String url) throws IOException {
-        Reply r = send(address(url), "GET", new TreeMap<>(String.CASE_INSENSITIVE_ORDER), EMPTY, CONNECT, READ);
+    /** A cover; {@code own} says which hosts are addons of the owner's. */
+    static byte[] image(String url, Predicate<String> own) throws IOException {
+        Reply r = send(address(url), "GET", new TreeMap<>(String.CASE_INSENSITIVE_ORDER), EMPTY, CONNECT, READ, own);
         return r.status >= 200 && r.status < 300 ? r.body : EMPTY;
+    }
+
+    /** A request that may not go where it was sent. */
+    static final class Refused extends IOException {
+        Refused() {
+            super("Not an address this may ask");
+        }
+    }
+
+    /**
+     * An address on the phone itself or in a home network is asked only where it is the addon's own: no source may make
+     * the phone ask a router, a lamp or another of its programs.
+     */
+    private static void allow(URL to, Predicate<String> own) throws Refused {
+        if (own.test(to.getHost().toLowerCase(Locale.ROOT))) return;
+        // shortcut: the name is looked up here and again by the connection, so a name whose answer changes between the two
+        // gets through; asking by the looked-up number would break TLS.
+        try {
+            for (InetAddress a : InetAddress.getAllByName(to.getHost())) if (inward(a)) throw new Refused();
+        } catch (UnknownHostException e) {
+            // Nothing to reach; the connection says so.
+        }
+    }
+
+    /** Also Tailscale's range, and the local ones of IPv6. */
+    private static boolean inward(InetAddress a) {
+        byte[] b = a.getAddress();
+        return a.isLoopbackAddress() || a.isLinkLocalAddress() || a.isSiteLocalAddress() || a.isAnyLocalAddress() || a.isMulticastAddress()
+                || b.length == 4 && (b[0] == 0 || b[0] == 100 && (b[1] & 0xc0) == 64) || b.length == 16 && (b[0] & 0xfe) == 0xfc;
     }
 
     static URL address(String text) throws IOException {
@@ -121,12 +157,14 @@ final class Http {
         return url;
     }
 
-    private static Reply send(URL url, String method, Map<String, String> headers, byte[] body, int connect, int read) {
-        int status = 0;
-        for (int hop = 0; hop <= 10; hop++) {
-            HttpURLConnection conn = null;
+    /** The connection that answers, after its redirects: each is looked at, and https is not left for plain http. */
+    static HttpURLConnection follow(URL url, String method, Map<String, String> headers, byte[] body, int connect, int read,
+            Predicate<String> own) throws IOException {
+        allow(url, own);
+        for (int hop = 0; ; hop++) {
+            HttpURLConnection conn = (HttpURLConnection) Wire.to(url).openConnection();
+            boolean stays = false;
             try {
-                conn = (HttpURLConnection) Wire.to(url).openConnection();
                 conn.setConnectTimeout(connect);
                 conn.setReadTimeout(read);
                 conn.setUseCaches(false);
@@ -140,40 +178,57 @@ final class Http {
                     conn.setFixedLengthStreamingMode(body.length);
                     try (OutputStream out = conn.getOutputStream()) { out.write(body); }
                 }
-                status = conn.getResponseCode();
+                int status = conn.getResponseCode();
                 String next = conn.getHeaderField("Location");
-                if (next != null && (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
-                    URL to = address(new URL(url, next).toExternalForm());
-                    if (!sameOrigin(url, to)) {
-                        // An addon's redirect must not hand its credentials to another origin.
-                        headers.remove("Authorization");
-                        headers.remove("Proxy-Authorization");
-                        headers.remove("Cookie");
-                    }
-                    if ((status == 303 && !method.equals("HEAD")) || ((status == 301 || status == 302) && method.equals("POST"))) {
-                        method = "GET";
-                        body = EMPTY;
-                        headers.remove("Content-Length");
-                        headers.remove("Content-Type");
-                    }
-                    url = to;
-                    continue;
+                if (next == null || status != 301 && status != 302 && status != 303 && status != 307 && status != 308) {
+                    stays = true;
+                    return conn;
                 }
-                if (method.equals("HEAD")) return new Reply(status, EMPTY);
-                try (InputStream raw = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
-                    if (raw == null) return new Reply(status, EMPTY);
-                    if ("gzip".equalsIgnoreCase(conn.getContentEncoding())) {
-                        try (InputStream zipped = new GZIPInputStream(raw)) { return new Reply(status, read(zipped)); }
-                    }
-                    return new Reply(status, read(raw));
+                if (hop == 10) throw new IOException("Too many redirects");
+                URL to = address(new URL(url, next).toExternalForm());
+                if (url.getProtocol().equals("https") && !to.getProtocol().equals("https")) throw new Refused();
+                allow(to, own);
+                if (!sameOrigin(url, to)) {
+                    // An addon's redirect must not hand its credentials to another origin.
+                    headers.remove("Authorization");
+                    headers.remove("Proxy-Authorization");
+                    headers.remove("Cookie");
                 }
-            } catch (IOException | IllegalArgumentException e) {
-                break;
+                if ((status == 303 && !method.equals("HEAD")) || ((status == 301 || status == 302) && method.equals("POST"))) {
+                    method = "GET";
+                    body = EMPTY;
+                    headers.remove("Content-Length");
+                    headers.remove("Content-Type");
+                }
+                url = to;
             } finally {
-                if (conn != null) conn.disconnect();
+                if (!stays) conn.disconnect();
             }
         }
-        return status > 0 ? new Reply(status, EMPTY) : OFFLINE;
+    }
+
+    private static Reply send(URL url, String method, Map<String, String> headers, byte[] body, int connect, int read,
+            Predicate<String> own) {
+        int status = 0;
+        HttpURLConnection conn = null;
+        try {
+            conn = follow(url, method, headers, body, connect, read, own);
+            status = conn.getResponseCode();
+            if (method.equals("HEAD")) return new Reply(status, EMPTY);
+            try (InputStream raw = status >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
+                if (raw == null) return new Reply(status, EMPTY);
+                if ("gzip".equalsIgnoreCase(conn.getContentEncoding())) {
+                    try (InputStream zipped = new GZIPInputStream(raw)) { return new Reply(status, read(zipped)); }
+                }
+                return new Reply(status, read(raw));
+            }
+        } catch (Refused e) {
+            return new Reply(403, EMPTY);
+        } catch (IOException | IllegalArgumentException e) {
+            return status > 0 ? new Reply(status, EMPTY) : OFFLINE;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private static boolean sameOrigin(URL a, URL b) {

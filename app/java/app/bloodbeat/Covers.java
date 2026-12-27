@@ -7,7 +7,6 @@ import android.graphics.ImageDecoder;
 import android.graphics.Rect;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
-import android.os.FileUtils;
 import android.util.Base64;
 import android.util.Size;
 
@@ -18,10 +17,8 @@ import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.ListeningExecutorService;
 import com.google.common.util.concurrent.MoreExecutors;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -83,44 +80,54 @@ final class Covers {
     }
 
     private static Bitmap load(Context app, Uri uri, int side) throws IOException {
-        if ("content".equals(uri.getScheme())) return decode(onPhone(app, uri), side);
+        if ("content".equals(uri.getScheme())) return onPhone(app, uri, side);
         // Plain http too: an addon on a home network has its covers there.
         if (!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme())) throw new IOException("No cover");
         File file = new File(new File(app.getCacheDir(), "covers"), name(uri.toString()));
         byte[] cached = read(file);
         if (cached != null) return decode(cached, side);
-        byte[] fresh = Http.image(uri.toString());
+        byte[] fresh = Http.image(uri.toString(), host -> Kept.homes(app).contains(host));
         Bitmap result = decode(fresh, side);
         write(file, fresh, DISK_BYTES);
         return result;
     }
 
-    private static byte[] onPhone(Context app, Uri uri) throws IOException {
+    /**
+     * A picture inside a sound file, which may be of any size; one too large for the app's memory is none. One at a time,
+     * so that several large ones do not fill it together.
+     */
+    static synchronized byte[] embedded(MediaMetadataRetriever r) {
+        try {
+            return r.getEmbeddedPicture();
+        } catch (OutOfMemoryError e) {
+            return null;
+        }
+    }
+
+    private static Bitmap onPhone(Context app, Uri uri, int side) throws IOException {
         Uri file = uri.buildUpon().fragment(null).build();
         // The folder may have been taken back since, or the file be gone.
         try {
-            if (uri.getFragment() == null) {
-                try (InputStream in = app.getContentResolver().openInputStream(file)) {
-                    // Android 11 and 12 have no `readAllBytes`.
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    if (in != null) FileUtils.copy(in, out);
-                    return out.toByteArray();
-                }
-            }
+            // A file of its own is decoded as it is read, at the size wanted, however large it is.
+            if (uri.getFragment() == null) return decode(ImageDecoder.createSource(app.getContentResolver(), file), side);
             try (MediaMetadataRetriever r = new MediaMetadataRetriever()) {
                 r.setDataSource(app, file);
-                byte[] picture = r.getEmbeddedPicture();
-                return picture == null ? new byte[0] : picture;
+                byte[] picture = embedded(r);
+                return decode(picture == null ? new byte[0] : picture, side);
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | OutOfMemoryError e) {
             throw new IOException("No cover");
         }
     }
 
     private static Bitmap decode(byte[] data, int side) throws IOException {
         if (data.length == 0) throw new IOException("No cover");
+        return decode(ImageDecoder.createSource(ByteBuffer.wrap(data)), side);
+    }
+
+    private static Bitmap decode(ImageDecoder.Source from, int side) throws IOException {
         try {
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data)), (decoder, info, source) -> {
+            return ImageDecoder.decodeBitmap(from, (decoder, info, source) -> {
                 Size size = info.getSize();
                 double scale = Math.min(1.0, (double) side / Math.min(size.getWidth(), size.getHeight()));
                 int w = Math.max(1, (int) Math.round(size.getWidth() * scale));

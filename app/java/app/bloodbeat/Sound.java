@@ -30,6 +30,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -202,7 +203,9 @@ final class Sound {
         private final Order order;
         private final String id;
         private final Uri uri;
-        private final DefaultHttpDataSource from = http.createDataSource();
+        /** Made for each request: an addon's sound is fetched by {@link Watched}. */
+        private DataSource from = http.createDataSource();
+        private final List<TransferListener> listeners = new ArrayList<>();
         private DataSpec wanted;
         private Order.Stream using;
         private boolean pieces;
@@ -255,6 +258,8 @@ final class Sound {
         private long request() throws IOException {
             using = address(order, id);
             pieces = using.source().equals("youtube");
+            from = using.source().equals("eclipse") ? new Watched(using.own()::equalsIgnoreCase) : http.createDataSource();
+            listeners.forEach(from::addTransferListener);
             long length = wanted.length == C.LENGTH_UNSET ? C.LENGTH_UNSET : wanted.length - done;
             if (pieces) length = length == C.LENGTH_UNSET ? PIECE : Math.min(length, PIECE);
             long got;
@@ -264,6 +269,9 @@ final class Sound {
                 got = from.open(spec);
             } catch (HttpDataSource.InvalidResponseCodeException e) {
                 throw e;
+            } catch (Http.Refused e) {
+                // The addon sent the phone where it may not go: that is no sound, and asking again changes nothing.
+                throw new Failure(false, true);
             } catch (IOException | IllegalArgumentException e) {
                 // No answer at all: most likely there is no net.
                 throw new Failure(true, false);
@@ -319,6 +327,9 @@ final class Sound {
 
         @Override public Uri getUri() { return uri; }
         @Override public Map<String, List<String>> getResponseHeaders() { return from.getResponseHeaders(); }
-        @Override public void addTransferListener(TransferListener listener) { from.addTransferListener(listener); }
+        @Override public void addTransferListener(TransferListener listener) {
+            listeners.add(listener);
+            from.addTransferListener(listener);
+        }
     }
 }

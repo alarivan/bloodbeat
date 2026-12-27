@@ -3,6 +3,8 @@ package app.bloodbeat;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.net.MalformedURLException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -49,13 +51,24 @@ final class Talks {
 
     static CompletableFuture<JSONObject> ask(byte[] question) {
         CompletableFuture<JSONObject> out = new CompletableFuture<>();
+        String own = own(question);
         blood.execute(() -> {
-            if (!out.isCancelled()) turn(open(question), out);
+            if (!out.isCancelled()) turn(open(question), own, out);
         });
         return out;
     }
 
-    private static void turn(long handle, CompletableFuture<JSONObject> out) {
+    /** The host of the addon a question is put to, which may be one at home; nothing for another source. */
+    private static String own(byte[] question) {
+        try {
+            JSONObject addon = new JSONObject(new String(question, StandardCharsets.UTF_8)).optJSONObject("addon");
+            return addon == null ? "" : new URL(addon.getString("base")).getHost();
+        } catch (JSONException | MalformedURLException e) {
+            return "";
+        }
+    }
+
+    private static void turn(long handle, String own, CompletableFuture<JSONObject> out) {
         if (handle != 0 && !out.isCancelled()) {
             byte[] wire = says(handle);
             if (wire != null) {
@@ -73,11 +86,11 @@ final class Talks {
                     Consumer<Http.Reply> answered = reply -> {
                         if (heard[0]) return;
                         heard[0] = true;
-                        if (!out.isCancelled() && hear(handle, reply.status(), reply.body())) turn(handle, out);
+                        if (!out.isCancelled() && hear(handle, reply.status(), reply.body())) turn(handle, own, out);
                         else unreadable(handle, out);
                     };
                     net.execute(() -> {
-                        Http.Reply reply = Http.send(request);
+                        Http.Reply reply = Http.send(request, own);
                         blood.execute(() -> answered.accept(reply));
                     });
                     // The next source goes on; a list that comes later is still kept for the next song.

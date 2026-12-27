@@ -4,10 +4,20 @@ import android.content.Context;
 import android.util.AtomicFile;
 import android.util.Log;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -21,6 +31,27 @@ final class Kept {
 
     private static AtomicFile file(Context app) {
         return new AtomicFile(new File(app.getFilesDir(), NAME));
+    }
+
+    private static long homesAt;
+    private static Set<String> homes = Set.of();
+
+    /** The hosts of the addons the owner added, in lower case: they may be asked also where they are at home. */
+    static synchronized Set<String> homes(Context app) {
+        long at = new File(app.getFilesDir(), NAME).lastModified();
+        if (at == homesAt) return homes;
+        Set<String> all = new HashSet<>();
+        try {
+            JSONArray addons = new JSONObject(new String(now(app), StandardCharsets.UTF_8)).optJSONArray("addons");
+            for (int i = 0; addons != null && i < addons.length(); i++) {
+                all.add(new URL(addons.getJSONObject(i).getJSONObject("addon").getString("base")).getHost().toLowerCase(Locale.ROOT));
+            }
+        } catch (JSONException | MalformedURLException e) {
+            // Nothing written yet, or nothing that can be read: no home is known.
+        }
+        homesAt = at;
+        homes = all;
+        return all;
     }
 
     /** What is there now, read at once; nothing when that cannot be. */

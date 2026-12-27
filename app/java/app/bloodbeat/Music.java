@@ -228,7 +228,7 @@ final class Music {
             // Where an MP4 has no date tag, Android gives the time the file was written, in this shape: not the record's year.
             if (year == 0 && !date.matches("\\d{8}T\\d{6}(\\.\\d+)?Z")) year = number(date, 4);
             ms = number(text(r, MediaMetadataRetriever.METADATA_KEY_DURATION), 12);
-            if (r.getEmbeddedPicture() != null) art = Covers.in(f.uri);
+            if (Covers.embedded(r) != null) art = Covers.in(f.uri);
         } catch (IOException | RuntimeException e) {
             // Not a file Android can look into, or not now: it is tried again the next time. The player may still play it.
             stamp = "";
