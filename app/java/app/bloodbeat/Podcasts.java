@@ -68,6 +68,9 @@ final class Podcasts {
      */
     private static Map<String, Long> markedSizes;
     private static volatile Map<String, Long> sizes = Map.of();
+    /** The episode the player holds, and its file's size when it took it: another may stand under its name by now. */
+    private static String held;
+    private static Long heldSize;
 
     private record Dir(String id, String name, String within) {}
 
@@ -389,7 +392,7 @@ final class Podcasts {
         Map<String, Long> all = marks(app);
         long before = mark(app, id), now = Rules.mark(before, ms, length, ended);
         if (now == before) return;
-        Long size = sizes.get(id);
+        Long size = id.equals(held) && heldSize != null ? heldSize : sizes.get(id);
         if (now == 0) all.remove(id);
         else all.put(id, now);
         if (now == 0 || size == null) markedSizes.remove(id);
@@ -431,6 +434,8 @@ final class Podcasts {
             // After the one before it was written down, and before anything is said of this one.
             @Override public void onMediaItemTransition(MediaItem item, int reason) {
                 player.setPauseAtEndOfMediaItems(cast(item));
+                held = cast(item) ? item.mediaId : null;
+                heldSize = held == null ? null : sizes.get(held);
                 if (!cast(item)) return;
                 long at = mark(app, item.mediaId);
                 if (at > 0) player.seekTo(at);
