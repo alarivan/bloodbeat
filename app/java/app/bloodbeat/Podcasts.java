@@ -72,6 +72,21 @@ final class Podcasts {
     private static String held;
     private static Long heldSize;
 
+    /** As it is now, which the last reading of the folder may not know; else as that had it. */
+    private static Long size(Context app, MediaItem item) {
+        try (Cursor c = app.getContentResolver().query(item.localConfiguration.uri, new String[] {Document.COLUMN_SIZE}, null, null, null)) {
+            if (c != null && c.moveToNext()) return c.getLong(0);
+        } catch (RuntimeException e) {
+            // Gone, or its card is out: it will not play either.
+        }
+        return sizes.get(item.mediaId);
+    }
+
+    /** The size of the file a mark of {@code id} is made in: of the one the player holds, else of the one there. */
+    private static Long sizeOf(String id) {
+        return id.equals(held) && heldSize != null ? heldSize : sizes.get(id);
+    }
+
     private record Dir(String id, String name, String within) {}
 
     private record Episode(String id, String title, String dir, String stamp) {}
@@ -280,7 +295,7 @@ final class Podcasts {
             for (Episode e : episodes) {
                 Length known = measured.get(e.id);
                 long ms = known != null && known.stamp.equals(e.stamp) ? known.ms : 0;
-                long mark = mark(app, e.id);
+                long mark = mark(app, e.id, sizes.get(e.id));
                 times.put(e.id, ms);
                 list.put(new JSONObject().put("id", e.id).put("title", e.title).put("dir", e.dir).put("ms", ms)
                         .put("at", Math.max(0, mark)).put("heard", mark == Rules.HEARD));
@@ -372,8 +387,8 @@ final class Podcasts {
     }
 
     /** Where it was left, or {@link Rules#HEARD}; 0 when that was in another file of this name. */
-    private static long mark(Context app, String id) {
-        Long mark = marks(app).get(id), of = markedSizes.get(id), is = sizes.get(id);
+    private static long mark(Context app, String id, Long is) {
+        Long mark = marks(app).get(id), of = markedSizes.get(id);
         return mark == null || of != null && is != null && !of.equals(is) ? 0 : mark;
     }
 
@@ -390,9 +405,9 @@ final class Podcasts {
     /** The episode was left at {@code ms}, or {@code ended}. */
     private static void left(String id, long ms, long length, boolean ended) {
         Map<String, Long> all = marks(app);
-        long before = mark(app, id), now = Rules.mark(before, ms, length, ended);
+        Long size = sizeOf(id);
+        long before = mark(app, id, size), now = Rules.mark(before, ms, length, ended);
         if (now == before) return;
-        Long size = id.equals(held) && heldSize != null ? heldSize : sizes.get(id);
         if (now == 0) all.remove(id);
         else all.put(id, now);
         if (now == 0 || size == null) markedSizes.remove(id);
@@ -435,9 +450,9 @@ final class Podcasts {
             @Override public void onMediaItemTransition(MediaItem item, int reason) {
                 player.setPauseAtEndOfMediaItems(cast(item));
                 held = cast(item) ? item.mediaId : null;
-                heldSize = held == null ? null : sizes.get(held);
+                heldSize = held == null ? null : size(app, item);
                 if (!cast(item)) return;
-                long at = mark(app, item.mediaId);
+                long at = mark(app, item.mediaId, heldSize);
                 if (at > 0) player.seekTo(at);
             }
 
