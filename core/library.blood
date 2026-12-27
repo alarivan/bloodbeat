@@ -247,16 +247,21 @@ fn App.find(a: App, e: Entry) -> u64 {
     let name = name_key(e.title, e.artist)
     let .Some(first) = a.names.lookup(name) else { return GONE }
     let .Some(others) = a.twins.get_view(name) else { return first }
-    // Several go by that name: only the record and the length tell which is meant, and none is better than a wrong one.
-    if a.same_copy(first, e) { return first }
-    for k in 0..others.len() { if a.same_copy(others[k], e) { return others[k] } }
-    GONE
-}
-
-/// A length that is not known says nothing.
-fn App.same_copy(a: App, i: u64, e: Entry) -> bool {
-    let t = a.tracks.view_of()[i]
-    t.record == e.record && (t.ms == e.ms || t.ms == 0 || e.ms == 0)
+    // Several go by that name: the record, then the nearest length, tell which is meant, and none is better than a wrong one.
+    let best = GONE
+    let off = std.u64.MAX
+    for k in 0..others.len() + 1 {
+        let i = if k == 0 { first } else { others[k - 1] }
+        let t = a.tracks.view_of()[i]
+        // A file encoded anew is a little longer or shorter; a length that is not known says nothing.
+        if t.record != e.record || !bloodbeat.sources.deezer.near(t.ms, e.ms) { continue }
+        let by = std.num.max<u64>(t.ms, e.ms) - std.num.min<u64>(t.ms, e.ms)
+        if by < off {
+            best = i
+            off = by
+        }
+    }
+    best
 }
 
 /// The title's length keeps one title and artist from reading as another.
