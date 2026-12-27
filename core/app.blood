@@ -750,7 +750,7 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     if a.nav.tick(a.clock, still) {
         anew = true
         // The pages below get their room once it stands.
-        if a.nav.still() && a.naming is .None { a.lay() } else { a.reroom() }
+        if a.nav.still() && a.naming is .None { a.lay() } else { a.reroom(true) }
     }
     if a.unrolling(still) { anew = true }
     if a.unfolds(still) { anew = true }

@@ -283,17 +283,16 @@ fn query_field(a: App, mut v: ui.View<Msg>, look: Look) {
     if a.query.value.is_empty() { field_hint(mut v, a.query, pad, "Songs, albums, artists", look) }
 }
 
-/// Android removes the field's text run when its own editor is shown, so the hint is painted beside it.
+/// Android removes the field's text run when its own editor is shown, so the hint is painted beside it. The toolkit draws
+/// an empty field's label as its text: that is for screen readers only, and is not to be seen behind the hint.
 fn editor(mut v: ui.View<Msg>, field: ui.android.Editor, key: str, label: str) {
-    let style = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(0.0, 11.0) }
+    let pad = ui.Insets.xy(0.0, 11.0)
     if field.value.is_empty() {
-        let empty = ui.android.Editor {
-            size: field.size, height: field.height, face: field.face, rgb: 0
-            keyboard: field.keyboard, selection: field.selection, revision: field.revision
-        }
-        empty.declare(mut v, key, label, style)
+        let unseen = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), pad })
+        let spec = ui.FieldSpec { h: .Fixed(field.height), font: .Some(ui.Font.sized(field.size, field.face)), style: unseen }
+        v.platform_field(key, label, "", field.selection, field.revision, false, spec)
     } else {
-        field.declare(mut v, key, label, style)
+        field.declare(mut v, key, label, ui.Style { bg: .Some(ui.Color.clear()), pad })
     }
 }
 

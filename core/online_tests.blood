@@ -109,6 +109,29 @@ test "Search stays when the keyboard goes, and what plays and the places come ba
     assert a.pages.len() == 1 && a.search_text.is_empty()
 }
 
+test "the places put away and brought back leave Search's best match over the field" {
+    let a = holding([own(i, "Song $i", "A", 1000) for i in 1..=8])?
+    settled(mut a, false, "", [])
+    // Low enough that what was found does not fit.
+    a.fit(412.0, 480.0, 40.0, 20.0)
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    does(mut a, .Song(0))
+    let n = top(a)
+    assert !a.pages[n].list.scroll_by(1.0e7) && a.pages[n].list.offset() > 0
+    // By the arrow, there and back.
+    does(mut a, .Away)
+    later(mut a, 400)
+    does(mut a, .Away)
+    later(mut a, 400)
+    assert a.nav.at == 1.0 && !a.pages[n].list.scroll_by(1.0e7)
+    // By a finger on what plays, still held.
+    does(mut a, .Away)
+    later(mut a, 400)
+    assert !a.down(420.0) || a.nav.at == 0.0
+    assert a.moved(380.0) && a.nav.at > 0.0 && !a.pages[n].list.scroll_by(1.0e7)
+}
+
 /// The ids of the songs of page `n`, in the page's order.
 fn on_page(a: App, n: u64) -> Vec<str> {
     [if i == GONE { "gone" } else { a.tracks[i].id.clone() } for i in a.pages[n].songs]
@@ -171,12 +194,12 @@ test "when every source fails the page says why, and a tap asks again" {
     settled(mut a, true, "", [Source { addon: addon("arch") }])
     does(mut a, .Do(.Search))
     seek(mut a, "zzz")
-    assert a.pages[top(a)].rows == [Row.Wait]
+    assert a.pages[top(a)].rows == [Row.Title, .Wait]
     fails(mut a, asked(a, "youtube", "search"), "offline")
     fails(mut a, asked(a, "eclipse", "search"), "unreadable")
-    assert a.pages[top(a)].rows == [Row.Says, .Press] && a.says(a.pages[top(a)]) == "No connection" && !a.seeks
+    assert a.pages[top(a)].rows == [Row.Title, .Says, .Press] && a.says(a.pages[top(a)]) == "No connection" && !a.seeks
     does(mut a, .Ask)
-    assert a.questions.len() == 2 && a.seeks && a.pages[top(a)].rows == [Row.Wait]
+    assert a.questions.len() == 2 && a.seeks && a.pages[top(a)].rows == [Row.Title, .Wait]
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found {})
     a.answered(asked(a, "eclipse", "search"), "not json")
     assert a.says(a.pages[top(a)]) == "This did not come" && a.remedy(a.pages[top(a)]).0 == "Try again"

@@ -329,6 +329,8 @@ fn submit(mut p: Phone, text: [u8]) {
     } else if id == bloodbeat.core.query_id().bits && revision == p.app.query.revision {
         // The search has already begun: this only puts the keyboard away.
         p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() })
+        // A keyboard that covers nothing changes no inset to draw it anew.
+        p.surface.inner.window.invalidate()
     }
 }
 

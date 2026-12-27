@@ -492,7 +492,7 @@ fn App.unrolling(mut a: App, still: bool) -> bool {
         if a.naming is .None { a.relay(to) }
         return true
     }
-    a.reroom()
+    a.reroom(false)
     if a.unroll.to != a.unroll.from {
         let y = a.unroll.from + ((a.unroll.to - a.unroll.from).to_f32() * a.unroll.at.at).to_i64()
         let n = a.pages.len() - 1

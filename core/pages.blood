@@ -110,8 +110,8 @@ fn tiled(mut p: Page, move them: Vec<Tile>, across: u64) {
 }
 
 fn App.search_rows(a: App, mut p: Page) {
+    p.rows.push(.Title)
     if a.search_text.is_empty() {
-        p.rows.push(.Title)
         a.gridded(mut p, Sect { id: "search:late", name: "Opened from here lately" }, [Tile.Late(i) for i in 0..std.num.min<u64>(8, a.kept.lately.len())], 4)
         return
     }
@@ -585,14 +585,21 @@ fn App.titled(a: App, p: Page) -> str {
     }
 }
 
-/// The page on top takes the room it has now, as when the foot goes up or down; what is at its top stays there.
-fn App.reroom(mut a: App) {
+/// The page on top takes the room it has now, as when the foot goes up or down; what is at its top stays there. With `foot`,
+/// for when the places go or come, Search keeps its end in place instead: the best match stands there, over the field.
+fn App.reroom(mut a: App, foot: bool) {
     let n = a.pages.len() - 1
     if of_song(a.pages[n].place) { return }
     let p = std.mem.replace(mut a.pages[n], Page { place: .Player, list: empty_list() })
+    let end = foot && p.place is .Search
     let at = p.list.offset()
+    if end { let _ = p.list.scroll_by(1.0e7) }
+    let from_end = p.list.offset() - at
     a.measure(mut p, a.room(p.place))
-    let _ = p.list.scroll_to(at)
+    if end {
+        let _ = p.list.scroll_by(1.0e7)
+        let _ = p.list.scroll_to(p.list.offset() - from_end)
+    } else { let _ = p.list.scroll_to(at) }
     a.pages[n] = move p
 }
 
