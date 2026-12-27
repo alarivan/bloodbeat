@@ -213,7 +213,7 @@ test "under a video the card is under Audio only, not on it" {
     a.done("Saved for later", .None, .None)
     later(mut a, 400)
     // How high over the screen's lower edge the button ends.
-    let button = a.bottom + a.controls() + a.shares(.Player).sound - 48.0
+    let button = a.bottom + a.controls() + a.shares(.Player).sound - KEY
     assert a.watches() && button >= a.card_rise() + CARD_SAYS
 }
 

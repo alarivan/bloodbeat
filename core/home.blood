@@ -287,7 +287,7 @@ fn App.home_rows(a: App, mut p: Page) {
         p.rows.push(.Find)
     }
     a.rail(mut p, Sect { id: "home:albums", name: "Albums", many: "played lately", wide: WIDE }, move albums)
-    a.rail(mut p, Sect { id: "home:artists", name: "Artists", many: "played lately", wide: ROUND, open: false }, move artists)
+    a.rail(mut p, Sect { id: "home:artists", name: "Artists", many: "played lately", wide: WIDE, open: false }, move artists)
     a.rail(mut p, Sect { id: "home:lists", name: "Playlists", many: "played lately", wide: WIDE }, move lists)
     for row in a.catalog_rows() { a.catalog_part(mut p, row.0, row.1, row.2) }
 }
@@ -304,7 +304,7 @@ fn App.catalog_part(a: App, mut p: Page, key: str, row: bloodbeat.sources.eclips
     if c.came && row.kind != "track" {
         let tiles: Vec<Tile> = []
         for x in c.albums { tiles.push(.FarAlbum(p.albums.len())); p.albums.push(x.clone()) }
-        for x in c.artists { part.wide = ROUND; tiles.push(.FarArtist(p.artists.len())); p.artists.push(x.clone()) }
+        for x in c.artists { tiles.push(.FarArtist(p.artists.len())); p.artists.push(x.clone()) }
         for x in c.lists { tiles.push(.FarList(p.lists.len())); p.lists.push(x.clone()) }
         return a.rail(mut p, move part, move tiles)
     }
@@ -354,7 +354,7 @@ fn App.tile_at(a: App, y: f32) -> Option<u64> {
     let top = a.above(p.place) + a.page_gap(p) - ui.engine.points(p.list.offset())
     for k in 0..r { top += p.talls[k] }
     // Under an album its artist is a target of its own.
-    if y >= top + 2.0 + s.wide + NAME { return .None }
+    if y >= top + 2.0 + s.wide + NAME - WHOSE_UP { return .None }
     let x = a.x - SIDES + s.along
     if x < 0.0 { return .None }
     let step = s.wide + GAP
@@ -377,23 +377,31 @@ fn App.play_tile(mut a: App, k: u64) {
             let from = Late { kind: "mix", id: "${l.id}", name: l.name.clone() }
             a.play_held(move songs, name, .Some(move from))
         }
-        .Album(x) => {
-            let album = a.albums.view_of()[x]
-            let id = album.id.clone()
-            let name = album.title.clone()
-            // As its page has them: the whole album, where that is known by now.
-            let songs = if a.page(.Album(id)) is .Some(q) { q.songs.clone() } else { [] }
-            a.play_held(move songs, name, .None)
-        }
+        .Album(x) => a.play_album(x)
         .Artist(x) => {
             let name = a.artists[x].name.clone()
             a.play_artist(bloodbeat.sources.Artist { id: "", name })
         }
-        .FarAlbum(x) => { let s = album_shelf(a.pages[n].albums[x]); a.play_shelf(move s) }
+        .FarAlbum(x) => { let y = a.pages[n].albums[x].clone(); a.play_found_album(y) }
         .FarList(x) => { let s = list_shelf(a.pages[n].lists[x]); a.play_shelf(move s) }
         .FarArtist(x) => { let who = a.pages[n].artists[x].clone(); a.play_artist(who) }
         _ => {}
     }
+}
+
+/// Plays the phone's or the saved album at `x`: as its page has it, the whole album where that is known by now.
+fn App.play_album(mut a: App, x: u64) {
+    let album = a.albums.view_of()[x]
+    let id = album.id.clone()
+    let name = album.title.clone()
+    let songs = if a.page(.Album(id)) is .Some(q) { q.songs.clone() } else { [] }
+    a.play_held(move songs, name, .None)
+}
+
+/// An album by what is known of it: one's own where it is that, else from its source.
+fn App.play_found_album(mut a: App, y: bloodbeat.sources.Album) {
+    if !online_id(y.id) && a.own_album(Late { kind: "album", id: y.id.clone(), name: y.title.clone(), by: y.artist.clone() }) is .Some(i) { return a.play_album(i) }
+    a.play_shelf(album_shelf(y))
 }
 
 /// A held artist: his songs on the phone, else his top songs, from his source or, where only a name is known, from the

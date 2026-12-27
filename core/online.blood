@@ -188,8 +188,10 @@ fn word_fit(hay: str, words: [str]) -> bool {
     true
 }
 
-fn artist_fit(name: str, query: str, words: [str]) -> u64 {
-    let folded = sound_word(name)
+fn artist_fit(name: str, query: str, words: [str]) -> u64 { name_fit(sound_word(name), query, words) }
+
+/// The same of a name already folded.
+fn name_fit(folded: str, query: str, words: [str]) -> u64 {
     if folded == query { return 4 }
     if folded.starts_with(query) { return 3 }
     if !word_fit(folded, words) { return 0 }
@@ -230,15 +232,16 @@ fn App.clear_search(mut a: App) {
     a.type_at = .None
     a.seeks = false
     a.hits = bloodbeat.sources.Found {}
+    a.ranked.clear()
+    a.late = .None
 }
 
 fn App.typing_query(mut a: App) {
     a.clear_search()
     a.search_text = a.query.value.trim()
-    a.shown = FEW
     if !a.search_text.is_empty() {
         a.type_at = .Some(a.clock + TYPE_NS)
-        a.merge_hits()
+        a.merge_hits(false)
     }
     a.repage(.Search, true)
 }
@@ -270,7 +273,7 @@ fn App.sources_changed(mut a: App) {
     if !a.search_text.is_empty() {
         // While the words are still being typed, all that are on will be asked.
         if a.type_at is .None { a.ask_search() }
-        a.merge_hits()
+        a.merge_hits(false)
     }
     let off: Vec<str> = []
     let albums: Vec<Place> = []
@@ -294,9 +297,8 @@ fn App.opens(a: App, what: str, id: str) -> bool { id.is_empty() || a.for_source
 
 fn App.end_of_search(mut a: App, dy: f32) -> bool {
     if !(a.top_place() is .Search) || dy >= 0.0 || a.seeks || a.type_at is .Some(_) { return false }
-    let p = a.pages.view_of()[a.pages.len() - 1]
-    // While some of what there is is not shown, that comes first.
-    if p.list.offset() > 0 || a.shown < p.songs.len() { return false }
+    // Only at the list's far end, and once: not while what was asked for waits for a finger to be lifted.
+    if a.late.is_some() || a.pages.view_of()[a.pages.len() - 1].list.offset() > 0 { return false }
     a.ask_more()
 }
 
@@ -337,10 +339,13 @@ fn recordings(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {
     a.ms == 0 || b.ms == 0 || std.num.max<u64>(a.ms, b.ms) - std.num.min<u64>(a.ms, b.ms) <= NEAR_MS
 }
 
-fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut ids: Set<str>, mut codes: Set<str>, mut names: Map<str, Vec<u64>>, songs: Vec<bloodbeat.sources.Song>) {
+/// Adds what of `songs` is not there yet. `folded` has each one's title and artist as they are compared.
+fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut folded: Vec<(str, str)>, mut ids: Set<str>, mut codes: Set<str>, mut names: Map<str, Vec<u64>>, songs: Vec<bloodbeat.sources.Song>) {
     for s in songs {
         if s.id.is_empty() || !ids.insert(s.id.clone()) || (!s.isrc.is_empty() && codes.contains(s.isrc)) { continue }
-        let name = name_key(sound_word(s.title), sound_word(s.artist))
+        let title = sound_word(s.title)
+        let artist = sound_word(s.artist)
+        let name = name_key(title, artist)
         let same = false
         if names.get_view(name) is .Some(at) {
             for k in 0..at.len() { if recordings(s, out.view_of()[at[k]]) { same = true; break } }
@@ -350,11 +355,14 @@ fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut ids: Set<str>, mut code
         let at = names.remove(name) ?? []
         at.push(out.len())
         names.insert(move name, move at)
+        folded.push((move title, move artist))
         out.push(s.clone())
     }
 }
 
-fn App.merge_hits(mut a: App) {
+/// Puts together what is one's own and what the sources found, in order. `more`: only further songs of a source came.
+fn App.merge_hits(mut a: App, more: bool) {
+    let old = if more { [hit_key(a.hits, h) for h in a.ranked] } else { [] }
     let query = sound_word(a.search_text)
     let words = query.split(" ")
     // Signs alone would be in every name.
@@ -363,26 +371,23 @@ fn App.merge_hits(mut a: App) {
     let ids: Set<str> = Set.new()
     let codes: Set<str> = Set.new()
     let names: Map<str, Vec<u64>> = Map.new()
-    merge_songs(mut out.songs, mut ids, mut codes, mut names, own.songs)
+    let folded: Vec<(str, str)> = []
+    merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, own.songs)
+    // What stands already is not given up for another source's copy of it that comes later.
+    if more { merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, a.hits.songs) }
     out.albums = own.albums.clone()
     out.artists = own.artists.clone()
     for batch in a.batches {
         // Of one that is off, only what another that is on can play or open.
         let on = a.batch_on(batch)
         if on && !batch.more.is_empty() && out.more.is_empty() { out.more = batch.more.clone() }
-        merge_songs(mut out.songs, mut ids, mut codes, mut names, [s.clone() for s in batch.found.songs if on || (a.places.lookup(s.id) is .Some(i) && a.playable(i))])
+        merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, [s.clone() for s in batch.found.songs if on || (a.places.lookup(s.id) is .Some(i) && a.playable(i))])
         for x in batch.found.albums { if (on || a.opens("album", x.id)) && !out.albums.any({ y => y.id == x.id }) { out.albums.push(x.clone()) } }
         for x in batch.found.artists { if (on || (!x.id.is_empty() && a.opens("artist", x.id))) && !out.artists.any({ y => y.id == x.id }) { out.artists.push(x.clone()) } }
         for x in batch.found.lists { if (on || a.opens("list", x.id)) && !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
     }
-    let best: u64 = 0
-    let score: u64 = 0
-    for i in 0..out.artists.len() {
-        let rank = artist_fit(out.artists[i].name, query, words)
-        if rank > score { best = i; score = rank }
-    }
-    if score == 0 { out.artists.clear() } else if best != 0 { out.artists.swap(0, best) }
     a.hits = move out
+    a.rank(folded, old, more)
 }
 
 fn App.receive_search(mut a: App, i: u64, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
@@ -400,8 +405,7 @@ fn App.receive_search(mut a: App, i: u64, q: bloodbeat.sources.Question, answer:
         let _ = a.batches.remove(i) catch { std.NotFound { .. } => return }
     }
     a.seeks = a.batches.any({ b => b.n != 0 })
-    a.merge_hits()
-    a.repage(.Search, false)
+    a.found(q.what == "more")
 }
 
 fn App.shelf_for(a: App, id: str) -> Option<Shelf> {
@@ -410,7 +414,8 @@ fn App.shelf_for(a: App, id: str) -> Option<Shelf> {
     for x in a.kept.albums { if x.id == id { return .Some(album_shelf(x)) } }
     for x in a.kept.artists { if x.id == id { return .Some(artist_shelf(x)) } }
     for x in a.kept.lately {
-        if x.id == id { return .Some(Shelf { id: id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }) }
+        // An addon may give a song and an album the same id.
+        if x.id == id && x.kind != "song" { return .Some(Shelf { id: id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }) }
     }
     .None
 }
@@ -778,27 +783,18 @@ fn App.about_height(a: App, place: Place) -> u64 {
     let lines = a.about_lines(place)
     if lines.is_empty() { return 0 }
     let wide = std.num.max<f32>(a.width - 2.0 * SIDES, 1.0)
-    let tall: u64 = 20
+    let tall: u64 = 14
     for line in lines {
         let across: f32 = 0.0
-        for c in line.chars() { across += if c < 0x2E80 { 8.0 } else { 14.0 } }
-        tall += 6 + 20 * ((across * 1.1 / wide).to_u64() + 1)
+        for c in line.chars() { across += if c < 0x2E80 { 7.0 } else { 13.0 } }
+        tall += 4 + 19 * ((across * 1.1 / wide).to_u64() + 1)
     }
     tall
 }
 
 fn App.remember(mut a: App, s: Shelf) {
     if !(a.top_place() is .Search) { return }
-    if !a.kept.lately.is_empty() && a.kept.lately[0].id == s.id && a.kept.lately[0].kind == s.kind && (s.id != "" || a.kept.lately[0].name == s.name) { return }
-    let last = Late { kind: s.kind.clone(), id: s.id.clone(), name: s.name.clone(), by: s.by.clone(), cover: s.cover.clone() }
-    let all: Vec<Late> = [last]
-    for x in a.kept.lately {
-        if x.kind == s.kind && x.id == s.id && (!s.id.is_empty() || x.name == s.name) { continue }
-        all.push(x.clone())
-        if all.len() == 9 { break }
-    }
-    a.kept.lately = move all
-    a.wishes.push(.Keep)
+    a.to_recent(Late { kind: s.kind.clone(), id: s.id.clone(), name: s.name.clone(), by: s.by.clone(), cover: s.cover.clone() })
 }
 
 fn App.follow(mut a: App, move s: Shelf) {
@@ -829,6 +825,10 @@ fn App.to_who(mut a: App, who: Who) {
     let song: Option<u64> = match who {
         .Playing => a.playing
         .Song(i) => if i < p.songs.len() && p.songs[i] != GONE { .Some(p.songs[i]) } else { .None }
+        .Recent(x) => {
+            let found = if a.kept.lately[x].kind == "song" { a.find(late_song(a.kept.lately.view_of()[x])) } else { GONE }
+            if found == GONE { .None } else { .Some(found) }
+        }
         _ => .None
     }
     // Where an episode's artist stands, its directory is named.
@@ -838,6 +838,7 @@ fn App.to_who(mut a: App, who: Who) {
     }
     let them = match who {
         .Playing | .Song(_) => if song is .Some(s) { a.artists_of(s) } else { [] }
+        .Recent(x) => if song is .Some(s) { a.artists_of(s) } else { a.named_by(a.kept.lately[x].by, "", []) }
         .Head => match p.place {
             .Album(_) => if p.songs.is_empty() { [] } else { a.artists_of(p.songs[0]) }
             .Far(id) => if a.shelves.get_view(id) is .Some(s) { a.named_by(s.by, s.by_id, []) } else { [] }
@@ -847,7 +848,6 @@ fn App.to_who(mut a: App, who: Who) {
             match p.tiles[k] {
                 .Album(x) => a.artists_of(a.albums[x].songs[0])
                 .FarAlbum(x) => a.named_by(p.albums[x].artist, p.albums[x].artist_id, [])
-                .Late(x) => a.named_by(a.kept.lately[x].by, "", [])
                 _ => []
             }
         }
@@ -1018,7 +1018,7 @@ fn App.says(a: App, p: Page) -> str {
     if p.place is .Artist(_) && p.piece == .Similar { return "Similar artists could not be fetched." }
     if p.place is .Artist(_) || (a.artist_page(p.place) && !p.songs.is_empty()) { return "The rest of this artist could not be fetched." }
     if p.place is .Search && a.missed() { return "More songs could not be fetched." }
-    if p.place is .Search && !p.songs.is_empty() { return "No source answered. This is what you have yourself." }
+    if p.place is .Search && !a.ranked.is_empty() { return "No source answered. This is what you have yourself." }
     if p.place is .Library | .Home && a.reading == .Gone { return unreadable(a.folder) }
     if p.place is .Home { return "What you play will stand here. Start with the music you have, or search online." }
     if p.place is .Library {

@@ -80,9 +80,9 @@ test "a page without parts has its picture there, and folded it leaves the room 
     assert a.here()[a.here().len() - 1] == .FoldPicture
     does(mut a, .Picture)
     later(mut a, 150)
-    assert a.pages[1].talls[0] < tall && a.pages[1].talls[0] > a.top + 76.0
+    assert a.pages[1].talls[0] < tall && a.pages[1].talls[0] > a.top + 56.0
     later(mut a, 300)
-    assert a.pages[1].talls[0] == a.top + 76.0 && a.here()[a.here().len() - 1] == .OpenPicture
+    assert a.pages[1].talls[0] == a.top + 56.0 && a.here()[a.here().len() - 1] == .OpenPicture
     // So it is for the next artist, too, and small pictures are asked for.
     does(mut a, .Back)
     a.go(.Artist("Artist 0"))
@@ -142,7 +142,7 @@ test "a sideways row goes with a finger to the side, only it, to its end, and st
     assert a.pull(-30.0, 6.0) && a.pages[0].sects[i].along == 30.0
     // The glide after the lift, and a finger that strays, are still for it.
     assert a.pull(-50.0, -90.0) && a.pages[0].list.offset() == at
-    assert a.rail_shown(a.pages[0].sects[i]) == (0, 4)
+    assert a.rail_shown(a.pages[0].sects[i]) == (0, 5)
     let _ = a.pull(-5000.0, 0.0)
     assert a.pages[0].sects[i].along == a.rail_end(a.pages[0].sects[i]) && a.rail_shown(a.pages[0].sects[i]).1 == 8 && !a.pull(-10.0, 0.0)
     // What comes meanwhile does not put it back.
@@ -156,27 +156,13 @@ test "a sideways row goes with a finger to the side, only it, to its end, and st
     assert a.pages[0].sects[i].along == end && a.pages[0].list.offset() != at
 }
 
-test "a new search's sideways rows start at their start, and an answer leaves one where it was slid" {
-    let a = holding(made(12, 1))?
-    does(mut a, .Do(.Search))
-    type_in(mut a, "rec")
-    let _ = a.down(part_top(a, "Albums") + SECT + 40.0)
-    let _ = a.pull(-100.0, 0.0)
-    assert a.pages[1].sects[part_of(a, "Albums")].along == 100.0
-    later(mut a, 250)
-    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found {})
-    assert a.pages[1].sects[part_of(a, "Albums")].along == 100.0
-    type_in(mut a, "reco")
-    assert a.pages[1].sects[part_of(a, "Albums")].along == 0.0
-}
-
-test "what was opened from Search stands under Recent, and folded its covers are a pile, the newest on top" {
+test "what was opened from Search stands under the word Recent, the newest right over the field" {
     let a = holding(made(3, 1))?
     let _ = a.recall(std.json.encode<Kept>(Kept { lately: [Late { kind: "album", id: "youtube:$i", name: "A$i", cover: "c$i" } for i in 0..5] }))
-    assert !a.pages[0].sects.any({ s => s.piled })
     does(mut a, .Do(.Search))
-    let s = a.pages[1].sects[part_of(a, "Recent")]
-    assert s.piled && s.peek == .Covers(["c0", "c1", "c2"])
+    let p = a.pages[1]
+    assert p.sects.is_empty() && p.rows[0] == Row.Title && p.rows[1] == Row.Word && p.rows.len() == 7
+    assert p.rows[6] is .Recent { at, .. } && at == 0
 }
 
 test "only the covers in view of a sideways row are asked for" {
@@ -517,37 +503,12 @@ fn found_many(move albums: Vec<bloodbeat.sources.Album>) -> App fails { std.json
     does(mut a, .Do(.Search))
     seek(mut a, "song")
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:$i", "Song $i", "A", 1000) for i in 0..40], albums: move albums, more: "t1" })
-    does(mut a, .Further)
     a
-}
-
-test "a long part of Search folds and opens under its own row" {
-    let a = found_many([])?
-    let _ = a.pages[1].list.scroll_to(0)
-    let top = part_top(a, "Songs")
-    folds(mut a, "Songs")
-    does(mut a, .Sect(part_of(a, "Songs")))
-    later(mut a, 300)
-    let near = part_top(a, "Songs")
-    later(mut a, 200)
-    assert !a.busy() && (part_top(a, "Songs") - near).abs() < 40.0 && part_top(a, "Songs") >= a.top - 1.0 && a.pages[1].rows.contains(Row.Song(19))
-    // Folding it does not move its row either, until there is too little to scroll.
-    let _ = a.pages[1].list.scroll_to(0)
-    assert part_top(a, "Songs") == top
-    does(mut a, .Sect(part_of(a, "Songs")))
-    assert part_top(a, "Songs") == top
-}
-
-test "every album a search counts can be slid to" {
-    let a = found_many([bloodbeat.sources.Album { id: "youtube:al$i", title: "Album $i", artist: "A" } for i in 0..23])?
-    let s = a.pages[1].sects[part_of(a, "Albums")]
-    assert s.many == "23" && s.count == 23
 }
 
 test "when further songs do not come that is said, what was found stays, and Try again asks for just those" {
     let a = found_many([])?
-    does(mut a, .Further)
-    does(mut a, .Further)
+    let _ = a.scroll(10_000.0)
     fails(mut a, asked(a, "youtube", "more"), "offline")
     assert a.pages[1].songs.len() == 40 && a.says(a.pages[1]) == "More songs could not be fetched." && a.pages[1].rows.contains(Row.Press)
     does(mut a, .Ask)
@@ -588,4 +549,10 @@ test "the Settings under the player know what is changed there" {
     a.go(.Queue)
     does(mut a, .Do(.Continue))
     assert a.kept.similar != was && a.pages[1].place is .Settings && [s.peek.clone() for s in a.pages[1].sects] != before
+}
+
+test "a folded part's small covers are square for albums and round only for artists" {
+    let a = holding(made(12, 1))?
+    assert a.pages[0].sects[part_of(a, "Albums")].peek is .Covers(_)
+    assert a.pages[0].sects[part_of(a, "Artists")].peek is .Faces(_)
 }

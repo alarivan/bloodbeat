@@ -328,7 +328,7 @@ test "a song carried to the top of a scrolled queue moves it on" {
 }
 
 test "on a low screen a carried song rests in the middle of the queue, and moves it at both ends" {
-    for (w, h) in [(800.0f32, 360.0f32), (412.0, 440.0)] {
+    for (w, h) in [(800.0f32, 330.0f32), (412.0, 410.0)] {
         let a = playing(40, 0)?
         a.fit(w, h, 24.0, 20.0)
         let _ = a.scroll(-600.0)

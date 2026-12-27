@@ -40,6 +40,8 @@ struct Phone {
     still: bool = false
     /// It came down beside the search's field, which had the keyboard: that goes when it is lifted, not under it.
     beside: bool = false
+    /// It came down on a cross of Recent: a tap there leaves the keyboard up.
+    crossed: bool = false
     /// The host was told of the letters.
     lettered: bool = false
 }
@@ -234,7 +236,8 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             // The keyboard goes with the finger's lift or its first scroll: the page may move then, not under the finger.
             if p.beside && (kind == ui.engine.EV_UP || kind == ui.engine.EV_SCROLL || kind == ui.engine.EV_BLUR) {
                 p.beside = false
-                if typed { p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() }) }
+                // A scroll begun on a cross puts the keyboard away as anywhere.
+                if typed && !(p.crossed && kind != ui.engine.EV_SCROLL) { p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() }) }
             }
             // What the menu or a held song took must not be a tap on what is under it.
             if (kind == ui.engine.EV_MOVE && p.app.moved(b.to_f32() / 16.0)) || (kind == ui.engine.EV_UP && p.app.up()) {
@@ -243,8 +246,13 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             } else {
                 ui.android.route(mut p.surface.inner.window, mut p.app, ev)
             }
+            // The press after a cross may hit nothing, as where the last row stood, and the toolkit takes the focus for that.
+            if kind == ui.engine.EV_UP && p.crossed && typed && p.surface.inner.window.focused() != bloodbeat.core.query_id() {
+                p.surface.inner.window.input(mut p.app, .Focus { id: bloodbeat.core.query_id() })
+            }
             if kind == ui.engine.EV_DOWN {
                 p.beside = typed && !p.app.on_field(b.to_f32() / 16.0)
+                p.crossed = p.app.on_cross(b.to_f32() / 16.0)
                 // Whatever is touched takes the focus, and the keyboard would go with it at once.
                 if typed && p.surface.inner.window.focused() != bloodbeat.core.query_id() { p.surface.inner.window.input(mut p.app, .Focus { id: bloodbeat.core.query_id() }) }
                 p.scrolled = false
@@ -387,9 +395,7 @@ fn cover(mut p: Phone, handle: u64, data: [u8]) needs { ui.WindowHost } {
     let address = key[1..key.len()].clone()
     if !p.app.knows_hue(address) { p.app.tinted(address, bloodbeat.core.hue_of(data[4 + n..data.len()], side)) }
     let image = ui.WindowHost.image(handle, 0, data[4 + n..data.len()], side, side)
-    if p.app.cover(key, ui.ImageId { raw: image.to_u32() }) is .Some(old) {
-        let _ = ui.WindowHost.release_image(handle, old.raw.to_u64())
-    }
+    for old in p.app.cover(key, ui.ImageId { raw: image.to_u32() }) { let _ = ui.WindowHost.release_image(handle, old.raw.to_u64()) }
     p.surface.inner.window.invalidate()
 }
 

@@ -1,33 +1,11 @@
 /// What Bloodbeat knows, decides and shows. No platform code, so `blood test` runs on this machine.
 namespace bloodbeat.core
 
-/// Heights of the parts of the screen, in dp. The foot, from its top: a little room, the search's field, what can be done
-/// with the page, what plays, the places.
-const FOOT_TOP: f32 = 4.0
-const FIELD: f32 = 64.0
-const ACTS: f32 = 50.0
-const CARD: f32 = 68.0
-/// The parts of an artist, over what can be done with the page.
-const PIECES: f32 = 48.0
-const NAV: f32 = 58.0
 /// What stays between what plays and the screen's edge while the places are away.
 const KEEP: f32 = 20.0
-/// Of the player: the song's names, a row that opens, what can be done with what is open, then its foot: the song's line with
-/// the times, the buttons, and the way out with the speakers.
-const NAMES: f32 = 82.0
-const FOLD_ROW: f32 = 56.0
-const TOOLS: f32 = 50.0
-const SEEK: f32 = 50.0
-const KEYS: f32 = 76.0
-const LAST_ROW: f32 = 50.0
-/// On a screen lower than this the player's buttons are this high, and in one row where it is this wide.
+/// On a screen lower than this the player's buttons are lower, and in one row where it is this wide.
 const LOW: f32 = 512.0
-const LOW_KEYS: f32 = 60.0
 const ONE_ROW: f32 = 488.0
-
-const ROW: f32 = 60.0
-const COVER: f32 = 44.0
-const CARD_COVER: f32 = 48.0
 
 /// The sizes a cover is asked for in: a row's, a tile's, a tile's cut round, and the player's or a head's.
 @derive(Copy, Eq)
@@ -38,10 +16,9 @@ fn picture(size: Size, cover: str) -> str {
     match size { .Row => "0$cover", .Tile => "1$cover", .Round => "2$cover", .Large => "3$cover" }
 }
 
-/// How many of each are kept uploaded: the renderer holds 16 MiB, and one takes 2 MB, 330 kB or 83 kB.
-const KEPT_LARGE: u64 = 2
-const KEPT_MIDDLE: u64 = 20
-const KEPT_SMALL: u64 = 64
+/// What the pictures kept uploaded may take, in bytes: the renderer holds 16 MiB, and one large one is left out of that,
+/// for a new one is taken in before the oldest is given up.
+const KEPT_BYTES: u64 = 16 * 1024 * 1024 - 720 * 720 * 4
 
 /// A finger this long on a song holds it.
 const HOLD_NS: u64 = 420_000_000
@@ -56,8 +33,6 @@ const REST_NS: u64 = 100_000_000
 const STEADY_NS: f32 = 60_000_000.0
 /// Nearer than this to the end of the list a carried song moves the list on.
 const EDGE: f32 = 70.0
-/// The handle at a song's end.
-const GRIP: f32 = 48.0
 
 @derive(Copy, Eq)
 pub enum Msg {
@@ -69,6 +44,9 @@ pub enum Msg {
     Tile(u64)
     /// By its place in the tiles to add to.
     To(u64)
+    /// One of Recent, by its place in what is written down: a tap on its row, and its cross.
+    Recent(u64)
+    Unrecent(u64)
     /// More, or the three dots in the player: what it opens, and shuts again.
     Fold
     /// The arrow by what plays: the places go away, or come back.
@@ -132,9 +110,6 @@ pub enum Msg {
     Ask
     /// Empties the search.
     Wipe
-    /// The best artist of a search: opened, or its songs played.
-    Best
-    PlayAll
     Set(Setting)
 }
 
@@ -149,6 +124,8 @@ pub enum Who {
     Head
     /// Under the album at this place in the page's tiles.
     Tile(u64)
+    /// Of the one at this place in Recent.
+    Recent(u64)
 }
 
 /// What the phone is to do, oldest first.
@@ -301,8 +278,11 @@ pub struct App {
     part: Part = .All
     /// The parts of pages that are opening or folding up.
     unroll: Unroll = Unroll {}
-    /// How many songs of a search are shown.
-    shown: u64 = FEW
+    /// The order of what a search found, the best first; an answer that came under a finger waits, with whether it only
+    /// brought further songs; and whether a finger is down.
+    ranked: Vec<Hit> = []
+    late: Option<bool> = .None
+    touching: bool = false
     /// A playlist's order is being changed: its songs have handles.
     orders: bool = false
     /// The parts Fold all found open, while its menu stays: the second tap opens these again.
@@ -374,7 +354,7 @@ pub struct App {
     /// What was written down has been read.
     recalled: bool = false
     /// The words searched for, as typed.
-    pub query: ui.android.Editor = ui.android.Editor { size: 20.0, height: 52.0, line_height: 30.0, rgb: WHITE, face: ui.FACE_REGULAR }
+    pub query: ui.android.Editor = ui.android.Editor { size: T_FIELD, height: FIELD_BOX, line_height: 22.0, rgb: WHITE, face: ui.FACE_REGULAR }
     /// Where the screen before this one stood, until this one is back there.
     back: Option<Stood> = .None
     /// What a search found, and whether more is on its way.
@@ -409,7 +389,7 @@ pub struct App {
     /// The playlists to add `songs` to, as a page of tiles.
     picking: Option<Page> = .None
     naming: Option<Naming> = .None
-    pub field: ui.android.Editor = ui.android.Editor { size: 19.0, height: 52.0, line_height: 28.0, rgb: WHITE, face: ui.FACE_REGULAR }
+    pub field: ui.android.Editor = ui.android.Editor { size: T_FIELD, height: KEY, line_height: 22.0, rgb: WHITE, face: ui.FACE_REGULAR }
     undo: Option<Undo> = .None
     /// The removals before the one in `undo`, which its Undo brings back too; the oldest first.
     under: Vec<Undo> = []
@@ -430,6 +410,9 @@ pub struct App {
     /// Where it is, down the screen, and across; that is set before anything is told of it.
     y: f32 = 0.0
     pub x: f32 = 0.0
+    /// How high the keyboard stood when it was last up, and when the rows of Recent are still again.
+    keys: f32 = 0.0
+    settles: u64 = 0
     /// Where a carried song was, and the playlists as they were then.
     carried: Option<(u64, Vec<Playlist>)> = .None
 
@@ -465,6 +448,10 @@ pub fn App.fit(mut a: App, width: f32, height: f32, top: f32, bottom: f32) {
     let same = a.width == width && a.height == height && a.top == top && a.bottom == bottom
     if same { return }
     let first = a.width == 0.0
+    // The keyboard comes and goes in steps: its height is the most seen at this width.
+    if width != a.width { a.keys = 0.0 }
+    // As in `aside`: less than this is Android's own bar.
+    if bottom >= 96.0 { a.keys = std.num.max<f32>(a.keys, bottom) }
     a.width = width
     a.height = height
     a.top = top
@@ -619,6 +606,7 @@ fn App.part_done(a: App) -> f32 {
 
 /// A finger came down. True when all its movement is to be told, small and upwards too.
 pub fn App.down(mut a: App, y: f32) -> bool {
+    a.touching = true
     a.y = y
     a.pulled = false
     a.pulls = ""
@@ -633,6 +621,7 @@ pub fn App.down(mut a: App, y: f32) -> bool {
     }
     a.finger = .Off
     if !a.open() && a.top_place() is .Home && a.tile_at(y) is .Some(tile) { a.finger = .On { song: tile, since: a.clock } }
+    if a.held_row(y) is .Some(row) { a.finger = .On { song: row, since: a.clock } }
     if !a.open() && a.gripped(y) is .Some(song) {
         a.finger = .Holds { moved: false }
         a.grips = true
@@ -693,6 +682,7 @@ pub fn App.moved(mut a: App, y: f32) -> bool {
 
 /// It was lifted. True when it was no tap: what is under it must not take it for one.
 pub fn App.up(mut a: App) -> bool {
+    a.touching = false
     let was = a.finger
     a.finger = .Off
     if std.mem.replace<bool>(mut a.grips, false) {
@@ -726,6 +716,7 @@ pub fn App.up(mut a: App) -> bool {
 
 /// The touch was taken away, as by Android's own slide for going home: what it had begun to slide goes back.
 pub fn App.taken(mut a: App) -> bool {
+    a.touching = false
     let .Slides { zone, way, stood, .. } = a.finger else { return a.up() }
     a.finger = .Off
     if way == .Still { return false }
@@ -780,7 +771,7 @@ pub fn App.turn(mut a: App, on: bool) -> bool {
 /// Whether it has to be told of every frame.
 pub fn App.busy(a: App) -> bool {
     let waits = match a.finger { .On { .. } => true, .Holds { moved } => moved, _ => false }
-    waits || !a.fold.still() || !a.nav.still() || !a.swing.still() || a.swing.to != a.swing_to() || !a.glide.ways.is_empty() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || !a.after.is_empty() || a.type_at.is_some() || a.seeks || a.fetching() || a.waits || a.words_busy()
+    waits || a.late.is_some() || !a.fold.still() || !a.nav.still() || !a.swing.still() || a.swing.to != a.swing_to() || !a.glide.ways.is_empty() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || !a.after.is_empty() || a.type_at.is_some() || a.seeks || a.fetching() || a.waits || a.words_busy()
 }
 
 /// A frame is due. `still`: the phone is set to move nothing. True when it has to be drawn anew.
@@ -788,11 +779,17 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     let anew = a.reduced != still
     a.reduced = still
     if a.type_at is .Some(at) && a.clock >= at { a.start_search(); anew = true }
+    // In the frame after the finger left: a tap has found its row by then.
+    if a.late is .Some(more) && !a.touching {
+        a.late = .None
+        a.found(more)
+        anew = true
+    }
     if a.words_tick() { anew = true }
     if a.finger is .On { song, since } && a.clock.saturating_sub(since) >= HOLD_NS {
         a.finger = .Holds { moved: false }
         a.wishes.push(.Thud)
-        if a.top_place() is .Home { a.play_tile(song) } else {
+        if a.top_place() is .Home { a.play_tile(song) } else if a.top_place() is .Search { a.play_row(song) } else {
             a.held = .Some(song)
             a.grabbed(song)
             // A song is held to be carried; its menu has a button.
@@ -1142,15 +1139,9 @@ fn App.turn_piece(mut a: App, piece: Piece) {
     a.pages[n] = move p
 }
 
-/// More of what is cut short: all of an artist's songs that are the owner's, or more of what a search found.
+/// More of what is cut short: all of an artist's songs that are the owner's.
 fn App.further(mut a: App) {
     let n = a.pages.len() - 1
-    if a.top_place() is .Search {
-        a.shown += MORE
-        // Where these are all there are, the sources may have more.
-        if a.shown >= a.pages[n].songs.len() { let _ = a.ask_more() }
-        return a.repage(.Search, false)
-    }
     a.pages[n].whole = true
     a.lay()
 }
@@ -1265,12 +1256,16 @@ impl ui.App<Msg> for App {
         let searched = a.top_place() is .Search
         match msg {
             .Song(i) => {
-                if a.open() { a.shut() } else {
+                if a.open() { a.shut() } else if a.settling() { return } else {
                     let all = a.pages[a.pages.len() - 1].songs.view_of()
                     if i >= all.len() || all[i] == GONE { return }
                     if a.top_place() is .Queue { return a.queue_tap(i) }
                     // A found song plays alone, and so does an episode.
-                    if searched || is_cast(a.tracks[all[i]].id) { a.start([all[i]], 0) } else {
+                    if searched || is_cast(a.tracks[all[i]].id) {
+                        let song = all[i]
+                        a.start([song], 0)
+                        if searched { a.played_from_search(song) }
+                    } else {
                         // On Home only the rest of its catalog follows.
                         let run: (u64, u64) = (0, all.len())
                         for r in a.pages[a.pages.len() - 1].runs { if r.0 <= i && i < r.1 { run = r } }
@@ -1283,9 +1278,9 @@ impl ui.App<Msg> for App {
                     }
                 }
             }
-            .More(i) => a.options(i)
+            .More(i) => if !a.settling() { a.options(i) }
             .Tile(i) => {
-                if a.open() { a.shut() } else {
+                if a.open() { a.shut() } else if a.settling() { return } else {
                     let p = a.pages.view_of()[a.pages.len() - 1]
                     if i >= p.tiles.len() { return }
                     match p.tiles[i] {
@@ -1301,14 +1296,11 @@ impl ui.App<Msg> for App {
                             if x.id.is_empty() && !a.artists.any({ y => y.name == x.name }) { a.to_named(x) } else { let s = artist_shelf(x); a.follow(move s) }
                         }
                         .FarList(at) => { let s = list_shelf(p.lists[at]); a.follow(move s) }
-                        .Late(at) => {
-                            let x = a.kept.lately.view_of()[at]
-                            let s = Shelf { id: x.id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }
-                            a.follow(move s)
-                        }
                     }
                 }
             }
+            .Recent(at) => if a.open() { a.shut() } else if a.settled(at) { a.recent_tap(at) }
+            .Unrecent(at) => if a.open() { a.shut() } else if a.settled(at) { a.unrecent(at) }
             .To(i) => {
                 let .Some(p) = std.mem.replace<Option<Page>>(mut a.picking, .None) else { return }
                 match p.tiles[i] {
@@ -1365,7 +1357,10 @@ impl ui.App<Msg> for App {
                 a.rise()
             }
             .Speaker => a.wishes.push(.Speaker)
-            .Who(who) => if a.open() { a.shut() } else { a.to_who(who) }
+            .Who(who) => if a.open() { a.shut() } else {
+                if a.settling() || (who is .Recent(at) && !a.settled(at)) { return }
+                a.to_who(who)
+            }
             .Words => if a.top_place() is .Words { a.leave() } else if of_song(a.top_place()) { a.go(.Words) }
             .Line(i) => a.words_tap(i)
             .Pause => if a.playing is .Some(_) { a.paused = !a.paused; a.wishes.push(.Toggle) }
@@ -1385,18 +1380,6 @@ impl ui.App<Msg> for App {
             .Unseek => a.line = .None
             .Ask => a.retry()
             .Wipe => if searched { a.query.set("", 0, 0); a.typed() }
-            .Best => if searched {
-                if a.open() { a.shut() } else {
-                    let p = a.pages.view_of()[a.pages.len() - 1]
-                    if !p.artists.is_empty() { let s = artist_shelf(p.artists[0]); a.follow(move s) }
-                }
-            }
-            .PlayAll => if searched {
-                if a.open() { a.shut() } else {
-                    let songs = a.meant()
-                    if !songs.is_empty() { a.start(songs, 0) }
-                }
-            }
             .Set(value) => a.set_option(value)
             .AudioOnly => if a.watches() {
                 a.kept.sound_only = !a.kept.sound_only
@@ -1416,12 +1399,11 @@ impl ui.App<Msg> for App {
 pub fn App.wanted(mut a: App) -> Vec<str> {
     let out: Vec<str> = []
     let shown: Vec<str> = []
-    let count: Vec<u64> = [0, 0, 0]
+    let bytes: u64 = 0
     for key in a.pictures() {
-        // More in view than are kept would be given up and fetched again for ever.
-        let kind = kind_of(key)
-        count[kind] += 1
-        if count[kind] > most(kind) { continue }
+        // More in view than there is room for would be given up and fetched again for ever.
+        if bytes + weight(key) > KEPT_BYTES { continue }
+        bytes += weight(key)
         if a.covers.contains(key) { shown.push(key.clone()) } else if a.asked.insert(key.clone()) { out.push(key.clone()) }
     }
     // Those in view go to the end, the last to be given up.
@@ -1441,6 +1423,8 @@ fn App.pictures(a: App) -> Vec<str> {
     }
     if a.picking is .Some(q) { a.pictures_of(q, mut out) }
     a.pictures_of(p, mut out)
+    // Last, what stands under the player: it is drawn as the player slides away, and the large covers would push it out.
+    if of_song(p.place) || a.swing.at > 0.0 { a.pictures_of(a.pages.view_of()[a.under()], mut out) }
     out
 }
 
@@ -1470,7 +1454,8 @@ fn App.pictures_of(a: App, p: Page, mut out: Vec<str>) {
                 for k in p.sects[i].from + first..p.sects[i].from + end { a.tile_pictures(p, k, mut out) }
             }
             .Song(i) => if p.songs[i] != GONE && !a.album_page(p.place) { shows(mut out, .Row, a.tracks[p.songs[i]].cover) }
-            .Best => if !p.artists.is_empty() { shows(mut out, .Round, p.artists[0].cover) }
+            .Hit(k) => shows(mut out, .Row, a.tile_cover(p, p.tiles[k]))
+            .Recent { at, song } => shows(mut out, .Row, a.recent_cover(at, song))
             .Tiles { at, across } => for i in at..at + across { a.tile_pictures(p, i, mut out) }
             .Pick(i) => match p.tiles[i] {
                 .List(x) => for cover in a.list_covers(x) { shows(mut out, .Row, cover) }
@@ -1490,7 +1475,6 @@ fn App.tile_pictures(a: App, p: Page, i: u64, mut out: Vec<str>) {
         .FarAlbum(x) => shows(mut out, .Tile, p.albums[x].cover)
         .FarArtist(x) => shows(mut out, .Round, p.artists[x].cover)
         .FarList(x) => shows(mut out, .Tile, p.lists[x].cover)
-        .Late(x) => shows(mut out, if a.kept.lately[x].kind == "artist" { .Round } else { .Tile }, a.kept.lately[x].cover)
         _ => {}
     }
 }
@@ -1540,31 +1524,31 @@ fn App.quilt(a: App, songs: [u64]) -> Vec<str> {
     out
 }
 
-/// 0 for a row's, 1 for a tile's, 2 for a large one.
-fn kind_of(key: str) -> u64 { match key.byte(0) { '0' => 0, '3' => 2, _ => 1 } }
+/// What a picture of this name takes: a row's, a tile's and a large one are squares of these sides.
+fn weight(key: str) -> u64 {
+    let side: u64 = match key.byte(0) { '0' => 144, '3' => 720, _ => 288 }
+    side * side * 4
+}
 
-fn most(kind: u64) -> u64 { if kind == 2 { KEPT_LARGE } else if kind == 1 { KEPT_MIDDLE } else { KEPT_SMALL } }
-
-/// Keeps a picture that came. Returns the one to give up for it, if any.
-pub fn App.cover(mut a: App, key: str, image: ui.ImageId) -> Option<ui.ImageId> {
+/// Keeps a picture that came. Returns those to give up for it.
+pub fn App.cover(mut a: App, key: str, image: ui.ImageId) -> Vec<ui.ImageId> {
     let _ = a.asked.remove(key)
     // The renderer had no room: asked for again when next in view.
-    if image.is_none() { return .None }
-    let old = a.covers.remove(key)
+    if image.is_none() { return [] }
+    let out: Vec<ui.ImageId> = []
+    if a.covers.remove(key) is .Some(old) { out.push(old) }
     a.covers.insert(key.clone(), image)
     a.seen.retain({ x => x != key })
     a.seen.push(key.clone())
-    if old is .Some(_) { return old }
-    let kind = kind_of(key)
-    let alike = 0u64
-    for x in a.seen { if kind_of(x) == kind { alike += 1 } }
-    if alike <= most(kind) { return .None }
-    for i in 0..a.seen.len() {
-        if kind_of(a.seen[i]) == kind {
-            let first = a.seen[i].clone()
-            a.seen.retain({ x => x != first })
-            return a.covers.remove(first)
-        }
+    let bytes: u64 = 0
+    for x in a.seen { bytes += weight(x) }
+    // Those longest out of sight make room.
+    let gone: u64 = 0
+    while bytes > KEPT_BYTES && gone + 1 < a.seen.len() {
+        bytes -= weight(a.seen[gone])
+        if a.covers.remove(a.seen[gone]) is .Some(old) { out.push(old) }
+        gone += 1
     }
-    .None
+    if gone > 0 { a.seen = [x.clone() for x in a.seen.slice(gone, a.seen.len())] }
+    out
 }

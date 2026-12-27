@@ -6,11 +6,11 @@ namespace bloodbeat.core
 fn words_page(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
     let .Some(k) = a.words_now() else {
         let waits = a.words.known.any({ x => x.id == a.words.id && x.waits })
-        v.col("none", ui.Box { pad: ui.Insets.xy(SIDES, 12.0) }) { mut v => line(mut v, "says", if waits { "Fetching the lyrics…" } else { "No lyrics for this song" }, std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), 22.0, look.ink.soft, 16.0, ui.FACE_REGULAR) }
+        v.col("none", ui.Box { pad: ui.Insets.xy(SIDES, 12.0) }) { mut v => line(mut v, "says", if waits { "Fetching the lyrics…" } else { "No lyrics for this song" }, std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), L_NAME, look.ink.soft, T_NAME, ui.FACE_REGULAR) }
         return
     }
     let timed = a.words.known[k].timed
-    let font = ui.Font.sized(27.0, ui.FACE_BOLD)
+    let font = ui.Font.sized(T_LINE, ui.FACE_BOLD)
     let wide = std.num.max<f32>(a.width - 2.0 * SIDES, 1.0)
     let n = a.words.known[k].lines.len()
     // Words without times are read from the top.
@@ -23,7 +23,7 @@ fn words_page(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
     for j in 0..n {
         let cut = broken(a.words.known[k].lines[j].text, wide, { piece => v.measure_text(piece, font) })
         // A line to tap is a target; an empty one of words without times only parts two verses.
-        let tall = if cut.is_empty() && !timed { 26.0 } else { std.num.max<f32>(cut.len().to_f32() * LARGE + 16.0, SHORT) }
+        let tall = if cut.is_empty() && !timed { L_LINE - 5.0 } else { std.num.max<f32>(cut.len().to_f32() * L_LINE + 16.0, SHORT) }
         down += tall * std.num.clamp<f32>(a.words.pos - j.to_f32(), 0.0, 1.0)
         heights.push(ui.engine.height_units(tall))
         talls.push(tall)
@@ -32,8 +32,8 @@ fn words_page(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
     heights.push(ui.engine.height_units(tail))
     let list = ui.VList.from(n + 2, 0, heights, [false for _j in 0..n + 2], h, 0.0)
     let _ = list.scroll_to(ui.engine.units(down))
-    let lit = ink(mut v, look.ink.lit, 27.0, ui.FACE_BOLD, .Left)
-    let other = ink(mut v, if timed { look.ink.sung } else { WHITE }, 27.0, ui.FACE_BOLD, .Left)
+    let lit = ink(mut v, look.ink.lit, T_LINE, ui.FACE_BOLD, .Left)
+    let other = ink(mut v, if timed { look.ink.sung } else { WHITE }, T_LINE, ui.FACE_BOLD, .Left)
     v.list("lines", ui.Box { h: .Fixed(h) }, list.shown()) { mut v =>
         let at = list.shown()
         for r in at.first..at.end {
@@ -44,12 +44,12 @@ fn words_page(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
             v.stack_ix(r, ui.Box { h: .Fixed(talls[j]) }) { mut v =>
                 v.col("text", ui.Box { pad: ui.Insets.xy(SIDES, 8.0) }) { mut v =>
                     for x in 0..pieces[j].len() {
-                        v.row_ix(x, ui.Box { h: .Fixed(LARGE) }) { mut v =>
-                            v.text_box("piece", pieces.view_of()[j].view_of()[x], .Fill, .Fixed(LARGE), if sung { lit } else { other })
+                        v.row_ix(x, ui.Box { h: .Fixed(L_LINE) }) { mut v =>
+                            v.text_box("piece", pieces.view_of()[j].view_of()[x], .Fill, .Fixed(L_LINE), if sung { lit } else { other })
                         }
                     }
                     // A break in the singing.
-                    if timed && pieces[j].is_empty() { sign_in(mut v, .Song, 27.0, if sung { look.ink.lit } else { look.ink.sung }) }
+                    if timed && pieces[j].is_empty() { sign_in(mut v, .Song, T_LINE, if sung { look.ink.lit } else { look.ink.sung }) }
                 }
                 if timed {
                     v.decorative()

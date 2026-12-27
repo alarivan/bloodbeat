@@ -1,0 +1,175 @@
+/// Search's Recent: what was opened or played from there, a row each with a cross that takes it out for good.
+namespace bloodbeat.core
+
+/// As many are kept; more, up to `RECENT_MOST`, where they stand over the keyboard without scrolling.
+const RECENT: u64 = 8
+const RECENT_MOST: u64 = 12
+/// For this long after the rows moved, Recent takes no press: the second of two quick ones would meet a neighbour.
+const SETTLE_NS: u64 = 400_000_000
+
+fn App.recent_most(a: App) -> u64 {
+    // Until a keyboard was seen, what fits over it is not known.
+    if a.keys == 0.0 { return RECENT }
+    let room = std.num.max<f32>(a.height - a.top - FOOT_TOP - FIELD - a.keys - (a.top + TITLE) - WORD, 0.0)
+    std.num.clamp<u64>((room / ROW).to_u64(), RECENT, RECENT_MOST)
+}
+
+/// The song of one of Recent. 0.6 writes it down again without: its names are what is left then.
+fn late_song(x: Late) -> Entry {
+    if x.song is .Some(e) { return e.clone() }
+    Entry { id: x.id.clone(), title: x.name.clone(), artist: x.by.clone(), cover: x.cover.clone() }
+}
+
+/// Whether two of Recent are one thing, which stands there once.
+fn again(x: Late, y: Late) -> bool {
+    if x.kind != y.kind { return false }
+    if x.kind == "song" {
+        // As in the results, one recording is one song whoever gave it and whatever it is called there.
+        let s = late_song(x)
+        let t = late_song(y)
+        if !s.isrc.is_empty() && s.isrc == t.isrc { return true }
+        if !s.id.is_empty() && s.id == t.id && !phone_id(s.id) { return true }
+        if name_key(sound_word(s.title), sound_word(s.artist)) != name_key(sound_word(t.title), sound_word(t.artist)) { return false }
+        // The phone numbers its files anew now and then.
+        return s.id == t.id || (s.isrc.is_empty() || t.isrc.is_empty()) && bloodbeat.sources.deezer.near(s.ms, t.ms)
+    }
+    if !x.id.is_empty() && x.id == y.id { return true }
+    // One's own artist has no id: he is the one of that name, at a source too.
+    if x.kind == "artist" { return (x.id.is_empty() || y.id.is_empty()) && x.name == y.name }
+    // The phone gives an album a new id when its names change.
+    (x.id.is_empty() || phone_id(x.id)) && (y.id.is_empty() || phone_id(y.id)) && x.name == y.name && x.by == y.by
+}
+
+/// Puts `x` first of Recent: what is there already moves rather than stand twice.
+fn App.to_recent(mut a: App, move x: Late) {
+    let most = a.recent_most()
+    a.kept.lately.retain({ y => !again(y, x) })
+    a.kept.lately.truncate(most - 1)
+    to_front(mut a.kept.lately, move x)
+    a.wishes.push(.Keep)
+    // Its rows go by their places in what is written down.
+    if a.search_text.is_empty() { a.repage(.Search, false) }
+}
+
+/// A song was played from what Search found.
+fn App.played_from_search(mut a: App, i: u64) {
+    let e = a.entry(i)
+    a.to_recent(Late { kind: "song", id: e.id.clone(), name: e.title.clone(), by: e.artist.clone(), cover: e.cover.clone(), song: .Some(move e) })
+}
+
+/// What Recent shows, the newest first: where each is in `Kept.lately`, and a song's place among the tracks.
+fn App.recents(a: App) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for at in 0..std.num.min<u64>(a.recent_most(), a.kept.lately.len()) {
+        let x = a.kept.lately.view_of()[at]
+        let song = GONE
+        // A phone's album whose files are gone would open nothing.
+        if x.kind == "album" && phone_id(x.id) && !a.albums.any({ y => y.id == x.id || (y.title == x.name && y.artist == x.by) }) { continue }
+        if x.kind == "song" {
+            song = a.find(late_song(x))
+            // As everywhere: a song that is gone, or that nothing on can play, is not offered; a saved one stays.
+            if song == GONE || !(a.playable(song) || a.kept.songs.any({ s => s.id == a.tracks[song].id })) { continue }
+        }
+        out.push((at, song))
+    }
+    out
+}
+
+fn App.recent_cover(a: App, at: u64, song: u64) -> str {
+    if song == GONE { a.kept.lately[at].cover.clone() } else { a.tracks[song].cover.clone() }
+}
+
+fn App.recent_part(a: App, mut p: Page) {
+    let shown = a.recents()
+    if shown.is_empty() { return }
+    p.rows.push(.Word)
+    // The newest is nearest the thumb, right over the field.
+    for k in 0..shown.len() {
+        let (at, song) = shown[shown.len() - 1 - k]
+        p.rows.push(.Recent { at, song })
+    }
+}
+
+/// Search's rows have just moved: what slid under the finger takes no press.
+fn App.settling(a: App) -> bool { a.top_place() is .Search && a.clock < a.settles }
+
+/// Whether a press on the row of this one counts.
+fn App.settled(a: App, at: u64) -> bool {
+    a.top_place() is .Search && a.search_text.is_empty() && at < a.kept.lately.len() && !a.settling()
+}
+
+/// Recent's row: what it is and by whom, and at the thumb's end the cross.
+fn recent_row(a: App, mut v: ui.View<Msg>, r: u64, at: u64, song: u64, look: Look) {
+    let x = a.kept.lately.view_of()[at]
+    let sort: Sort = match x.kind { "album" => .Album, "artist" => .Artist, "song" => .Song, _ => .List }
+    // A playlist's `by` is whoever made it, not an artist with a page.
+    let artist_by = !x.by.is_empty() && (x.kind == "album" || x.kind == "song")
+    let phone = if x.kind == "song" { song != GONE && phone_id(a.tracks[song].id) }
+        else if x.kind == "album" { phone_id(x.id) }
+        else { x.kind == "artist" && x.id.is_empty() && a.on_phone(x.name) }
+    let under: str = if x.kind == "artist" || x.by.is_empty() { said_sort(sort).0 } else { x.by.clone() }
+    let held: str = if x.kind == "artist" { "artist:${x.name}" } else if x.kind == "song" { "" } else { x.id.clone() }
+    card_row(a, mut v, r, Card {
+        cover: a.recent_cover(at, song), sort, name: x.name.clone(), under, who: if artist_by { .Some(.Who(.Recent(at))) } else { .None }
+        phone, lit: a.playing is .Some(i) && i == song, tap: .Recent(at), end: .Cross(at), held
+    }, look)
+}
+
+/// Held, one of Recent is played at once.
+fn App.play_late(mut a: App, x: Late) {
+    a.unawait()
+    match x.kind {
+        "album" => {
+            a.holds = x.id.clone()
+            a.play_found_album(bloodbeat.sources.Album { id: x.id.clone(), title: x.name.clone(), artist: x.by.clone(), cover: x.cover.clone() })
+        }
+        "artist" => {
+            a.holds = "artist:${x.name}"
+            a.play_artist(bloodbeat.sources.Artist { id: x.id.clone(), name: x.name.clone(), cover: x.cover.clone() })
+        }
+        _ => {
+            a.holds = x.id.clone()
+            a.play_shelf(list_shelf(bloodbeat.sources.List { id: x.id.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }))
+        }
+    }
+}
+
+/// A tap on a row: opened, or a song played alone.
+fn App.recent_tap(mut a: App, at: u64) {
+    let x = a.kept.lately.view_of()[at].clone()
+    // One's own artist whose songs are gone has no page here: he is looked for at a source.
+    if x.kind == "artist" && x.id.is_empty() && !a.artists.any({ y => y.name == x.name }) {
+        a.to_recent(x.clone())
+        a.settles = a.clock + SETTLE_NS
+        return a.to_named(bloodbeat.sources.Artist { id: "", name: x.name.clone(), cover: x.cover.clone() })
+    }
+    if x.kind != "song" {
+        let s = Shelf { id: x.id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }
+        return a.follow(move s)
+    }
+    let song = a.find(late_song(x))
+    if song == GONE { return }
+    a.start([song], 0)
+    a.to_recent(move x)
+    a.settles = a.clock + SETTLE_NS
+}
+
+/// The cross: out at once, for good. No Undo (the owner's wish).
+fn App.unrecent(mut a: App, at: u64) {
+    // What was past the last one shown (main kept nine and showed eight) must not come in where one was taken out.
+    a.kept.lately.truncate(a.recent_most())
+    let _ = a.kept.lately.remove(at) catch { std.NotFound { .. } => return }
+    a.settles = a.clock + SETTLE_NS
+    a.wishes.push(.Keep)
+    a.repage(.Search, false)
+}
+
+/// Whether a cross is at `y` down the screen and at `a.x`: it is pressed with the keyboard up, which stays.
+pub fn App.on_cross(a: App, y: f32) -> bool {
+    if !(a.top_place() is .Search) || a.open() || a.on_card(y) || !a.thumbward(CROSS_REACH) { return false }
+    // Where a cross just stood the keyboard stays too, whatever is there now.
+    if a.settling() { return true }
+    let .Some(r) = a.row_at(y) else { return false }
+    a.pages[a.pages.len() - 1].rows[r] is .Recent { .. }
+}
+

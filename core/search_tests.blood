@@ -1,0 +1,188 @@
+/// Search's one list: the order of what was found, what waits while a finger is down, and what a held row does.
+namespace bloodbeat.core
+
+/// The kind of what stands in a row of the list.
+fn kind_at(a: App, r: u64) -> str {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    match p.rows[r] {
+        .Song(_) => "song"
+        .Hit(k) => match p.tiles[k] { .FarArtist(_) => "artist", .FarAlbum(_) => "album", _ => "list" }
+        _ => ""
+    }
+}
+
+test "every one of 160 own songs is in the list, and the best of each kind is among the eight rows over the field" {
+    let songs: Vec<bloodbeat.sources.Song> = [bloodbeat.sources.Song { id: "phone:$n", title: "Ana $n", artist: "Abba", album: "al", record: "Arrival", ms: 1000, added: n } for n in 0..160]
+    let a = holding(songs)?
+    does(mut a, .Do(.Search))
+    seek(mut a, "a")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { lists: [bloodbeat.sources.List { id: "youtube:l", name: "Acoustic", by: "Ann" }] })
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let n = p.rows.len()
+    assert n == 1 + 160 + 3
+    for kind in ["song", "artist", "album", "list"] {
+        let near = false
+        for r in n - 8..n { if kind_at(a, r) == kind { near = true } }
+        assert near
+    }
+}
+
+test "of two names that fit as well, one's own stands nearer the thumb" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 1000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "teardrop")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:t", "Teardrop", "Someone Else", 500_000)] })
+    assert on_page(a, top(a)) == ["phone:1", "youtube:t"] && on_song(a, 0) > on_song(a, 1)
+}
+
+test "an answer that comes under a finger waits until it is up, and then what moved takes no press for a moment" {
+    let a = holding([own(1, "Jóga", "Björk", 300_000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "jo")
+    let was = a.pages[top(a)].rows.clone()
+    let _ = a.down(on_song(a, 0))
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:jo", name: "Jo" }] })
+    later(mut a, 16)
+    assert a.pages[top(a)].rows == was && a.busy()
+    // The tap that was on its way takes the row it was on.
+    let _ = a.up()
+    does(mut a, .Song(0))
+    assert a.queue == ["phone:1"]
+    later(mut a, 16)
+    let k = tile_of(a, .FarArtist(0))
+    assert a.pages[top(a)].rows.contains(Row.Hit(k))
+    does(mut a, .Tile(k))
+    assert a.pages[top(a)].place is .Search
+    later(mut a, 450)
+    does(mut a, .Tile(k))
+    assert a.pages[top(a)].place is .Artist(_)
+}
+
+test "a held album of the list is played at once and stands first in Recent" {
+    let a = holding(made(2, 3))?
+    does(mut a, .Do(.Search))
+    seek(mut a, "record 1")
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let row: u64 = 0
+    for r in 0..p.rows.len() { if kind_at(a, r) == "album" { row = r } }
+    let _ = a.down(row_top(a, row) + ROW / 2.0)
+    later(mut a, 600)
+    let _ = a.up()
+    assert a.queue == ["phone:3", "phone:4", "phone:5"] && a.kept.lately[0].kind == "album" && a.top_place() is .Search
+}
+
+test "in the left hand a finger at the cross's edge does not hold a row of Recent" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { left: true, lately: [Late { kind: "album", id: "youtube:a", name: "Debut" }] }))
+    does(mut a, .Do(.Search))
+    let y = row_top(a, a.pages[top(a)].rows.len() - 1) + ROW / 2.0
+    a.x = 10.0
+    assert a.held_row(y) is .None
+    a.x = 200.0
+    assert a.held_row(y).is_some()
+}
+
+test "with no source the list is one's own, and what none of it has is said" {
+    let a = holding([own(1, "Jóga", "Björk", 300_000)])?
+    settled(mut a, false, "", [])
+    does(mut a, .Do(.Search))
+    seek(mut a, "jog")
+    assert a.questions.is_empty() && on_page(a, top(a)) == ["phone:1"] && !a.pages[top(a)].rows.contains(Row.Says)
+    seek(mut a, "zzz")
+    assert a.pages[top(a)].rows.contains(Row.Says) && !a.pages[top(a)].rows.contains(Row.Wait)
+}
+
+test "an artist and a title typed together find his own song before covers and karaoke of it" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "massive attack teardrop")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:c", "Teardrop (Massive Attack Cover)", "Tribute Band", 200_000), far("youtube:k", "Massive Attack - Teardrop (Karaoke)", "Karaoke Kings", 250_000)] })
+    assert on_page(a, top(a)) == ["phone:1", "youtube:c", "youtube:k"] && on_song(a, 0) > on_song(a, 1) && on_song(a, 0) > on_song(a, 2)
+}
+
+test "a finger held at the far end asks for further songs once" {
+    let a = holding([])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:$i", "Song $i", "A", 1000) for i in 0..30], more: "t1" })
+    let _ = a.scroll(10_000.0)
+    let n = asked(a, "youtube", "more")
+    let _ = a.down(300.0)
+    answer(mut a, n, bloodbeat.sources.Found { songs: [far("youtube:31", "Song 31", "A", 1000)], more: "t2" })
+    let _ = a.scroll(10_000.0)
+    let _ = a.scroll(50.0)
+    assert a.questions.is_empty()
+}
+
+test "nothing found is not said while an answer waits under a finger" {
+    let a = holding([])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    let _ = a.down(800.0)
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:1", "Song", "A", 1000)] })
+    a.fit(412.0, 900.0, 40.0, 320.0)
+    assert !a.pages[top(a)].rows.contains(Row.Says)
+}
+
+test "further songs do not take away one that another source had given" {
+    let a = holding([])?
+    settled(mut a, true, "", [Source { addon: addon("arch") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "joga")
+    answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { songs: [far("eclipse:arch:1", "Joga", "Björk", 200_000)] })
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:o", "Joga Live", "Björk", 90_000)], more: "t1" })
+    let _ = a.scroll(10_000.0)
+    answer(mut a, asked(a, "youtube", "more"), bloodbeat.sources.Found { songs: [far("youtube:same", "Joga", "Björk", 201_000)] })
+    assert on_page(a, top(a)).contains("eclipse:arch:1") && !on_page(a, top(a)).contains("youtube:same")
+}
+
+test "rows that move in view take no press, also beyond the eight nearest" {
+    let a = holding([])?
+    settled(mut a, true, "", [Source { addon: addon("arch") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    let first = [far("youtube:$i", "Song $i", "A", 1000) for i in 0..8]
+    for i in 0..3 { first.push(far("youtube:m$i", "My song $i", "A", 1000)) }
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: first })
+    later(mut a, 600)
+    answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { songs: [far("eclipse:arch:$i", "Song x $i", "B", 1000) for i in 0..2] })
+    does(mut a, .Song(8))
+    assert a.queue.is_empty()
+}
+
+test "a change out of sight leaves the rows in view to be pressed" {
+    let a = holding([])?
+    settled(mut a, true, "", [Source { addon: addon("arch") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:$i", "Song $i", "A", 1000) for i in 0..40] })
+    let _ = a.scroll(900.0)
+    later(mut a, 600)
+    answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "eclipse:arch:s", name: "Song" }] })
+    let .Some(r) = a.row_at(400.0) else { assert false; return }
+    let row = a.pages[top(a)].rows[r]
+    let .Song(i) = row else { assert false; return }
+    does(mut a, .Song(i))
+    assert !a.queue.is_empty()
+}
+
+test "his song by several artists stands nearer the thumb than karaoke of it" {
+    let a = holding([own(1, "This Is What You Came For", "Calvin Harris, Rihanna", 222_000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "calvin harris this is what you came for")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:k", "Calvin Harris - This Is What You Came For (Karaoke)", "Karaoke Kings", 250_000)] })
+    assert on_page(a, top(a)) == ["phone:1", "youtube:k"] && on_song(a, 0) > on_song(a, 1)
+}
+
+test "one's own song that stays where it was on the screen is pressed at once, whatever the status bar's height" {
+    for bar in [113u64, 115, 118, 121] {
+        let a = holding([own(1, "Song one", "A", 1000)])?
+        a.fit(412.0, 758.0, bar.to_f32() / 3.0, 20.0)
+        does(mut a, .Do(.Search))
+        seek(mut a, "song")
+        later(mut a, 600)
+        answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:$i", "Song $i", "A", 1000) for i in 0..20] })
+        does(mut a, .Song(0))
+        assert a.queue == ["phone:1"]
+    }
+}

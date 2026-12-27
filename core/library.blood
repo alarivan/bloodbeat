@@ -34,7 +34,7 @@ pub struct Kept {
     pub songs: Vec<bloodbeat.sources.Song> = []
     pub albums: Vec<bloodbeat.sources.Album> = []
     pub artists: Vec<bloodbeat.sources.Artist> = []
-    /// What was opened from Search, the latest first.
+    /// What was opened or played from Search, the latest first.
     pub lately: Vec<Late> = []
     /// Where music comes from.
     pub youtube: bool = true
@@ -63,7 +63,7 @@ pub struct Source {
     pub on: bool = true
 }
 
-/// Something opened from Search: `kind` is `album`, `artist` or `list`.
+/// Something opened or played: `kind` is `album`, `artist`, `list`, of Recent also `song`, of `Kept.played` also `mix`.
 @derive(std.Json)
 pub struct Late {
     pub kind: str
@@ -71,6 +71,8 @@ pub struct Late {
     pub name: str
     pub by: str = ""
     pub cover: str = ""
+    /// Of a song, all it takes to find it again.
+    pub song: Option<Entry> = .None
 }
 
 struct Album {
@@ -184,11 +186,12 @@ fn App.library_changed(mut a: App) {
     for l in a.kept.lists {
         for e in l.songs { if !phone_id(e.id) && !a.places.contains(e.id) { entries.push(e.clone()) } }
     }
+    for x in a.kept.lately { if x.kind == "song" && !phone_id(x.id) && !a.places.contains(x.id) { entries.push(late_song(x)) } }
     for e in entries {
         let _ = a.meet(bloodbeat.sources.Song { id: e.id.clone(), title: e.title.clone(), artist: e.artist.clone(), isrc: e.isrc.clone(), artist_id: e.artist_id.clone(), artists: e.artists.clone(), album: e.album.clone(), record: e.record.clone(), cover: e.cover.clone(), ms: e.ms })
     }
     a.gather()
-    if !a.search_text.is_empty() { a.merge_hits() }
+    if !a.search_text.is_empty() { a.merge_hits(false) }
     a.lay()
 }
 
