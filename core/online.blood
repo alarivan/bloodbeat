@@ -273,10 +273,14 @@ fn App.sources_changed(mut a: App) {
         a.merge_hits()
     }
     let off: Vec<str> = []
+    let albums: Vec<Place> = []
     for p in a.pages.view_of() {
         if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) && s.trouble == "off" { off.push(id.clone()) }
+        // The rest of an album of the library may have come while its source was off.
+        if p.place is .Album(_) { albums.push(p.place.clone()) }
     }
     for id in off { a.ask_shelf(id) }
+    for place in albums { a.ask_whole(place) }
     a.lay_anew()
 }
 
@@ -296,8 +300,11 @@ fn App.end_of_search(mut a: App, dy: f32) -> bool {
     a.ask_more()
 }
 
-/// Whether a source's further songs did not come.
-fn App.missed(a: App) -> bool { a.batches.any({ b => !b.missed.is_empty() }) }
+/// Whether further songs of a source that is on did not come.
+fn App.missed(a: App) -> bool {
+    for b in a.batches { if !b.missed.is_empty() && a.batch_on(b) { return true } }
+    false
+}
 
 /// Asks the first source that has more for it.
 fn App.ask_more(mut a: App) -> bool {
@@ -305,8 +312,9 @@ fn App.ask_more(mut a: App) -> bool {
         let batch = a.batches.view_of()[i]
         if batch.more.is_empty() { continue }
         let q = bloodbeat.sources.Question { source: batch.source.clone(), what: "more", text: batch.more.clone(), addon: batch.addon.clone() }
-        a.batches[i].more = ""
+        // One switched off keeps what it has left to ask.
         if !hears(a, q) { continue }
+        a.batches[i].more = ""
         let n = a.question(move q)
         a.batches[i].n = n
         a.seeks = true
@@ -974,6 +982,14 @@ fn App.receive(mut a: App, n: u64, text: str) {
             a.forget({ u => u.addon is .Some(gone) && gone.1.addon.id == addon.id })
             a.wishes.push(.Keep)
             a.forget_catalogs(addon.id)
+            // With another address it may have what it had not.
+            let its = [k.clone() for k in a.shelves.keys_view() if bloodbeat.sources.eclipse.parts(k) is .Some((of, _)) && of == addon.id]
+            for key in its {
+                if a.shelves.remove(key) is .Some(s) {
+                    if s.trouble == "nothing" { s.trouble = "off" }
+                    a.shelves.insert(key.clone(), move s)
+                }
+            }
             a.home_laid_anew()
             a.sources_changed()
         } else { a.failed("No addon there") }
@@ -1000,8 +1016,8 @@ fn App.says(a: App, p: Page) -> str {
     if p.place is .Artist(_) || (a.artist_page(p.place) && !p.songs.is_empty()) { return "The rest of this artist could not be fetched." }
     if p.place is .Search && a.missed() { return "More songs could not be fetched." }
     if p.place is .Search && !p.songs.is_empty() { return "No source answered. This is what you have yourself." }
-    if p.place is .Home { return "What you play will stand here. Start with the music you have, or search online." }
     if p.place is .Library | .Home && a.reading == .Gone { return unreadable(a.folder) }
+    if p.place is .Home { return "What you play will stand here. Start with the music you have, or search online." }
     if p.place is .Library {
         return if a.reading == .Waiting { "" } else if a.folder.is_empty() { "Nothing here yet. Bloodbeat only sees the folder you choose." } else if a.reading == .Busy { "Reading ${a.folder}" } else if a.phone_count == 0 { "No music in ${a.folder}" } else { "Nothing here yet" }
     }
@@ -1017,7 +1033,7 @@ fn unreadable(folder: str) -> str { "Cannot read $folder. Was it moved, or its c
 
 /// What a tap can do about it, in words with a sign; no words when nothing can.
 fn App.remedy(a: App, p: Page) -> (str, Sign) {
-    if p.place is .Library && a.part == .Podcasts {
+    if p.place is .Cast(_) || (p.place is .Library && a.part == .Podcasts) {
         return if a.casts.folder.is_empty() { ("Choose a podcast folder", .Folder) } else if a.casts.gone { ("Choose it again", .Folder) } else { ("", .Folder) }
     }
     if p.place is .Library | .Home {
@@ -1045,7 +1061,7 @@ fn App.retry(mut a: App) {
     } else if place is .Artist(_) {
         a.ask_whole(place)
         a.repage(place, false)
-    } else { a.wishes.push(if a.part == .Podcasts { .AskPodcasts } else { .Ask }) }
+    } else { a.wishes.push(if a.part == .Podcasts || place is .Cast(_) { .AskPodcasts } else { .Ask }) }
 }
 
 fn App.set_option(mut a: App, value: Setting) {

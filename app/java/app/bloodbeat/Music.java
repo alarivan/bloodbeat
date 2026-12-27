@@ -2,6 +2,7 @@ package app.bloodbeat;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.UriPermission;
 import android.database.Cursor;
 import android.media.MediaMetadataRetriever;
@@ -53,6 +54,8 @@ final class Music {
 
     // On `thread` only: the folder, and what its files said of themselves, so that only a changed one is opened again.
     private static Uri of;
+    /** The chosen folder could not be read the last time it was looked into. */
+    private static boolean unreadable;
     private static Map<String, JSONObject> known = new ConcurrentHashMap<>();
 
     private record Found(String id, Uri uri, String name, String folder, long changed, String stamp, String beside) {}
@@ -91,9 +94,17 @@ final class Music {
 
     /** The chosen folder; null when none is. */
     static Uri tree(Context app) {
+        // The address is kept here: Android takes the leave away when the folder is renamed or deleted, and it must still
+        // be known that one was chosen.
+        SharedPreferences kept = app.getSharedPreferences("music", Context.MODE_PRIVATE);
+        String chosen = kept.getString("tree", null);
+        if (chosen != null) return Uri.parse(chosen);
+        // Chosen before the address was kept: the leave says which.
         Uri casts = Podcasts.tree(app);
-        return app.getContentResolver().getPersistedUriPermissions().stream().map(UriPermission::getUri)
+        Uri held = app.getContentResolver().getPersistedUriPermissions().stream().map(UriPermission::getUri)
                 .filter(u -> !u.equals(casts)).findFirst().orElse(null);
+        if (held != null) kept.edit().putString("tree", held.toString()).apply();
+        return held;
     }
 
     /** From now on the music comes from here, and from nowhere else. */
@@ -102,6 +113,7 @@ final class Music {
         // What was chosen last is what is meant: a podcast folder that holds all of it would leave no music to show.
         if (Podcasts.inside(app, tree, DocumentsContract.getTreeDocumentId(tree))) Podcasts.forget(app);
         resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        app.getSharedPreferences("music", Context.MODE_PRIVATE).edit().putString("tree", tree.toString()).apply();
         Uri casts = Podcasts.tree(app);
         for (UriPermission old : resolver.getPersistedUriPermissions()) {
             if (!old.getUri().equals(tree) && !old.getUri().equals(casts)) {
@@ -122,11 +134,14 @@ final class Music {
         if (!Objects.equals(tree, of)) {
             of = tree;
             known = tree == null ? new ConcurrentHashMap<>() : recall(app, tree);
+            unreadable = false;
         }
         // What has become the podcasts' is not shown even while the folder is read.
         boolean gone = tree != null && known.keySet().removeIf(id -> Podcasts.inside(app, tree, id.substring("phone:".length())));
         String name = tree == null ? "" : name(app, tree);
-        folder(name, tree != null);
+        // One that could not be read is said to be so until it has been.
+        if (unreadable) gone(name);
+        else folder(name, tree != null);
         tell(known, tree == null);
         if (tree == null) {
             file(app).delete();
@@ -136,8 +151,15 @@ final class Music {
         List<Found> files = list(app, tree, mine, unread);
         // A newer reading, or a folder that cannot be read: what was known stays, and the screen says which.
         if (files == null) {
-            if (mine == turn) Phone.tell(Phone.FOLDER, ("2" + name).getBytes(StandardCharsets.UTF_8));
+            if (mine == turn) {
+                unreadable = true;
+                gone(name);
+            }
             return;
+        }
+        if (unreadable) {
+            unreadable = false;
+            folder(name, true);
         }
         Map<String, JSONObject> now = new ConcurrentHashMap<>();
         List<Found> fresh = new ArrayList<>();
@@ -259,13 +281,22 @@ final class Music {
     }
 
     static String name(Context app, Uri tree) {
+        SharedPreferences names = app.getSharedPreferences("names", Context.MODE_PRIVATE);
         String id = DocumentsContract.getTreeDocumentId(tree);
         try (Cursor c = app.getContentResolver().query(DocumentsContract.buildDocumentUriUsingTree(tree, id), new String[] {Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
-            if (c != null && c.moveToNext() && c.getString(0) != null) return c.getString(0);
+            if (c != null && c.moveToNext() && c.getString(0) != null) {
+                names.edit().putString(tree.toString(), c.getString(0)).apply();
+                return c.getString(0);
+            }
         } catch (RuntimeException e) {
             // Its card is out.
         }
-        return id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
+        // What it was last called: the root of a stick has no name in its address.
+        return names.getString(tree.toString(), id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1));
+    }
+
+    private static void gone(String name) {
+        Phone.tell(Phone.FOLDER, ("2" + name).getBytes(StandardCharsets.UTF_8));
     }
 
     private static void folder(String name, boolean busy) {

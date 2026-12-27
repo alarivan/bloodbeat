@@ -162,6 +162,7 @@ fn App.let_go(mut a: App) {
 
 /// A sheet that takes the place of what is open, or comes up where nothing is.
 fn App.rise(mut a: App) {
+    a.moved_on()
     if !a.sheeted() || !a.open() { a.fold = Fold {} }
     a.fold.go(1.0, a.clock)
 }

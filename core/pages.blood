@@ -449,7 +449,7 @@ fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
     if !reset { for s in mut fresh.sects { for x in old.sects { if x.id == s.id && x.count > 0 && s.count > 0 { s.along = std.num.min<f32>(x.along, a.rail_end(s)) } } } }
     if old.to is .Some(to) {
         scroll_row(mut fresh, to.0, to.1)
-        if waiting(fresh) { fresh.to = .Some(to) }
+        if a.pending(fresh) { fresh.to = .Some(to) }
         return
     }
     // Where a catalogue adds songs, the first one on the screen stays where it is, whatever came above it.
@@ -627,6 +627,7 @@ fn App.turn_home(mut a: App) { a.restart(.All, .Home) }
 
 /// Begins anew with one of the places, at its start.
 fn App.restart(mut a: App, part: Part, place: Place) {
+    a.moved_on()
     a.shut_now()
     a.unroll = Unroll {}
     a.clear_search()

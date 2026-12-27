@@ -31,6 +31,7 @@ fn App.queue_rows(a: App, mut p: Page) {
 
 /// A song of the queue's page was tapped: what plays is only set going again, another is jumped to.
 fn App.queue_tap(mut a: App, i: u64) {
+    a.moved_on()
     if i == 0 {
         if a.paused { a.paused = false; a.wishes.push(.Toggle) }
         return

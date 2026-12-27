@@ -50,7 +50,9 @@ pub fn App.stand(mut a: App, data: str) {
 /// He did something before it was back there, or before a page had all it had: it stays where he has it.
 pub fn App.stay(mut a: App) {
     a.back = .None
-    for p in mut a.pages { p.to = .None }
+    // What he touches is the page on top: those under it still go where they were.
+    let n = a.pages.len()
+    if n > 0 { a.pages[n - 1].to = .None }
 }
 
 /// Goes back there once what the pages show has been told; to be tried after whatever is told. True when it went.
@@ -82,7 +84,7 @@ pub fn App.go_back(mut a: App) -> bool {
         if a.page_as(stop.place, stop.piece, stop.whole) is .Some(p) {
             scroll_row(mut p, stop.row, stop.into)
             // One still waiting for its source is too short yet: it goes there once that has answered.
-            if waiting(p) { p.to = .Some((stop.row, stop.into)) }
+            if a.pending(p) { p.to = .Some((stop.row, stop.into)) }
             a.pages[n] = move p
         }
     }
@@ -106,8 +108,12 @@ fn App.ready_for(a: App, s: Stood) -> bool {
     true
 }
 
-/// Whether more of the page is still to come from a source.
-fn waiting(p: Page) -> bool { p.rows.any({ r => r is .Wait || r is .Squares(_) }) }
+/// Whether more of the page is still to come from a source; one's own of an artist stands there before that has.
+fn App.pending(a: App, p: Page) -> bool {
+    if p.rows.any({ r => r is .Wait || r is .Squares(_) }) { return true }
+    if p.place is .Far(id) && a.shelves.get_view(id) is .Some(s) && s.waits { return true }
+    a.wholes.get_view(a.whole_key(p.place)) is .Some(w) && (w.n != 0 || w.asks != 0)
+}
 
 /// Scrolls to this row, so far past its top.
 fn scroll_row(mut p: Page, row: u64, into: i64) {

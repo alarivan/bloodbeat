@@ -912,3 +912,45 @@ test "a catalogue's artist with only similar ones, none of them playable, says w
     let p = a.pages.view_of()[top(a)]
     assert p.pieces.is_empty() && p.rows.contains(Row.Says) && a.says(p) == "No source that is on can play these."
 }
+
+test "further songs of a source are not lost by switching it off and on" {
+    let a = holding([])?
+    settled(mut a, true, "", [])
+    does(mut a, .Do(.Search))
+    seek(mut a, "venus")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:v", "Venus", "Bananarama", 1)], more: "next" })
+    a.kept.youtube = false
+    a.sources_changed()
+    a.batches[0].missed = "later"
+    assert !a.ask_more() && !a.missed()
+    a.batches[0].missed = ""
+    a.kept.youtube = true
+    a.sources_changed()
+    assert a.ask_more() && asked(a, "youtube", "more") != std.u64.MAX
+}
+
+test "an album of the library whose source was off when its rest came is asked again" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { next: 2, songs: [bloodbeat.sources.Song { id: "youtube:v", title: "Venus", artist: "Bananarama", album: "youtube:MPx", record: "Venus" }] }))
+    a.go(.Album("youtube:MPx"))
+    let n = asked(a, "youtube", "album")
+    assert n != std.u64.MAX
+    a.kept.youtube = false
+    a.sources_changed()
+    answer(mut a, n, bloodbeat.sources.Found { songs: [far("youtube:w", "Venus Two", "Bananarama", 1)] })
+    a.kept.youtube = true
+    a.sources_changed()
+    assert asked(a, "youtube", "album") != std.u64.MAX
+}
+
+test "an addon that had nothing is asked again once it is added again" {
+    let a = holding([])?
+    does(mut a, .Do(.Settings))
+    add_arch(mut a)
+    a.open_shelf(Shelf { id: "eclipse:arch:al1", kind: "album", name: "Empty" })
+    fails(mut a, asked(a, "eclipse", "album"), "nothing")
+    does(mut a, .Back)
+    add_arch(mut a)
+    a.open_shelf(Shelf { id: "eclipse:arch:al1", kind: "album", name: "Empty" })
+    assert asked(a, "eclipse", "album") != std.u64.MAX
+}

@@ -414,7 +414,7 @@ pub struct App {
     /// The removals before the one in `undo`, which its Undo brings back too; the oldest first.
     under: Vec<Undo> = []
     /// What could not be done, said once the way back that is up has gone.
-    after: Option<str> = .None
+    after: Vec<(str, str)> = []
     /// How far the card that says it is in from its edge of the screen: 0 is off it.
     card: Fold = Fold {}
 
@@ -447,8 +447,6 @@ pub fn App.new() -> App {
 }
 
 pub fn App.folder_is(mut a: App, name: str, busy: bool) {
-    // Looked into again, one that could not be read still cannot, until it is.
-    if busy && a.reading == .Gone && a.folder == name { return }
     a.folder = name.clone()
     a.reading = if busy { .Busy } else { .Done }
     // Where there is no music the pages say why. A name being typed stays.
@@ -506,6 +504,7 @@ pub fn App.typed(mut a: App) {
 
 /// He went on to something else: an artist's page still looked for does not come over it.
 fn App.moved_on(mut a: App) {
+    // Only going elsewhere counts, not a finger that scrolls or a button for what plays.
     if std.mem.replace<Option<u64>>(mut a.artist_question, .None) is .Some(n) { let _ = a.questions.remove(n) }
 }
 
@@ -515,7 +514,7 @@ pub fn App.answered(mut a: App, n: u64, answer: str) { a.receive(n, answer) }
 /// The song would not play: none of its questions had its sound, or what came could not be played. It has stopped there.
 pub fn App.silent(mut a: App, id: str) {
     let title = if a.places.lookup(id) is .Some(i) { a.tracks[i].title.clone() } else { "this song" }
-    a.failed("Could not play $title")
+    a.failed_song(id, "Could not play $title")
 }
 
 /// What the player is given for a song: its id when it is on the phone, else its `Order` as JSON.
@@ -574,6 +573,8 @@ pub fn App.now(mut a: App, now: Now) {
     let watched = a.watches()
     a.picture = now.picture
     if a.watches() != watched { a.lay() }
+    // It sounds after all: that it could not is not said any more.
+    if now.on && !now.waits { a.after.retain({ x => x.0 != now.id }) }
     a.cast_at(now)
     a.lasts(now)
     a.sounds(now)
@@ -618,7 +619,6 @@ fn App.part_done(a: App) -> f32 {
 
 /// A finger came down. True when all its movement is to be told, small and upwards too.
 pub fn App.down(mut a: App, y: f32) -> bool {
-    a.moved_on()
     a.y = y
     a.pulled = false
     a.pulls = ""
@@ -780,7 +780,7 @@ pub fn App.turn(mut a: App, on: bool) -> bool {
 /// Whether it has to be told of every frame.
 pub fn App.busy(a: App) -> bool {
     let waits = match a.finger { .On { .. } => true, .Holds { moved } => moved, _ => false }
-    waits || !a.fold.still() || !a.nav.still() || !a.swing.still() || a.swing.to != a.swing_to() || !a.glide.ways.is_empty() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || a.after.is_some() || a.type_at.is_some() || a.seeks || a.fetching() || a.waits || a.words_busy()
+    waits || !a.fold.still() || !a.nav.still() || !a.swing.still() || a.swing.to != a.swing_to() || !a.glide.ways.is_empty() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || !a.after.is_empty() || a.type_at.is_some() || a.seeks || a.fetching() || a.waits || a.words_busy()
 }
 
 /// A frame is due. `still`: the phone is set to move nothing. True when it has to be drawn anew.
@@ -842,8 +842,10 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
             anew = true
         }
     }
-    if a.after.is_some() && a.undo.is_none() && std.mem.replace<Option<str>>(mut a.after, .None) is .Some(says) {
-        a.failed(says)
+    if !a.after.is_empty() && a.undo.is_none() {
+        let next = a.after.view_of()[0].clone()
+        a.after.retain({ x => x.1 != next.1 })
+        a.failed_song(next.0, next.1)
         anew = true
     }
     anew
@@ -909,9 +911,15 @@ fn App.loosen(mut a: App) {
     }
 }
 
-/// Says what could not be done. It never takes a way back away: then it is said once that has gone.
-fn App.failed(mut a: App, says: str) {
-    if a.undoable() && a.card.to > 0.0 { a.after = .Some(says.clone()) } else { a.done(says, .None, .None) }
+/// Says what could not be done.
+fn App.failed(mut a: App, says: str) { a.failed_song("", says) }
+
+/// As `failed`, of the song `id`. It never takes a way back away, and under a sheet, where none can be read, not another
+/// failure either: then it is said in turn once those have gone.
+fn App.failed_song(mut a: App, id: str, says: str) {
+    if a.card.to > 0.0 && a.undo is .Some(u) && (a.undoable() || a.open()) {
+        if u.says != says && !a.after.any({ x => x.1 == says }) { a.after.push((id.clone(), says.clone())) }
+    } else { a.done(says, .None, .None) }
 }
 
 /// Says what was done, with a way back where there is one.
@@ -973,6 +981,7 @@ fn App.meant(a: App) -> Vec<u64> {
 
 /// Plays these tracks from the one at `from`.
 fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
+    a.moved_on()
     if songs.is_empty() { return }
     a.unawait()
     let place = a.top_place().to_owned()
@@ -1252,7 +1261,6 @@ impl ui.App<Msg> for App {
     fn draw(a: App, mut v: ui.View<Msg>) { screen(a, mut v) }
 
     fn on(mut a: App, msg: Msg, mut cmds: ui.Cmds<Msg>) {
-        a.moved_on()
         let typed = a.naming is .Some(_)
         let searched = a.top_place() is .Search
         match msg {
