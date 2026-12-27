@@ -141,6 +141,37 @@ test "a tap that leads on from Search takes the keyboard without losing the way 
     assert a.top_place() is .Search && !a.field_up
 }
 
+test "Search below brings the field back under the best match, not over it" {
+    let a = holding([own(i, "Song $i", "A", 1000) for i in 1..=8])?
+    settled(mut a, false, "", [])
+    // Low enough that what was found does not fit.
+    a.fit(412.0, 420.0, 40.0, 20.0)
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    a.keyboard_gone()
+    assert a.pages[top(a)].list.offset() > 0
+    does(mut a, .Do(.Search))
+    let n = top(a)
+    assert !a.pages[n].list.scroll_by(1.0e7)
+}
+
+test "an artist looked up from a recent album of an empty Search still opens when the keyboard goes" {
+    let a = holding([])?
+    settled(mut a, true, "", [])
+    a.kept.lately = [Late { id: "youtube:al", kind: "album", name: "Dummy", by: "Portishead" }]
+    does(mut a, .Do(.Search))
+    does(mut a, .Who(.Tile(0)))
+    a.keyboard_gone()
+    let n = asked(a, "youtube", "search")
+    assert a.top_place() is .Search && a.questions.contains(n)
+    // Asked for again meanwhile, its field goes when the answer leads on.
+    does(mut a, .Do(.Search))
+    answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UC1", name: "Portishead" }] })
+    assert a.top_place() is .Far(_) && !a.field_up
+    does(mut a, .Back)
+    assert a.top_place() is .Search && !a.field_up
+}
+
 /// The ids of the songs of page `n`, in the page's order.
 fn on_page(a: App, n: u64) -> Vec<str> {
     [if i == GONE { "gone" } else { a.tracks[i].id.clone() } for i in a.pages[n].songs]

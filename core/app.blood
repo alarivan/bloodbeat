@@ -453,14 +453,19 @@ pub fn App.on_field(a: App, y: f32) -> bool {
 fn App.field_is(mut a: App, up: bool) {
     if a.field_up == up { return }
     a.field_up = up
-    a.reroom()
+    // Coming, it takes its room under what stands at the end, the best match; going, what is at the top stays there.
+    if up { a.repage(.Search, false) } else { a.reroom() }
 }
 
-/// The keyboard was put away: the search's field goes with it, and with nothing typed there is nothing to stay for.
-pub fn App.keyboard_gone(mut a: App) {
-    if !a.field_up { return }
+/// The keyboard was put away: the search's field goes with it, and with nothing typed there is nothing to stay for. True
+/// when that left Search.
+pub fn App.keyboard_gone(mut a: App) -> bool {
+    if !a.field_up { return false }
     a.field_is(false)
-    if a.top_place() is .Search && a.query.value.trim().is_empty() { a.leave() }
+    // An artist being looked up has yet to be gone to from here; where there is none to go to, the page stays.
+    if !(a.top_place() is .Search) || !a.query.value.trim().is_empty() || a.artist_question is .Some(_) { return false }
+    a.leave()
+    true
 }
 
 /// The words in it changed.

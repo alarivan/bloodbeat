@@ -507,6 +507,8 @@ fn App.go(mut a: App, place: Place) {
     if a.orders { a.orders = false; a.lay() }
     let .Some(p) = a.page(place) else { return }
     if place is .Search { let _ = p.list.scroll_by(1.0e7) }
+    // An answer may lead on while the field is up.
+    a.field_up = false
     a.pages.push(move p)
     a.words_shown(place is .Words)
 }
