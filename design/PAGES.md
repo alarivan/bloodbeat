@@ -130,6 +130,10 @@ has nothing for is not there. It begins with Popular.
   Yours are all songs one has, eight of them until the rest is asked for, and under them the albums one has. A record one has songs
   of opens from one's own tile.
 - Play, Shuffle, Play next and Add to list are for the popular songs, and wait until these are there; but on Yours for those.
+- **What nothing that is on can play is not offered** (27 December 2026). A song from a catalogue (Deezer) is played by YouTube
+  Music, TorBox, or an addon that finds a song by its ISRC or names. With none of these on, its songs and records are not there,
+  here, on albums and in a catalog on Home; those like him stay only where one has songs of theirs; an artist with nothing left
+  says so. A song already in a playlist or saved stays.
 - While the rest is fetched its places breathe. When it could not be had only Yours is there, and under it that is said, with a button
   to try again.
 

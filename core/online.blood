@@ -75,6 +75,13 @@ fn hears(a: App, q: bloodbeat.sources.Question) -> bool {
 fn App.orders(a: App, id: str) -> str {
     if phone_id(id) || is_cast(id) { return id.clone() }
     let song = if a.places.lookup(id) is .Some(i) { a.tracks.view_of()[i].clone() } else { bloodbeat.sources.Song { id: id.clone(), title: "", artist: "" } }
+    let ask = a.sound_asks(song)
+    std.json.encode(bloodbeat.sources.Order { song: move song, ask: move ask })
+}
+
+/// Whom to ask for the sound of a song that is not on the phone, in that order.
+fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
+    let id = song.id
     let all: Vec<bloodbeat.sources.Question> = []
     // Elsewhere only a recording known by its names is looked for: never another one in its place.
     let named = !song.title.is_empty() && !song.artist.is_empty()
@@ -83,12 +90,36 @@ fn App.orders(a: App, id: str) -> str {
         all.push(bloodbeat.sources.Question { source: "torbox", what: "stream", song: .Some(song.clone()), key: a.kept.torbox.clone() })
     }
     if a.for_source("stream", id) is .Some(q) {
-        q.song = .Some(song.clone())
-        all.push(move q)
+        // An addon without `/stream` has only the address that came with the song.
+        if !(q.addon is .Some(x) && !x.plays && song.url.is_empty()) {
+            q.song = .Some(song.clone())
+            all.push(move q)
+        }
     }
     if named && a.kept.youtube && !id.starts_with("youtube:") { all.push(bloodbeat.sources.Question { source: "youtube", what: "stream", song: .Some(song.clone()) }) }
-    std.json.encode(bloodbeat.sources.Order { song: move song, ask: move all })
+    let own = if bloodbeat.sources.eclipse.parts(id) is .Some((of, _)) { of } else { "" }
+    for x in a.kept.addons {
+        if named && x.on && x.addon.id != own && (x.addon.resolves || (x.addon.isrcs && x.addon.plays && !song.isrc.is_empty())) {
+            all.push(bloodbeat.sources.Question { source: "eclipse", what: "stream", song: .Some(song.clone()), addon: .Some(x.addon.clone()) })
+        }
+    }
+    all
 }
+
+/// Whether anything that is on can be asked for this song's sound. What nothing can is not offered.
+fn App.playable(a: App, i: u64) -> bool {
+    let song = a.tracks.view_of()[i]
+    phone_id(song.id) || is_cast(song.id) || !a.sound_asks(song).is_empty()
+}
+
+fn App.offered(a: App, mut songs: Vec<u64>) { songs.retain({ i => i == GONE || a.playable(i) }) }
+
+/// A catalogue names songs and has no sound: whether anything that is on finds them elsewhere.
+fn App.finds_named(a: App) -> bool {
+    a.kept.youtube || !a.kept.torbox.is_empty() || a.kept.addons.any({ x => x.on && (x.addon.resolves || (x.addon.isrcs && x.addon.plays)) })
+}
+
+fn catalogue_id(id: str) -> bool { id.starts_with("deezer:") || id.starts_with("musicbrainz:") }
 
 /// Punctuation separates search words; marks do not make a different word.
 fn sound_word(text: str) -> str {
@@ -909,6 +940,8 @@ fn App.says(a: App, p: Page) -> str {
     if p.place is .Search && a.missed() { return "More songs could not be fetched." }
     if p.place is .Search && !p.songs.is_empty() { return "No source answered. This is what you have yourself." }
     if p.place is .Home { return "What you play will stand here. Start with the music you have, or search online." }
+    // A catalogue's page, come, with nothing that can be played.
+    if p.place is .Far(id) && catalogue_id(id) && !a.finds_named() && a.trouble_on(p).is_empty() { return "No source that is on can play these." }
     if p.place is .Library {
         return if a.reading == .Waiting { "" } else if a.folder.is_empty() { "Nothing here yet. Bloodbeat only sees the folder you choose." } else if a.reading == .Busy { "Reading ${a.folder}" } else if a.phone_count == 0 { "No music in ${a.folder}" } else { "Nothing here yet" }
     }

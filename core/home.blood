@@ -307,8 +307,10 @@ fn App.catalog_part(a: App, mut p: Page, key: str, row: bloodbeat.sources.eclips
         return a.rail(mut p, move part, move tiles)
     }
     let from = p.songs.len()
+    let songs = a.catalog_songs(c.songs)
+    if c.came && songs.is_empty() && !c.songs.is_empty() && c.more.is_empty() { return }
     if c.came {
-        for x in c.songs { p.songs.push(a.places.lookup(x) ?? GONE) }
+        for x in songs { p.songs.push(x) }
         p.runs.push((from, p.songs.len()))
         part.peek = .Covers(a.song_covers(p.songs[from..p.songs.len()]))
     }
@@ -320,17 +322,24 @@ fn App.catalog_part(a: App, mut p: Page, key: str, row: bloodbeat.sources.eclips
         } else if !c.came {
             if row.kind == "track" { for _n in 0..3 { p.rows.push(.Wait) } } else { p.rows.push(.Squares(3)) }
         } else {
-            let n = std.num.min<u64>(c.shown, c.songs.len())
+            let n = std.num.min<u64>(c.shown, songs.len())
             for x in from..from + n { p.rows.push(.Song(x)) }
-            if c.n != 0 { p.rows.push(.Wait) } else if n < c.songs.len() || !c.more.is_empty() { p.rows.push(.Longer(k)) }
+            if c.n != 0 { p.rows.push(.Wait) } else if n < songs.len() || !c.more.is_empty() { p.rows.push(.Longer(k)) }
         }
     }
     a.closes(mut p, i)
 }
 
+/// A catalog's songs that can be played.
+fn App.catalog_songs(a: App, ids: [str]) -> Vec<u64> {
+    let songs = [a.places.lookup(id) ?? GONE for id in ids]
+    a.offered(mut songs)
+    songs
+}
+
 /// What Show more says under the catalog at `k` of the page.
 fn App.longer_says(a: App, p: Page, k: u64) -> str {
-    let rest = if a.catalogs.get_view(p.catalogs[k]) is .Some(c) { c.songs.len().saturating_sub(c.shown) } else { 0 }
+    let rest = if a.catalogs.get_view(p.catalogs[k]) is .Some(c) { a.catalog_songs(c.songs).len().saturating_sub(c.shown) } else { 0 }
     if rest == 0 { "Show more" } else { "Show ${std.num.min<u64>(MORE, rest)} more" }
 }
 

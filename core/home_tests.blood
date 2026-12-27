@@ -504,3 +504,13 @@ test "an artist whose source is off cannot be held to play, and one known only b
     answer(mut a, asked(a, "youtube", "artist"), bloodbeat.sources.Found { songs: [far("youtube:n1", "One", "Named", 1000)] })
     assert a.queue == ["youtube:n1"]
 }
+
+test "a catalog whose songs nothing on can play is not offered" {
+    let a = at_home(made(2, 2))?
+    let listing = radio()
+    listing.plays = false
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, addons: [Source { addon: listing }] }))
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found {})
+    answer(mut a, row_asked(a, "catalog", "top"), bloodbeat.sources.Found { songs: far_songs("t", 0, 3) })
+    assert shown_in(a, "Top").is_empty() && !a.pages[0].sects.any({ s => s.name == "Top" })
+}

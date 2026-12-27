@@ -684,3 +684,81 @@ test "an addon added again while its removal can still be undone is there once" 
     does(mut a, .Undo)
     assert a.kept.addons.len() == 1
 }
+
+fn finder(id: str, resolves: bool, isrcs: bool) -> bloodbeat.sources.eclipse.Addon {
+    let x = addon(id)
+    x.resolves = resolves
+    x.isrcs = isrcs
+    x
+}
+
+fn asked_of(a: App, id: str) -> Vec<str> fails { std.json.Bad } {
+    let order = std.json.decode<bloodbeat.sources.Order>(a.line_for(id))?
+    [if q.addon is .Some(x) { x.id.clone() } else { q.source.clone() } for q in order.ask]
+}
+
+test "a song only a catalogue names is asked of the addons that can find one, after YouTube" {
+    let a = holding([])?
+    let songs: Vec<Entry> = [Entry { id: "deezer:1", title: "Creep", artist: "Radiohead", isrc: "GB1" }, Entry { id: "deezer:2", title: "Nude", artist: "Radiohead" }]
+    let kept = Kept { next: 2, youtube: false, lists: [Playlist { id: 1, name: "Mix", songs: move songs }], addons: [Source { addon: finder("names", true, false) }, Source { addon: finder("codes", false, true) }, Source { addon: addon("plain") }, Source { addon: finder("off", true, true), on: false }] }
+    let _ = a.recall(std.json.encode<Kept>(kept))
+    assert asked_of(a, "deezer:1")? == ["names", "codes"] && asked_of(a, "deezer:2")? == ["names"]
+    a.kept.youtube = true
+    assert asked_of(a, "deezer:1")? == ["youtube", "names", "codes"]
+}
+
+fn bjork_works(mut a: App) {
+    let records: Vec<bloodbeat.sources.Album> = [
+        bloodbeat.sources.Album { id: "deezer:1", title: "Post", artist: "Björk", year: 1995 }
+        bloodbeat.sources.Album { id: "deezer:2", title: "Homogenic", artist: "Björk", year: 1997 }
+    ]
+    let alike: Vec<bloodbeat.sources.Artist> = [bloodbeat.sources.Artist { id: "deezer:9", name: "Portishead" }]
+    let n = asked(a, "deezer", "works")
+    answer(mut a, n, bloodbeat.sources.Found { songs: [listing(10, "Hyperballad", "Björk"), listing(11, "Joga", "Björk")], albums: move records })
+    let n = asked(a, "deezer", "alike")
+    if n != std.u64.MAX { answer(mut a, n, bloodbeat.sources.Found { artists: move alike }) }
+}
+
+test "with nothing on that can play them, a catalogue's songs, records and artists are not offered" {
+    let song = own(1, "Jóga", "Björk", 180_000)
+    song.record = "Homogenic"
+    let a = holding([song])?
+    settled(mut a, false, "", [])
+    a.go(.Artist("Björk"))
+    bjork_works(mut a)
+    // His own copy of a popular song is still one of them, and his own album one of the albums.
+    assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums] && on_page(a, 1) == ["phone:1"]
+    does(mut a, .Piece(.Albums))
+    assert a.pages[1].tiles == [Tile.Album(0), .Gap]
+    does(mut a, .Piece(.Popular))
+    does(mut a, .Do(.Play))
+    assert a.queue == ["phone:1"]
+    // An addon that finds songs brings them all back.
+    a.kept.addons = [Source { addon: finder("names", true, false) }]
+    a.repage(.Artist("Björk"), false)
+    does(mut a, .Piece(.Albums))
+    assert a.pages[1].tiles.len() == 2 && a.pages[1].albums.len() == 2
+    does(mut a, .Piece(.Popular))
+    assert on_page(a, 1) == ["deezer:10", "phone:1"]
+}
+
+test "an album shows of the catalogue only what something on can play" {
+    let a = one_of_three()?
+    settled(mut a, false, "", [])
+    let n = asked(a, "deezer", "whole")
+    answer(mut a, n, bloodbeat.sources.Found { songs: [listing(10, "Hunter", "Björk"), listing(11, "Joga", "Björk"), listing(12, "Bachelorette", "Björk")] })
+    assert on_page(a, 1) == ["phone:1"]
+    a.kept.torbox = "k"
+    a.repage(a.pages[1].place.clone(), false)
+    assert on_page(a, 1) == ["deezer:10", "phone:1", "deezer:12"]
+}
+
+test "a catalogue's artist with nothing that can be played says why" {
+    let a = holding([])?
+    settled(mut a, false, "", [])
+    a.open_shelf(Shelf { id: "deezer:5", kind: "artist", name: "Björk" })
+    let n = asked(a, "deezer", "artist")
+    answer(mut a, n, bloodbeat.sources.Found { songs: [listing(10, "Hyperballad", "Björk")], albums: [bloodbeat.sources.Album { id: "deezer:1", title: "Post", artist: "Björk" }] })
+    let p = a.pages.view_of()[top(a)]
+    assert p.pieces.is_empty() && p.rows.contains(Row.Says) && a.says(p) == "No source that is on can play these."
+}

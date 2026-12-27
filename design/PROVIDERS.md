@@ -23,7 +23,8 @@ length beside the id. A cover is an address, on the phone or the web.
   first came out, since Deezer can give a reissue's date. Both are told the album's title and artist, including albums from the phone.
   Deezer also gives the whole track list of an album one has songs of, and an artist's top songs, albums, singles and EPs:
   it is told the album's title and artist, or the artist's name, when the page opens. Which songs one has is compared on the
-  phone and not sent. It has no sound for us: its songs are played by the sources that find one by its ISRC or names.
+  phone and not sent. It has no sound for us: its songs are played by the sources that find one by its ISRC or names:
+  TorBox, then YouTube Music, then each addon that is on and has resolve, or resolve-isrc with stream.
   An album saved from YouTube Music or an addon is asked for there, by its id.
 
 `desk.blood` takes each question to its source.
