@@ -69,6 +69,9 @@ pub enum Msg {
     Tile(u64)
     /// By its place in the tiles to add to.
     To(u64)
+    /// One of Recent, by its place in what is written down: a tap on its row, and its cross.
+    Recent(u64)
+    Unrecent(u64)
     /// More, or the three dots in the player: what it opens, and shuts again.
     Fold
     /// The arrow by what plays: the places go away, or come back.
@@ -149,6 +152,8 @@ pub enum Who {
     Head
     /// Under the album at this place in the page's tiles.
     Tile(u64)
+    /// Of the one at this place in Recent.
+    Recent(u64)
 }
 
 /// What the phone is to do, oldest first.
@@ -425,6 +430,9 @@ pub struct App {
     /// Where it is, down the screen, and across; that is set before anything is told of it.
     y: f32 = 0.0
     pub x: f32 = 0.0
+    /// How high the keyboard stood when it was last up, and when the rows of Recent are still again.
+    keys: f32 = 0.0
+    settles: u64 = 0
     /// Where a carried song was, and the playlists as they were then.
     carried: Option<(u64, Vec<Playlist>)> = .None
 
@@ -457,6 +465,8 @@ pub fn App.fit(mut a: App, width: f32, height: f32, top: f32, bottom: f32) {
     a.height = height
     a.top = top
     a.bottom = bottom
+    // As in `aside`: less than this is Android's own bar.
+    if bottom >= 96.0 { a.keys = bottom }
     // The keyboard covers the page; it need not move.
     if a.naming is .Some(_) && !first { return }
     a.lay()
@@ -1216,7 +1226,11 @@ impl ui.App<Msg> for App {
                     if i >= all.len() || all[i] == GONE { return }
                     if a.top_place() is .Queue { return a.queue_tap(i) }
                     // A found song plays alone, and so does an episode.
-                    if searched || is_cast(a.tracks[all[i]].id) { a.start([all[i]], 0) } else {
+                    if searched || is_cast(a.tracks[all[i]].id) {
+                        let song = all[i]
+                        a.start([song], 0)
+                        if searched { a.played_from_search(song) }
+                    } else {
                         // On Home only the rest of its catalog follows.
                         let run: (u64, u64) = (0, all.len())
                         for r in a.pages[a.pages.len() - 1].runs { if r.0 <= i && i < r.1 { run = r } }
@@ -1247,14 +1261,11 @@ impl ui.App<Msg> for App {
                             if x.id.is_empty() && !a.artists.any({ y => y.name == x.name }) { a.to_named(x) } else { let s = artist_shelf(x); a.follow(move s) }
                         }
                         .FarList(at) => { let s = list_shelf(p.lists[at]); a.follow(move s) }
-                        .Late(at) => {
-                            let x = a.kept.lately.view_of()[at]
-                            let s = Shelf { id: x.id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }
-                            a.follow(move s)
-                        }
                     }
                 }
             }
+            .Recent(at) => if a.open() { a.shut() } else if a.settled(at) { a.recent_tap(at) }
+            .Unrecent(at) => if a.open() { a.shut() } else if a.settled(at) { a.unrecent(at) }
             .To(i) => {
                 let .Some(p) = std.mem.replace<Option<Page>>(mut a.picking, .None) else { return }
                 match p.tiles[i] {
@@ -1417,6 +1428,7 @@ fn App.pictures_of(a: App, p: Page, mut out: Vec<str>) {
             }
             .Song(i) => if p.songs[i] != GONE && !a.album_page(p.place) { shows(mut out, .Row, a.tracks[p.songs[i]].cover) }
             .Best => if !p.artists.is_empty() { shows(mut out, .Round, p.artists[0].cover) }
+            .Recent { at, song } => shows(mut out, if a.kept.lately[at].kind == "artist" { .Round } else { .Row }, a.recent_cover(at, song))
             .Tiles { at, across } => for i in at..at + across { a.tile_pictures(p, i, mut out) }
             .Pick(i) => match p.tiles[i] {
                 .List(x) => for cover in a.list_covers(x) { shows(mut out, .Row, cover) }
@@ -1436,7 +1448,6 @@ fn App.tile_pictures(a: App, p: Page, i: u64, mut out: Vec<str>) {
         .FarAlbum(x) => shows(mut out, .Tile, p.albums[x].cover)
         .FarArtist(x) => shows(mut out, .Round, p.artists[x].cover)
         .FarList(x) => shows(mut out, .Tile, p.lists[x].cover)
-        .Late(x) => shows(mut out, if a.kept.lately[x].kind == "artist" { .Round } else { .Tile }, a.kept.lately[x].cover)
         _ => {}
     }
 }

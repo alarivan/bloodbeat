@@ -159,7 +159,6 @@ fn App.tile_cover(a: App, p: Page, t: Tile) -> str {
         .FarAlbum(x) => p.albums[x].cover.clone()
         .FarArtist(x) => p.artists[x].cover.clone()
         .FarList(x) => p.lists[x].cover.clone()
-        .Late(x) => a.kept.lately[x].cover.clone()
         .Gap | .New => ""
     }
 }

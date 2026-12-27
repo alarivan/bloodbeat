@@ -281,7 +281,7 @@ test "the player says where the sound came from, not where the song was found" {
     assert a.from() == "TorBox"
 }
 
-test "what is opened from search stands first among the last nine" {
+test "what is opened from search stands first among the last eight" {
     let a = holding([])?
     does(mut a, .Do(.Search))
     seek(mut a, "mix")
@@ -290,14 +290,14 @@ test "what is opened from search stands first among the last nine" {
         does(mut a, .Tile(tile_of(a, .FarList(i))))
         does(mut a, .Back)
     }
-    assert a.kept.lately.len() == 9 && a.kept.lately[0].id == "youtube:L9" && a.kept.lately[8].id == "youtube:L1"
+    assert a.kept.lately.len() == 8 && a.kept.lately[0].id == "youtube:L9" && a.kept.lately[7].id == "youtube:L2"
     does(mut a, .Wipe)
-    assert a.pages[top(a)].tiles.len() == 8 && a.pages[top(a)].tiles[0] == .Late(0) && a.wanted().contains("1https://covers/9")
+    assert recent(a).len() == 8 && recent(a)[7] == "Mix 9" && a.wanted().contains("0https://covers/9")
     a.wishes.clear()
-    does(mut a, .Tile(tile_of(a, .Late(7))))
-    assert a.kept.lately.len() == 9 && a.kept.lately[0].id == "youtube:L2" && a.wishes.contains(Wish.Keep)
+    does(mut a, .Recent(7))
+    assert a.kept.lately.len() == 8 && a.kept.lately[0].id == "youtube:L2" && a.wishes.contains(Wish.Keep)
     let b = App.new()
-    assert b.recall(a.written()) && b.kept.lately.len() == 9
+    assert b.recall(a.written()) && b.kept.lately.len() == 8
 }
 
 test "an album at a source waits, says when it did not come, asks again, and then plays" {

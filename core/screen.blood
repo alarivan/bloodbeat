@@ -203,6 +203,7 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Unreached(k) => says_row(a, mut v, p, r, "${if a.enabled_addon(p.catalogs[k]) is .Some(x) { x.name.clone() } else { "The addon" }} did not answer.", look)
         .Again(k) => button_row(a, mut v, p, r, "Try again", .Repeat, .Again(k), false, look)
         .Set(s) => setting_row(a, mut v, p, r, s, look)
+        .Recent { at, song } => recent_row(a, mut v, r, at, song, look)
         .Pick(_) => {}
     }
 }
@@ -496,15 +497,7 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
                                 v.text_box("number", "${if t.number > 0 && !whole { t.number } else { i + 1 }}", .Fixed(24.0), .Fixed(18.0), no)
                             }
                         }
-                    } else {
-                        v.stack("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v =>
-                            shot(a, mut v, .Row, t.cover, COVER, look)
-                            if lit {
-                                let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.6))) })
-                                v.col("plays", ui.Box { h: .Fill, align: .Center, justify: .Center, style: dark }) { mut v => sign_in(mut v, .Bars, 22.0, look.ink.lit) }
-                            }
-                        }
-                    }
+                    } else { row_cover(a, mut v, t.cover, lit, look) }
                     1 => v.col("words", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
                         line(mut v, "title", t.title, wide, 21.0, if lit { look.ink.lit } else { WHITE }, 16.0, ui.FACE_REGULAR)
                         // Less than 48 dp high, so that the name above still plays.
@@ -514,6 +507,17 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
                     _ => ending(a, mut v, p, i, t.title, look)
                 }
             }
+        }
+    }
+}
+
+/// A row's square cover, with three bars over it while its song plays.
+fn row_cover(a: App, mut v: ui.View<Msg>, cover: str, lit: bool, look: Look) {
+    v.stack("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v =>
+        shot(a, mut v, .Row, cover, COVER, look)
+        if lit {
+            let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.6))) })
+            v.col("plays", ui.Box { h: .Fill, align: .Center, justify: .Center, style: dark }) { mut v => sign_in(mut v, .Bars, 22.0, look.ink.lit) }
         }
     }
 }
@@ -592,11 +596,6 @@ fn tile(a: App, mut v: ui.View<Msg>, p: Page, k: u64, side: f32, tall: f32, look
                 let list = p.lists.view_of()[x]
                 framed(a, mut v, "art", .Tile, list.cover, side, look.square, look)
                 tile_words(mut v, list.name, list.by, false, side, look)
-            }
-            .Late(x) => {
-                let seen = a.kept.lately.view_of()[x]
-                if seen.kind == "artist" { round_cover(a, mut v, seen.cover, side, look) } else { framed(a, mut v, "art", .Tile, seen.cover, side, look.square, look) }
-                if seen.kind == "album" { album_words(mut v, seen.name, seen.by, k, side, look) } else { tile_words(mut v, seen.name, seen.by, false, side, look) }
             }
             .Gap => {}
         }

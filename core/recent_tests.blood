@@ -1,0 +1,144 @@
+namespace bloodbeat.core
+
+/// The names in Recent, from the top.
+fn recent(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in a.pages[a.pages.len() - 1].rows { if r is .Recent { at, .. } { out.push(a.kept.lately[at].name.clone()) } }
+    out
+}
+
+fn recent_at(a: App, name: str) -> u64 {
+    for i in 0..a.kept.lately.len() { if a.kept.lately[i].name == name { return i } }
+    std.u64.MAX
+}
+
+/// The place of the found song of this title.
+fn hit(a: App, title: str) -> u64 {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    for i in 0..p.songs.len() { if a.tracks[p.songs[i]].title == title { return i } }
+    std.u64.MAX
+}
+
+fn a_song(id: str, title: str, artist: str, ms: u64) -> Late {
+    Late { kind: "song", id: id.clone(), name: title.clone(), by: artist.clone(), song: .Some(Entry { id: id.clone(), title: title.clone(), artist: artist.clone(), ms }) }
+}
+
+/// `Joga` on the phone and `Teardrop` on YouTube, both found by one search.
+fn found_two() -> App fails { std.json.Bad } {
+    let a = holding([own(1, "Joga", "Bjork", 300_000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "o")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:x", "Teardrop", "Massive Attack", 330_000)] })
+    a
+}
+
+test "a song played from the results stands in Recent once, the newest nearest the thumb, and after a restart plays alone" {
+    let a = found_two()?
+    does(mut a, .Song(hit(a, "Joga")))
+    does(mut a, .Song(hit(a, "Teardrop")))
+    does(mut a, .Song(hit(a, "Joga")))
+    does(mut a, .Wipe)
+    assert recent(a) == ["Teardrop", "Joga"]
+    let b = App.new()
+    b.fit(412.0, 900.0, 40.0, 20.0)
+    assert b.recall(a.written())
+    let _ = b.music(json([own(1, "Joga", "Bjork", 300_000)]))?
+    does(mut b, .Do(.Search))
+    assert recent(b) == ["Teardrop", "Joga"]
+    does(mut b, .Recent(recent_at(b, "Teardrop")))
+    assert b.queue == ["youtube:x"] && b.top_place() is .Search && recent(b) == ["Joga", "Teardrop"]
+    // The rows moved: a second quick press does nothing.
+    does(mut b, .Recent(recent_at(b, "Joga")))
+    assert b.queue == ["youtube:x"]
+    later(mut b, 400)
+    does(mut b, .Recent(recent_at(b, "Joga")))
+    assert b.queue == ["phone:1"]
+}
+
+test "the cross takes a row out for good with no Undo, a second quick press takes no neighbour, and the last takes the part" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { lately: [Late { kind: "album", id: "youtube:$i", name: "A$i" } for i in 0..3] }))
+    does(mut a, .Do(.Search))
+    assert recent(a) == ["A2", "A1", "A0"]
+    a.wishes.clear()
+    does(mut a, .Unrecent(1))
+    assert recent(a) == ["A2", "A0"] && a.wishes.contains(Wish.Keep) && a.undo is .None
+    does(mut a, .Unrecent(1))
+    assert recent(a) == ["A2", "A0"]
+    later(mut a, 400)
+    does(mut a, .Unrecent(1))
+    later(mut a, 400)
+    does(mut a, .Unrecent(0))
+    assert recent(a).is_empty() && part_of(a, "Recent") == std.u64.MAX
+    let b = App.new()
+    assert b.recall(a.written()) && b.kept.lately.is_empty()
+}
+
+test "the phone's things and one recording from two sources stand once; two artists' songs of one title do not" {
+    let a = holding([])?
+    a.to_recent(Late { kind: "artist", id: "", name: "Massive Attack" })
+    a.to_recent(Late { kind: "album", id: "phone:Old/Mezzanine", name: "Mezzanine", by: "Massive Attack" })
+    a.to_recent(Late { kind: "artist", id: "", name: "Massive Attack" })
+    a.to_recent(Late { kind: "album", id: "phone:New/Mezzanine", name: "Mezzanine", by: "Massive Attack" })
+    assert [x.name.clone() for x in a.kept.lately] == ["Mezzanine", "Massive Attack"] && a.kept.lately[0].id == "phone:New/Mezzanine"
+    a.to_recent(a_song("youtube:x", "Teardrop", "Massive Attack", 330_000))
+    a.to_recent(a_song("eclipse:radio:t", "Teardrop", "Massive Attack", 331_000))
+    a.to_recent(a_song("youtube:y", "Teardrop", "Newton Faulkner", 240_000))
+    assert [x.id.clone() for x in a.kept.lately] == ["youtube:y", "eclipse:radio:t", "phone:New/Mezzanine", ""]
+}
+
+test "what 0.6 wrote loads: eight show, a cross lets no ninth in, and a song 0.6 wrote back without its details plays" {
+    let rows = std.text.join(["{\"kind\":\"album\",\"id\":\"youtube:$i\",\"name\":\"A$i\",\"by\":\"B\",\"cover\":\"\"}" for i in 0..9], ",")
+    let song = "{\"kind\":\"song\",\"id\":\"youtube:s\",\"name\":\"Teardrop\",\"by\":\"Massive Attack\",\"cover\":\"\"}"
+    let a = holding([])?
+    assert a.recall("{\"next\":1,\"lists\":[],\"songs\":[],\"albums\":[],\"artists\":[],\"lately\":[$song,$rows],\"youtube\":true,\"torbox\":\"\",\"addons\":[],\"similar\":false,\"shifts\":[],\"accent\":\"Blood\",\"sound_only\":false}")
+    does(mut a, .Do(.Search))
+    assert recent(a).len() == 8 && recent(a)[7] == "Teardrop"
+    does(mut a, .Recent(0))
+    assert a.queue == ["youtube:s"]
+    later(mut a, 400)
+    does(mut a, .Unrecent(1))
+    assert recent(a).len() == 7 && !recent(a).contains("A7")
+}
+
+test "a song that nothing on can play, or whose file is gone, is not shown but kept" {
+    let a = found_two()?
+    does(mut a, .Song(hit(a, "Teardrop")))
+    does(mut a, .Song(hit(a, "Joga")))
+    does(mut a, .Wipe)
+    a.kept.youtube = false
+    a.repage(.Search, false)
+    assert recent(a) == ["Joga"]
+    a.kept.youtube = true
+    a.repage(.Search, false)
+    assert recent(a) == ["Teardrop", "Joga"]
+    let _ = a.music(json([]))?
+    assert recent(a) == ["Teardrop"] && a.kept.lately.len() == 2
+}
+
+test "eight are kept, and as many as stand over the keyboard without scrolling where that is more, twelve at the most" {
+    for (height, keys, most) in [(900.0f32, 320.0f32, 8u64), (900.0, 100.0, 10), (1400.0, 300.0, 12)] {
+        let a = holding([])?
+        a.fit(412.0, height, 40.0, keys)
+        for i in 0..13 { a.to_recent(Late { kind: "album", id: "youtube:$i", name: "A$i" }) }
+        assert a.kept.lately.len() == most
+    }
+}
+
+test "only the cross, on the thumb's side, keeps the keyboard up" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { lately: [Late { kind: "album", id: "youtube:1", name: "A" }] }))
+    does(mut a, .Do(.Search))
+    a.fit(412.0, 900.0, 40.0, 320.0)
+    let rows = a.pages[a.pages.len() - 1].rows
+    let y: f32 = 0.0
+    for r in 0..rows.len() { if rows[r] is .Recent { .. } { y = row_top(a, r) + 30.0 } }
+    a.x = 412.0 - 28.0
+    assert a.on_cross(y)
+    a.x = 200.0
+    assert !a.on_cross(y)
+    a.x = 28.0
+    assert !a.on_cross(y)
+    a.kept.left = true
+    assert a.on_cross(y)
+}

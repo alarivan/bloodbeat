@@ -42,6 +42,8 @@ enum Row {
     Says
     Press
     Set(Setting)
+    /// Of Recent: its place in `Kept.lately`, and of a song where it is among the tracks.
+    Recent { at: u64, song: u64 }
     /// Of a catalog of Home, by its place in `Page.catalogs`: Show more, what is said when it did not come, and Try again.
     Longer(u64)
     Unreached(u64)
@@ -60,9 +62,9 @@ enum Row {
 @derive(Copy, Eq)
 pub enum Setting { Folder, Podcasts, YouTube, TorBox, NewAddon, Similar, LeftHand, Addon(u64) }
 
-/// Places in the app's lists; the far ones in the page's own, and `Late` in `Kept.lately`.
+/// Places in the app's lists; the far ones in the page's own.
 @derive(Copy, Eq)
-enum Tile { Gap, New, List(u64), Album(u64), Artist(u64), FarAlbum(u64), FarArtist(u64), FarList(u64), Late(u64) }
+enum Tile { Gap, New, List(u64), Album(u64), Artist(u64), FarAlbum(u64), FarArtist(u64), FarList(u64) }
 
 struct Page {
     place: Place
@@ -113,10 +115,7 @@ fn tiled(mut p: Page, move them: Vec<Tile>, across: u64) {
 
 fn App.search_rows(a: App, mut p: Page) {
     p.rows.push(.Title)
-    if a.search_text.is_empty() {
-        a.gridded(mut p, Sect { id: "search:late", name: "Recent", piled: true }, [Tile.Late(i) for i in 0..std.num.min<u64>(8, a.kept.lately.len())], 4)
-        return
-    }
+    if a.search_text.is_empty() { return a.recent_part(mut p) }
     // Every hit was met, so it has its place.
     p.songs = [a.places.lookup(s.id) ?? GONE for s in a.hits.songs]
     p.albums = a.hits.albums.clone()
@@ -323,7 +322,7 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Title => a.top + 70.0
         .Head => a.head_tall(p.place)
         .About(tall) => tall.to_f32()
-        .Song(_) => ROW
+        .Song(_) | .Recent { .. } => ROW
         .Tiles { across, .. } | .Squares(across) => a.side(across) + NAME + WHOSE + UNDER
         .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else { SECT }
         .Rail(i) => p.sects[i].wide + RAIL
