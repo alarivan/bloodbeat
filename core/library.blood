@@ -108,6 +108,7 @@ pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
     a.search_words.clear()
     a.isrcs = Map.new()
     a.names = Map.new()
+    a.twins = Map.new()
     for t in tracks { if phone_id(t.id) { let _ = a.meet(t) } }
     a.phone_count = a.tracks.len()
     for i in phone..old.len() { let _ = a.meet(old.view_of()[i]) }
@@ -149,6 +150,11 @@ fn App.meet(mut a: App, t: bloodbeat.sources.Song) -> u64 {
         if !t.isrc.is_empty() && !a.isrcs.contains(t.isrc) { a.isrcs.insert(t.isrc.clone(), i) }
         let name = name_key(t.title, t.artist)
         if !a.names.contains(name) { a.names.insert(move name, i) }
+        else {
+            let others: Vec<u64> = a.twins.remove(name) ?? []
+            others.push(i)
+            a.twins.insert(move name, move others)
+        }
     }
     a.search_words.push(sound_word("${t.title} ${t.artist} ${t.record}"))
     a.tracks.push(t.clone())
@@ -238,7 +244,24 @@ fn App.find(a: App, e: Entry) -> u64 {
     let tracks = a.tracks.view_of()
     if a.places.lookup(e.id) is .Some(i) && tracks[i].title == e.title && tracks[i].artist == e.artist { return i }
     if !e.isrc.is_empty() && a.isrcs.lookup(e.isrc) is .Some(i) { return i }
-    a.names.lookup(name_key(e.title, e.artist)) ?? GONE
+    let name = name_key(e.title, e.artist)
+    let .Some(first) = a.names.lookup(name) else { return GONE }
+    let .Some(others) = a.twins.get_view(name) else { return first }
+    // Several go by that name: the record, then the nearest length, tell which is meant, and none is better than a wrong one.
+    let best = GONE
+    let off = std.u64.MAX
+    for k in 0..others.len() + 1 {
+        let i = if k == 0 { first } else { others[k - 1] }
+        let t = a.tracks.view_of()[i]
+        // A file encoded anew is a little longer or shorter; a length that is not known says nothing.
+        if t.record != e.record || !bloodbeat.sources.deezer.near(t.ms, e.ms) { continue }
+        let by = std.num.max<u64>(t.ms, e.ms) - std.num.min<u64>(t.ms, e.ms)
+        if by < off {
+            best = i
+            off = by
+        }
+    }
+    best
 }
 
 /// The title's length keeps one title and artist from reading as another.

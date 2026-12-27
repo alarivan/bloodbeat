@@ -75,6 +75,13 @@ fn hears(a: App, q: bloodbeat.sources.Question) -> bool {
 fn App.orders(a: App, id: str) -> str {
     if phone_id(id) || is_cast(id) { return id.clone() }
     let song = if a.places.lookup(id) is .Some(i) { a.tracks.view_of()[i].clone() } else { bloodbeat.sources.Song { id: id.clone(), title: "", artist: "" } }
+    let ask = a.sound_asks(song)
+    std.json.encode(bloodbeat.sources.Order { song: move song, ask: move ask })
+}
+
+/// Whom to ask for the sound of a song that is not on the phone, in that order.
+fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
+    let id = song.id
     let all: Vec<bloodbeat.sources.Question> = []
     // Elsewhere only a recording known by its names is looked for: never another one in its place.
     let named = !song.title.is_empty() && !song.artist.is_empty()
@@ -83,12 +90,46 @@ fn App.orders(a: App, id: str) -> str {
         all.push(bloodbeat.sources.Question { source: "torbox", what: "stream", song: .Some(song.clone()), key: a.kept.torbox.clone() })
     }
     if a.for_source("stream", id) is .Some(q) {
-        q.song = .Some(song.clone())
-        all.push(move q)
+        // An addon without `/stream` has only the address that came with the song.
+        if !(q.addon is .Some(x) && !x.plays && song.url.is_empty()) {
+            q.song = .Some(song.clone())
+            all.push(move q)
+        }
     }
     if named && a.kept.youtube && !id.starts_with("youtube:") { all.push(bloodbeat.sources.Question { source: "youtube", what: "stream", song: .Some(song.clone()) }) }
-    std.json.encode(bloodbeat.sources.Order { song: move song, ask: move all })
+    let own = if bloodbeat.sources.eclipse.parts(id) is .Some((of, _)) { of } else { "" }
+    for x in a.kept.addons {
+        if named && x.on && x.addon.id != own && (x.addon.resolves || (x.addon.isrcs && x.addon.plays && !song.isrc.is_empty())) {
+            all.push(bloodbeat.sources.Question { source: "eclipse", what: "stream", song: .Some(song.clone()), addon: .Some(x.addon.clone()) })
+        }
+    }
+    all
 }
+
+/// Whether anything that is on can be asked for this song's sound. What nothing can is not offered.
+fn App.playable(a: App, i: u64) -> bool {
+    let song = a.tracks.view_of()[i]
+    phone_id(song.id) || is_cast(song.id) || !a.sound_asks(song).is_empty()
+}
+
+/// A source's answer brought a source: all pages are laid anew, and a song's open menu stays with its song.
+fn App.lay_anew(mut a: App) {
+    let place = a.top_place().to_owned()
+    a.repage(place, false)
+    a.lay()
+}
+
+/// Takes out what cannot be played; what was saved stays.
+fn App.offered(a: App, mut songs: Vec<u64>) {
+    songs.retain({ i => i == GONE || a.playable(i) || a.kept.songs.any({ s => s.id == a.tracks[i].id }) })
+}
+
+/// A catalogue names songs and has no sound: whether anything that is on finds them elsewhere.
+fn App.finds_named(a: App) -> bool {
+    a.kept.youtube || !a.kept.torbox.is_empty() || a.kept.addons.any({ x => x.on && (x.addon.resolves || (x.addon.isrcs && x.addon.plays)) })
+}
+
+fn catalogue_id(id: str) -> bool { id.starts_with("deezer:") || id.starts_with("musicbrainz:") }
 
 /// Punctuation separates search words; marks do not make a different word.
 fn sound_word(text: str) -> str {
@@ -870,6 +911,8 @@ fn App.receive(mut a: App, n: u64, text: str) {
         if answer.trouble.is_empty() || answer.trouble == "offline" {
             a.kept.torbox = q.key.clone()
             a.wishes.push(.Keep)
+            // What the pages offer goes by the sources that are on: each change of those lays them anew.
+            a.lay_anew()
         } else { a.done("That key does not work", .None, .None) }
         return
     }
@@ -879,10 +922,12 @@ fn App.receive(mut a: App, n: u64, text: str) {
             let at = a.kept.addons.len()
             for i in 0..a.kept.addons.len() { if a.kept.addons[i].addon.id == addon.id { at = i } }
             if at < a.kept.addons.len() { a.kept.addons[at] = Source { addon: addon.clone() } } else { a.kept.addons.push(Source { addon: addon.clone() }) }
+            // It is here again: bringing back the one removed would list it twice.
+            a.forget({ u => u.addon is .Some(gone) && gone.1.addon.id == addon.id })
             a.wishes.push(.Keep)
             a.forget_catalogs(addon.id)
             a.home_laid_anew()
-            a.repage(.Settings, false)
+            a.lay_anew()
         } else { a.done("No addon there", .None, .None) }
         return
     }
@@ -900,6 +945,7 @@ fn App.trouble_on(a: App, p: Page) -> str {
 }
 
 fn App.says(a: App, p: Page) -> str {
+    if p.unplayable { return "No source that is on can play these." }
     if p.place is .Cast(_) || (p.place is .Library && a.part == .Podcasts) { return a.cast_says() }
     if p.place is .List(_) { return "Add songs from the dots beside them." }
     if p.place is .Artist(_) && p.piece == .Similar { return "Similar artists could not be fetched." }
@@ -954,10 +1000,10 @@ fn App.set_option(mut a: App, value: Setting) {
     match value {
         .Folder => a.wishes.push(.Ask)
         .Podcasts => a.wishes.push(.AskPodcasts)
-        .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep) }
+        .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep); a.lay() }
         .Similar => a.act(.Continue)
         .LeftHand => { a.kept.left = !a.kept.left; a.wishes.push(.Keep) }
-        .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep) }
+        .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep); a.lay() }
         .TorBox | .NewAddon => {
             a.field.set("", 0, 0)
             a.rise()
@@ -970,7 +1016,7 @@ fn App.submit_source(mut a: App, what: Typing, text: str) {
     if what == .Key {
         if a.key_question is .Some(n) { let _ = a.questions.remove(n); a.key_question = .None }
         if text.is_empty() {
-            if !a.kept.torbox.is_empty() { a.kept.torbox = ""; a.wishes.push(.Keep) }
+            if !a.kept.torbox.is_empty() { a.kept.torbox = ""; a.wishes.push(.Keep); a.lay() }
         } else {
             let n = a.question(bloodbeat.sources.Question { source: "torbox", what: "check", key: text.clone() })
             a.key_question = .Some(n)

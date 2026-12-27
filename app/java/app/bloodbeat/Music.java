@@ -42,6 +42,8 @@ final class Music {
     private static final Handler main = new Handler(Looper.getMainLooper());
     /** What goes to Blood of a song; the rest is for here. */
     private static final String[] TOLD = {"id", "title", "artist", "album", "record", "cover", "number", "year", "ms", "added"};
+    /** Raised when `tags` reads a file otherwise than before, so that all are read once more. 2: no year from a copy's date. */
+    private static final int READ = 2;
     /** The songs as the player takes them, by their ids. */
     private static volatile Map<String, MediaItem> songs = Map.of();
     /** A newer reading ends the one before it. */
@@ -124,17 +126,25 @@ final class Music {
         }
         for (String folder : unread) known.forEach((id, old) -> { if (id.startsWith("phone:" + folder + "/")) now.put(id, old); });
         boolean changed = gone || !fresh.isEmpty() || now.size() != known.size();
+        Map<String, JSONObject> before = known;
         known = now;
         ExecutorService readers = Executors.newFixedThreadPool(4);
         for (Found f : fresh) readers.execute(() -> { if (mine == turn) now.put(f.id, tags(app, f)); });
         readers.shutdown();
         try {
             // Songs show as they are read, ever less often: each time the whole library is laid out anew.
-            for (long wait = 1; !readers.awaitTermination(wait, TimeUnit.SECONDS) && mine == turn; wait *= 2) tell(now, false);
+            // Until all are read, what was there stays: a moved or changed file is not gone because it is still to be read.
+            for (long wait = 1; !readers.awaitTermination(wait, TimeUnit.SECONDS) && mine == turn; wait *= 2) {
+                Map<String, JSONObject> shown = new HashMap<>(before);
+                shown.putAll(now);
+                tell(shown, false);
+            }
             readers.awaitTermination(1, TimeUnit.MINUTES);
         } catch (InterruptedException e) {
             throw new AssertionError(e);
         }
+        // Cut short: the reading that follows starts from what was there, too.
+        if (mine != turn) before.forEach(now::putIfAbsent);
         if (changed) keep(app, tree, now);
         if (mine != turn) return;
         tell(now, true);
@@ -192,7 +202,9 @@ final class Music {
             by = text(r, MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST);
             number = number(text(r, MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER), 3);
             year = number(text(r, MediaMetadataRetriever.METADATA_KEY_YEAR), 4);
-            if (year == 0) year = number(text(r, MediaMetadataRetriever.METADATA_KEY_DATE), 4);
+            String date = text(r, MediaMetadataRetriever.METADATA_KEY_DATE);
+            // Where an MP4 has no date tag, Android gives the time the file was written, in this shape: not the record's year.
+            if (year == 0 && !date.matches("\\d{8}T\\d{6}(\\.\\d+)?Z")) year = number(date, 4);
             ms = number(text(r, MediaMetadataRetriever.METADATA_KEY_DURATION), 12);
             if (r.getEmbeddedPicture() != null) art = Covers.in(f.uri);
         } catch (IOException | RuntimeException e) {
@@ -281,7 +293,13 @@ final class Music {
             JSONObject kept = new JSONObject(new String(file(app).readFully(), StandardCharsets.UTF_8));
             if (!kept.getString("folder").equals(tree.toString())) return all;
             JSONArray list = kept.getJSONArray("songs");
-            for (int i = 0; i < list.length(); i++) all.put(list.getJSONObject(i).getString("id"), list.getJSONObject(i));
+            boolean old = kept.optInt("read") < READ;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject song = list.getJSONObject(i);
+                // Read by rules that have changed since: shown as it was until its file is read again.
+                if (old) song.put("stamp", "");
+                all.put(song.getString("id"), song);
+            }
         } catch (IOException | JSONException e) {
             // Nothing yet: the files are read again.
         }
@@ -293,7 +311,8 @@ final class Music {
         FileOutputStream out = null;
         try {
             out = file.startWrite();
-            out.write(new JSONObject().put("folder", tree.toString()).put("songs", new JSONArray(all.values())).toString().getBytes(StandardCharsets.UTF_8));
+            out.write(new JSONObject().put("folder", tree.toString()).put("read", READ).put("songs", new JSONArray(all.values())).toString()
+                    .getBytes(StandardCharsets.UTF_8));
             file.finishWrite(out);
         } catch (IOException | JSONException e) {
             Log.w("bloodbeat", "what the files say was not kept", e);

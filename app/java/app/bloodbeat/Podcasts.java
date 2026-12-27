@@ -14,6 +14,7 @@ import android.provider.DocumentsContract.Document;
 import android.util.AtomicFile;
 import android.util.Log;
 
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
@@ -62,6 +63,38 @@ final class Podcasts {
     private static volatile Map<String, Long> lengths = Map.of();
     /** Where each was left, or {@link Rules#HEARD}; loaded when first asked for. */
     private static Map<String, Long> marks;
+    /**
+     * The file's size when its mark was made: another size is another recording under that name, which the mark is not for.
+     * Beside the marks, so that an older build still reads them. Loaded with them.
+     */
+    private static Map<String, Long> markedSizes;
+    private static volatile Map<String, Long> sizes = Map.of();
+    /**
+     * The episode the player holds, its file's size when it took it and its length as the player has it, 0 until then:
+     * another may stand under its name by now.
+     */
+    private static String held;
+    private static Long heldSize;
+    private static long heldLength;
+
+    /** As it is now, which the last reading of the folder may not know; else as that had it. */
+    private static Long size(Context app, MediaItem item) {
+        Uri file = item.localConfiguration.uri;
+        // Asked on the main thread, so only of the phone's own storage: another provider may take as long as its network.
+        if ("com.android.externalstorage.documents".equals(file.getAuthority())) {
+            try (Cursor c = app.getContentResolver().query(file, new String[] {Document.COLUMN_SIZE}, null, null, null)) {
+                if (c != null && c.moveToNext() && !c.isNull(0)) return c.getLong(0);
+            } catch (RuntimeException e) {
+                // Gone, or its card is out: it will not play either.
+            }
+        }
+        return sizes.get(item.mediaId);
+    }
+
+    /** The size of the file a mark of {@code id} is made in: of the one the player holds, else of the one there. */
+    private static Long sizeOf(String id) {
+        return id.equals(held) && heldSize != null ? heldSize : sizes.get(id);
+    }
 
     private record Dir(String id, String name, String within) {}
 
@@ -251,6 +284,16 @@ final class Podcasts {
         Map<String, String> names = new HashMap<>();
         Map<String, MediaItem> found = new HashMap<>();
         Map<String, Long> times = new HashMap<>();
+        Map<String, Long> big = new HashMap<>();
+        boolean adopted = false;
+        for (Episode e : episodes) {
+            long size = Long.parseLong(e.stamp.substring(e.stamp.indexOf(' ') + 1));
+            big.put(e.id, size);
+            // A mark from before sizes were kept is taken to be of the file that is there now.
+            if (marks.containsKey(e.id)) adopted |= markedSizes.putIfAbsent(e.id, size) == null;
+        }
+        sizes = big;
+        if (adopted) writeMarks(app);
         String all;
         try {
             JSONArray in = new JSONArray(), list = new JSONArray();
@@ -261,7 +304,7 @@ final class Podcasts {
             for (Episode e : episodes) {
                 Length known = measured.get(e.id);
                 long ms = known != null && known.stamp.equals(e.stamp) ? known.ms : 0;
-                long mark = marks.getOrDefault(e.id, 0L);
+                long mark = mark(app, e.id, sizes.get(e.id));
                 times.put(e.id, ms);
                 list.put(new JSONObject().put("id", e.id).put("title", e.title).put("dir", e.dir).put("ms", ms)
                         .put("at", Math.max(0, mark)).put("heard", mark == Rules.HEARD));
@@ -331,19 +374,31 @@ final class Podcasts {
 
     private static synchronized Map<String, Long> marks(Context app) {
         if (marks != null) return marks;
-        marks = new ConcurrentHashMap<>();
+        markedSizes = numbers(app, "sizes.json");
+        marks = numbers(app, "positions.json");
+        return marks;
+    }
+
+    private static Map<String, Long> numbers(Context app, String name) {
+        Map<String, Long> all = new ConcurrentHashMap<>();
         try {
-            JSONObject kept = new JSONObject(new String(file(app, "positions.json").readFully(), StandardCharsets.UTF_8));
+            JSONObject kept = new JSONObject(new String(file(app, name).readFully(), StandardCharsets.UTF_8));
             for (Iterator<String> ids = kept.keys(); ids.hasNext(); ) {
                 String id = ids.next();
-                marks.put(id, kept.getLong(id));
+                all.put(id, kept.getLong(id));
             }
         } catch (FileNotFoundException e) {
             // Nothing was heard yet.
         } catch (IOException | JSONException e) {
-            Log.w("bloodbeat", "positions not read", e);
+            Log.w("bloodbeat", name + " not read", e);
         }
-        return marks;
+        return all;
+    }
+
+    /** Where it was left, or {@link Rules#HEARD}; 0 when that was in another file of this name. */
+    private static long mark(Context app, String id, Long is) {
+        Long mark = marks(app).get(id), of = markedSizes.get(id);
+        return mark == null || of != null && is != null && !of.equals(is) ? 0 : mark;
     }
 
     /** One write waits at the most, and takes what is there when its turn comes: the newest wins. */
@@ -352,16 +407,20 @@ final class Podcasts {
         writer.execute(() -> {
             due.set(false);
             write(file(app, "positions.json"), new JSONObject(marks(app)).toString());
+            write(file(app, "sizes.json"), new JSONObject(markedSizes).toString());
         });
     }
 
     /** The episode was left at {@code ms}, or {@code ended}. */
     private static void left(String id, long ms, long length, boolean ended) {
         Map<String, Long> all = marks(app);
-        long before = all.getOrDefault(id, 0L), now = Rules.mark(before, ms, length, ended);
+        Long size = sizeOf(id);
+        long before = mark(app, id, size), now = Rules.mark(before, ms, length, ended);
         if (now == before) return;
         if (now == 0) all.remove(id);
         else all.put(id, now);
+        if (now == 0 || size == null) markedSizes.remove(id);
+        else markedSizes.put(id, size);
         writeMarks(app);
     }
 
@@ -390,7 +449,7 @@ final class Podcasts {
             @Override public void onPositionDiscontinuity(Player.PositionInfo from, Player.PositionInfo to, int reason) {
                 if (!cast(from.mediaItem)) return;
                 String id = from.mediaItem.mediaId;
-                long length = lengths.getOrDefault(id, 0L);
+                long length = id.equals(held) ? heldLength : lengths.getOrDefault(id, 0L);
                 if (!Objects.equals(from.windowUid, to.windowUid)) {
                     left(id, from.positionMs, length, reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION);
                 } else if (reason == Player.DISCONTINUITY_REASON_SEEK) left(id, to.positionMs, length, false);
@@ -399,9 +458,18 @@ final class Podcasts {
             // After the one before it was written down, and before anything is said of this one.
             @Override public void onMediaItemTransition(MediaItem item, int reason) {
                 player.setPauseAtEndOfMediaItems(cast(item));
+                held = cast(item) ? item.mediaId : null;
+                heldSize = held == null ? null : size(app, item);
+                heldLength = 0;
                 if (!cast(item)) return;
-                long at = marks(app).getOrDefault(item.mediaId, 0L);
+                long at = mark(app, item.mediaId, heldSize);
                 if (at > 0) player.seekTo(at);
+            }
+
+            // After the others, so that a change of items is written down with the length of the one left.
+            @Override public void onEvents(Player p, Player.Events events) {
+                MediaItem now = p.getCurrentMediaItem();
+                if (now != null && now.mediaId.equals(held) && p.getDuration() != C.TIME_UNSET) heldLength = p.getDuration();
             }
 
             @Override public void onIsPlayingChanged(boolean playing) {
@@ -445,6 +513,7 @@ final class Podcasts {
             return;
         }
         marks(app).remove(id);
+        markedSizes.remove(id);
         writeMarks(app);
         episodes.removeIf(e -> e.id.equals(id));
         main.post(() -> read(app));

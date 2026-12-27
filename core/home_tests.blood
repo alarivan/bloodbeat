@@ -504,3 +504,29 @@ test "an artist whose source is off cannot be held to play, and one known only b
     answer(mut a, asked(a, "youtube", "artist"), bloodbeat.sources.Found { songs: [far("youtube:n1", "One", "Named", 1000)] })
     assert a.queue == ["youtube:n1"]
 }
+
+test "a catalog whose songs nothing on can play is not offered" {
+    let a = at_home(made(2, 2))?
+    let listing = radio()
+    listing.plays = false
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, addons: [Source { addon: listing }] }))
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found {})
+    answer(mut a, row_asked(a, "catalog", "top"), bloodbeat.sources.Found { songs: far_songs("t", 0, 3) })
+    assert shown_in(a, "Top").is_empty() && !a.pages[0].sects.any({ s => s.name == "Top" })
+}
+
+test "Show more of a catalog with songs that cannot be played asks for the rest once all that can are shown" {
+    let a = at_home(made(2, 2))?
+    let some = radio()
+    some.plays = false
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, addons: [Source { addon: some }] }))
+    answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found {})
+    answer(mut a, row_asked(a, "catalog", "top"), bloodbeat.sources.Found {})
+    // Eight of thirty came with their sound's address.
+    let songs = far_songs("h", 0, 30)
+    for i in 0..8 { songs[i].url = "https://radio.example/$i.mp3" }
+    answer(mut a, row_asked(a, "catalog", "hits"), bloodbeat.sources.Found { songs: move songs, more: "100:hits" })
+    folds(mut a, "Hits")
+    does(mut a, .Longer(0))
+    assert a.pages[0].songs.len() == 8 && row_asked(a, "more", "100:hits") != std.u64.MAX
+}

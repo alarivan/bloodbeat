@@ -230,3 +230,17 @@ test "a failure has its mark and six seconds; a note has none" {
     a.words_shift(true)
     assert shown(a) == "Lyrics 0.5 s later" && !a.card_failed()
 }
+
+test "a refused deletion does not take the way back from a removal before it" {
+    let a = casting("Show")?
+    with_list(mut a, [0, 1])
+    open_list(mut a, 0)
+    on_held(mut a, 1, .Remove)
+    a.go(.Cast("Show"))
+    does(mut a, .Erase(place_of(a, "cast:Show/Ep 9")))
+    assert shown(a) == "2 removed"
+    a.refused("cast:Show/Ep 9")
+    assert listed(a) == ["season 9/1", "Season 10/1", "Ep 9", "Ep 10"] && a.undoable() && shown(a) == "Removed"
+    does(mut a, .Undo)
+    assert a.kept.lists[0].songs.len() == 2
+}

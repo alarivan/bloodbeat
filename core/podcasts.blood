@@ -187,8 +187,8 @@ pub fn App.refused(mut a: App, id: str) {
     a.lay()
     if a.card.to == 0.0 { a.say(.None) }
     a.forget({ u => u.erased is .Some(its) && its == id })
-    // The way back from a later deletion is not given up for this.
-    if a.undo is .Some(u) && (u.erased is .Some(_) || a.under.any({ x => x.erased is .Some(_) })) { return }
+    // The way back from other removals is not given up for this.
+    if a.undo is .Some(u) && u.takes { return }
     a.done("Could not be deleted", .None, .None)
 }
 

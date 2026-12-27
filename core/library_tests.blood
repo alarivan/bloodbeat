@@ -348,3 +348,40 @@ test "several artists of one song are offered where the menu is, and the choice 
     does(mut a, .To(tile_to(a, .FarArtist(1))))
     assert a.top_place() is .Artist("Artist 0")
 }
+
+test "a moved song is not taken for another copy of its title and artist" {
+    let songs = made(1, 3)
+    songs[0] = bloodbeat.sources.Song { id: "phone:album", title: "Twice", artist: "A", record: "Album", ms: 200_000 }
+    songs[1] = bloodbeat.sources.Song { id: "phone:single", title: "Twice", artist: "A", record: "Single", ms: 180_000 }
+    let a = holding(songs)?
+    with_list(mut a, [1])
+    let moved = made(1, 3)
+    moved[0] = bloodbeat.sources.Song { id: "phone:album", title: "Twice", artist: "A", record: "Album", ms: 200_000 }
+    moved[1] = bloodbeat.sources.Song { id: "phone:elsewhere", title: "Twice", artist: "A", record: "Single", ms: 180_000 }
+    assert a.music(json(moved))?
+    open_list(mut a, 0)
+    assert a.pages[1].songs == [1]
+    // Gone, while two others go by its name: neither is taken for it.
+    moved[1] = bloodbeat.sources.Song { id: "phone:live", title: "Twice", artist: "A", record: "Live", ms: 240_000 }
+    assert a.music(json(moved))?
+    assert a.pages[1].songs == [GONE]
+    // One song of that name is that song, wherever it went.
+    moved[1] = bloodbeat.sources.Song { id: "phone:other", title: "Other", artist: "A" }
+    assert a.music(json(moved))?
+    assert a.pages[1].songs == [0]
+}
+
+test "a song encoded anew is found by its record and the nearest length, among copies of its name" {
+    let songs = made(1, 3)
+    songs[0] = bloodbeat.sources.Song { id: "phone:album", title: "Twice", artist: "A", record: "Album", ms: 200_000 }
+    songs[1] = bloodbeat.sources.Song { id: "phone:single", title: "Twice", artist: "A", record: "Single", ms: 200_000 }
+    let a = holding(songs)?
+    with_list(mut a, [0])
+    let anew = made(1, 3)
+    anew[0] = bloodbeat.sources.Song { id: "phone:far", title: "Twice", artist: "A", record: "Album", ms: 204_000 }
+    anew[1] = bloodbeat.sources.Song { id: "phone:single", title: "Twice", artist: "A", record: "Single", ms: 200_000 }
+    anew[2] = bloodbeat.sources.Song { id: "phone:opus", title: "Twice", artist: "A", record: "Album", ms: 200_026 }
+    assert a.music(json(anew))?
+    open_list(mut a, 0)
+    assert a.pages[1].songs == [2]
+}

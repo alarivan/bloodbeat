@@ -345,7 +345,7 @@ test "words without times say that there is something to read" {
     does(mut a, .Open)
     later(mut a, 16)
     assert a.sung_says() == ("", false)
-    answer(mut a, asked(a, "lrclib", "lyrics"), bloodbeat.sources.Found { lyrics: .Some(bloodbeat.sources.Lyrics { plain: "All these accidents\nthat happen" }) })
+    answer(mut a, asked(a, "lrclib", "lyrics"), bloodbeat.sources.Found { lyrics: .Some(bloodbeat.sources.Lyrics { plain: "Seven paper kettles\nhum beside the ferry" }) })
     assert a.sung_says() == ("show them all", true)
 }
 

@@ -303,15 +303,20 @@ fn App.artist_rows(a: App, mut p: Page, move w: Works) {
     p.rows.push(.Head)
     let best = a.placed(w.theirs.clone(), w.own.clone())
     best.truncate(w.theirs.len())
+    a.offered(mut best)
     let popular = a.topped([], move best)
+    let found = a.finds_named()
+    let had = !w.theirs.is_empty() || !w.records.is_empty() || !w.alike.is_empty()
     let (albums, singles, own) = a.records(mut p, w.name, std.mem.take(mut w.records))
+    // Of those like him, without a way to play what a catalogue names, only those he has songs of.
     p.artists = w.alike.clone()
+    if !found { p.artists.retain({ x => !catalogue_id(x.id) || !a.songs_by(x.name).is_empty() }) }
     if !w.own.is_empty() { p.pieces.push(.Yours) }
     if !popular.is_empty() || w.waits { p.pieces.push(.Popular) }
     let full = albums.any({ t => t is .FarAlbum(_) }) || !w.failed
     if full && (!albums.is_empty() || w.waits) { p.pieces.push(.Albums) }
     if !singles.is_empty() || w.waits { p.pieces.push(.Singles) }
-    if !w.alike.is_empty() || w.seeks || w.missed { p.pieces.push(.Similar) }
+    if !p.artists.is_empty() || w.seeks || w.missed { p.pieces.push(.Similar) }
     if !p.pieces.is_empty() && !p.pieces.contains(p.piece) { p.piece = if p.pieces.contains(Piece.Popular) { .Popular } else { p.pieces[0] } }
     p.says = if w.waits { "Fetching the rest…" } else if w.failed { "Only what is on this phone" } else {
         let parts: Vec<str> = []
@@ -342,7 +347,8 @@ fn App.artist_rows(a: App, mut p: Page, move w: Works) {
             .Similar => if w.seeks { p.rows.push(.Squares(3)) } else if w.missed { a.nothing(mut p) } else { tiled(mut p, [Tile.FarArtist(i) for i in 0..p.artists.len()], 3) }
         }
     }
-    if w.failed { a.nothing(mut p) }
+    p.unplayable = had && p.pieces.is_empty()
+    if w.failed || p.unplayable { a.nothing(mut p) }
 }
 
 /// What stands under an album's or a playlist's head: the songs, and of an album what else is known.

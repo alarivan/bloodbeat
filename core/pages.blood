@@ -86,6 +86,8 @@ struct Page {
     runs: Vec<(u64, u64)> = []
     whole: bool = false
     says: str = ""
+    /// It had songs or records, and nothing that is on can play any.
+    unplayable: bool = false
 }
 
 const SIDES: f32 = 20.0
@@ -166,8 +168,11 @@ fn App.shelf_rows(a: App, mut p: Page, s: Shelf) {
     }
     p.rows.push(.Head)
     p.songs = if s.waits || missed { move own } else if s.kind == "album" { a.placed(move theirs, move own) } else { move theirs }
+    let had = !p.songs.is_empty()
+    a.offered(mut p.songs)
+    p.unplayable = had && p.songs.is_empty()
     a.songs_part(mut p, if s.kind == "album" { "album:songs" } else { "list:songs" }, s.waits)
-    if missed { a.nothing(mut p) }
+    if missed || p.unplayable { a.nothing(mut p) }
     if s.kind == "album" { a.album_parts(mut p) }
 }
 
@@ -175,8 +180,9 @@ fn App.shelf_rows(a: App, mut p: Page, s: Shelf) {
 /// same one, and his others among the albums; and by themselves those that are his.
 fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.Album>) -> (Vec<Tile>, Vec<Tile>, Vec<u64>) {
     let seen: Set<str> = Set.new()
+    let found = a.finds_named()
     for x in all {
-        if seen.insert("${if x.kind == .Single { "s" } else { "a" }}${bloodbeat.sources.lrclib.plain(x.title)}") { p.albums.push(x.clone()) }
+        if (found || !catalogue_id(x.id)) && seen.insert("${if x.kind == .Single { "s" } else { "a" }}${bloodbeat.sources.lrclib.plain(x.title)}") { p.albums.push(x.clone()) }
     }
     p.albums.sort_by({ x, y => y.year.cmp(x.year) })
     let who = sound_word(name)
@@ -268,6 +274,7 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
             if p.songs.is_empty() { return .None }
             let key = a.whole_key(place)
             p.songs = a.placed(a.whole_songs(key), std.mem.take(mut p.songs))
+            a.offered(mut p.songs)
             p.rows.push(.Head)
             a.songs_part(mut p, "album:songs", a.wholes.get_view(key) is .Some(w) && w.n != 0)
             a.album_parts(mut p)

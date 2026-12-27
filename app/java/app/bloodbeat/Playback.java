@@ -39,6 +39,8 @@ final class Playback {
     private static DefaultMediaSourceFactory local;
     /** Kept for a player made later. */
     private static int repeating = Player.REPEAT_MODE_OFF;
+    /** The queue's order from before Blood shuffled it, for a screen made later; empty when it is not shuffled. */
+    private static String[] unshuffled = {};
 
     private Playback() {}
 
@@ -46,8 +48,13 @@ final class Playback {
         return player;
     }
 
+    static void unshuffled(String[] ids) {
+        unshuffled = ids;
+    }
+
     static void start(Context context, String[] songs, int at) {
         if (player == null) make(context);
+        unshuffled = new String[0];
         player.setMediaSources(items(songs), at, 0);
         repeatFor(player.getCurrentMediaItem().mediaId);
         player.prepare();
@@ -158,6 +165,8 @@ final class Playback {
             }
 
             @Override public void onMediaItemTransition(MediaItem song, int reason) {
+                // An episode may stand before or after music in one queue.
+                if (song != null) repeatFor(song.mediaId);
                 player.setWakeMode(Sound.online(song) ? C.WAKE_MODE_NETWORK : C.WAKE_MODE_LOCAL);
             }
 
@@ -205,6 +214,7 @@ final class Playback {
 
     /** Nothing is left to play: the player stops, its notification goes, and NOW says there is nothing. */
     private static void clear() {
+        unshuffled = new String[0];
         player.stop();
         player.clearMediaItems();
     }
@@ -214,6 +224,7 @@ final class Playback {
         main.removeCallbacks(telling);
         if (player != null) player.release();
         player = null;
+        unshuffled = new String[0];
     }
 
     /** The music was read anew: a song no longer on the phone is passed over, as the screen has no name for it. */
@@ -223,8 +234,7 @@ final class Playback {
         while (player != null && player.getCurrentMediaItem() != null && !Sound.online(player.getCurrentMediaItem())
                 && !Music.has(player.getCurrentMediaItem().mediaId) && !Podcasts.has(player.getCurrentMediaItem().mediaId)) {
             if (!player.hasNextMediaItem() || --left <= 0) {
-                player.stop();
-                player.clearMediaItems();
+                clear();
                 break;
             }
             player.seekToNextMediaItem();
@@ -243,7 +253,8 @@ final class Playback {
         }
         String repeat = repeating == Player.REPEAT_MODE_ALL ? "All" : repeating == Player.REPEAT_MODE_ONE ? "One" : "Off";
         try {
-            JSONObject queued = new JSONObject().put("queue", queue).put("songs", songs).put("repeat", repeat);
+            JSONObject queued = new JSONObject().put("queue", queue).put("songs", songs).put("repeat", repeat)
+                    .put("order", new JSONArray(Arrays.asList(unshuffled)));
             Phone.tell(Phone.QUEUED, queued.toString().getBytes(StandardCharsets.UTF_8));
         } catch (JSONException e) {
             throw new AssertionError(e);
