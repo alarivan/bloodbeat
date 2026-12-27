@@ -362,7 +362,11 @@ pub struct App {
     nav: Fold = Fold { at: 1.0, from: 1.0, to: 1.0 }
     /// How far a finger has the player's cover to the side, and down.
     slid: f32 = 0.0
-    sunk: f32 = 0.0
+    /// The player: 1 where it is up, 0 while it is away.
+    swing: Fold = Fold {}
+    glide: Glide = Glide {}
+    /// How far below its row's top a finger took hold of the song it carries.
+    grab: f32 = 0.0
     /// The hues of the pictures read so far, by address.
     hues: Map<str, Hue> = Map.new()
     foot_dye: Dye = Dye {}
@@ -554,7 +558,8 @@ pub fn App.down(mut a: App, y: f32) -> bool {
     a.pulled = false
     a.pulls = ""
     if a.zone(y) is .Some(zone) {
-        a.finger = .Slides { zone, x: a.x, y, stood: a.nav.to, last: y, since: a.clock, speed: 0.0, way: .Still }
+        let stood = if zone == .Player { a.swing.at } else { a.nav.to }
+        a.finger = .Slides { zone, x: a.x, y, stood, last: y, since: a.clock, speed: 0.0, way: .Still }
         return true
     }
     a.finger = .Off
@@ -562,6 +567,7 @@ pub fn App.down(mut a: App, y: f32) -> bool {
         a.finger = .Holds { moved: false }
         a.grips = true
         a.held = .Some(song)
+        a.grabbed(song)
         a.wishes.push(.Thud)
         return true
     }
@@ -618,6 +624,9 @@ pub fn App.up(mut a: App) -> bool {
     let was = a.finger
     a.finger = .Off
     if std.mem.replace<bool>(mut a.grips, false) {
+        a.finger = was
+        a.let_down()
+        a.finger = .Off
         if was is .Holds { moved } && moved { a.set_down() } else { a.held = .None }
         return true
     }
@@ -625,9 +634,13 @@ pub fn App.up(mut a: App) -> bool {
         .Slides { zone, x, y, stood, last, since, speed, way } => {
             if way == .Still { return false }
             a.slid_to(zone, way, stood, a.x - x, last - y, if a.clock.saturating_sub(since) > REST_NS { 0.0 } else { speed })
+            a.aim()
             true
         }
         .Holds { moved } => {
+            a.finger = was
+            a.let_down()
+            a.finger = .Off
             if moved {
                 a.set_down()
                 // The phone lets the list glide after a lift; after a carry it must not.
@@ -645,9 +658,11 @@ pub fn App.taken(mut a: App) -> bool {
     a.finger = .Off
     if way == .Still { return false }
     a.slid = 0.0
-    a.sunk = 0.0
     if zone == .Menu || zone == .Sheet { a.fold.go(1.0, a.clock) }
-    if zone == .Card || zone == .Places { a.put_away(stood < 0.5) }
+    if zone == .Card && of_song(a.top_place()) { a.close_player() }
+    else if zone == .More && a.open() { a.shut() }
+    else if zone == .Card || zone == .Places || zone == .More { a.put_away(stood < 0.5) }
+    a.aim()
     a.roomed()
     true
 }
@@ -656,7 +671,8 @@ pub fn App.taken(mut a: App) -> bool {
 pub fn App.scroll(mut a: App, dy: f32) -> bool {
     a.y += dy
     match a.finger {
-        .Holds { .. } => return a.carry()
+        // The carried song follows the finger between the places it can take, too.
+        .Holds { .. } => return a.carry() || a.carried(a.pages.view_of()[a.pages.len() - 1]) is .Some(_)
         .On { .. } => a.finger = .Off
         // What the finger has hold of at the foot is not the page.
         .Slides { .. } => return false
@@ -692,7 +708,7 @@ pub fn App.turn(mut a: App, on: bool) -> bool {
 /// Whether it has to be told of every frame.
 pub fn App.busy(a: App) -> bool {
     let waits = match a.finger { .On { .. } => true, .Holds { moved } => moved, _ => false }
-    waits || !a.fold.still() || !a.nav.still() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || a.type_at.is_some() || a.seeks || a.waits || a.words_busy()
+    waits || !a.fold.still() || !a.nav.still() || !a.swing.still() || a.swing.to != a.swing_to() || !a.glide.ways.is_empty() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || a.type_at.is_some() || a.seeks || a.waits || a.words_busy()
 }
 
 /// A frame is due. `still`: the phone is set to move nothing. True when it has to be drawn anew.
@@ -704,6 +720,7 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     if a.finger is .On { song, since } && a.clock.saturating_sub(since) >= HOLD_NS {
         a.finger = .Holds { moved: false }
         a.held = .Some(song)
+        a.grabbed(song)
         a.wishes.push(.Thud)
         // A song is held to be carried; its menu has a button.
         if a.top_place() is .Settings { a.fold.go(1.0, a.clock) }
@@ -727,6 +744,12 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
         if a.nav.still() && a.naming is .None { a.lay() } else { a.reroom(true) }
     }
     if a.unrolling(still) { anew = true }
+    a.aim()
+    if a.swing.swing(a.clock, still) { anew = true }
+    if !a.glide.ways.is_empty() {
+        anew = true
+        if still || a.clock.saturating_sub(a.glide.since) >= ROWS_NS { a.glide = Glide {} }
+    }
     if a.unfolds(still) { anew = true }
     if a.dye(still) { anew = true }
     // The bar's line runs out.
@@ -755,6 +778,7 @@ fn App.carry(mut a: App) -> bool {
     let to = if a.row_at(y) is .Some(r) {
         if a.pages[n].rows[r] is .Song(i) { i } else { 0 }
     } else { a.pages[n].songs.len() - 1 }
+    a.made_room(from, to)
     shift(mut a.pages[n].songs, from, to)
     shift(mut a.kept.lists[at].songs, from, to)
     a.held = .Some(to)
@@ -878,7 +902,7 @@ fn App.act(mut a: App, act: Act) {
             let item = if a.held is .Some(_) { a.save_target() } else { a.page_target() }
             if item is .Some(x) { a.save(x) }
         }
-        .Mix => a.mix()
+        .Mix => a.mix_moving()
         .Repeat | .RepeatOne => a.repeats()
         .Continue => {
             a.kept.similar = !a.kept.similar
@@ -1212,6 +1236,7 @@ impl ui.App<Msg> for App {
                 a.wishes.push(.Keep)
             }
         }
+        a.aim()
         // The keyboard comes with the field, and goes as the menu goes.
         let types = a.naming is .Some(_) && a.open()
         if types && !typed { cmds.focus(field_id()) }

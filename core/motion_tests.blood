@@ -1,0 +1,213 @@
+namespace bloodbeat.core
+
+/// Five songs playing from the first, on Up next.
+fn up_next() -> App fails { std.json.Bad } {
+    let a = holding(made(1, 5))?
+    a.fit(412.0, 900.0, 40.0, 24.0)
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(0))
+    does(mut a, .Open)
+    does(mut a, .Queue)
+    later(mut a, 400)
+    a.wishes.clear()
+    a
+}
+
+test "shuffle sets each row out from where it was and brings it to its place" {
+    let a = up_next()?
+    let was = a.pages[a.pages.len() - 1].songs.clone()
+    a.clock = 1
+    does(mut a, .Do(.Mix))
+    let now = a.pages[a.pages.len() - 1].songs.clone()
+    assert was != now
+    for i in 0..now.len() {
+        for j in 0..was.len() {
+            if was[j] == now[i] { assert a.off(i) == (j.to_f32() - i.to_f32()) * ROW }
+        }
+    }
+    assert a.busy()
+    later(mut a, 240)
+    for i in 0..now.len() { assert a.off(i) == 0.0 }
+    assert a.glide.ways.is_empty() && !a.busy()
+}
+
+test "with animations off a shuffled row is in its place at once" {
+    let a = up_next()?
+    a.clock += 1
+    does(mut a, .Do(.Mix))
+    let _ = a.tick(true)
+    assert a.glide.ways.is_empty()
+}
+
+test "a carried song is drawn under the finger, the others make room, and it settles from where it was let go" {
+    let a = up_next()?
+    let y = on_song(a, 1)
+    a.x = 400.0
+    assert a.down(y)
+    assert a.carried(a.pages[a.pages.len() - 1]) == .Some(1)
+    assert a.float_top() == y - ROW / 2.0
+    assert a.moved(y + 2.0 * ROW - 10.0)
+    let n = a.pages.len() - 1
+    assert a.held == .Some(3) && a.float_top() == y + 2.0 * ROW - 10.0 - ROW / 2.0
+    // The two it passed set out from where they stood; the carried one has no way of its own.
+    assert a.off(1) == ROW && a.off(2) == ROW && a.off(3) == 0.0 && a.pages[n].songs.len() == 5
+    assert a.up()
+    assert a.held is .None && a.off(3) == -10.0
+    later(mut a, 240)
+    assert a.off(3) == 0.0 && a.glide.ways.is_empty()
+}
+
+test "a row from out of view comes in from two rows away, not from where it was" {
+    let a = holding(made(1, 200))?
+    a.fit(412.0, 900.0, 40.0, 24.0)
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(0))
+    does(mut a, .Open)
+    does(mut a, .Queue)
+    later(mut a, 400)
+    a.clock += 1
+    does(mut a, .Do(.Mix))
+    let end = a.pages[a.pages.len() - 1].list.shown().end
+    let far: u64 = 0
+    let two: f32 = 2.0 * ROW
+    for (_i, dy) in a.glide.ways {
+        assert dy.abs() <= end.to_f32() * ROW
+        if dy.abs() == two { far += 1 }
+    }
+    assert far > 0
+}
+
+/// Something plays, on the songs' page.
+fn listening() -> App fails { std.json.Bad } {
+    let a = holding(made(1, 5))?
+    a.fit(412.0, 900.0, 40.0, 24.0)
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(1))
+    a.wishes.clear()
+    a
+}
+
+test "the player swings up on a tap and down on back, and is left behind at once" {
+    let a = listening()?
+    does(mut a, .Open)
+    assert a.top_place() is .Player && a.swing.at == 0.0 && a.busy()
+    later(mut a, 160)
+    assert a.swing.at > 0.0 && a.swing.at < 1.0
+    later(mut a, 160)
+    assert a.swing.at == 1.0 && !a.busy()
+    does(mut a, .Back)
+    assert a.top_place() is .Library && a.swing.at == 1.0 && a.busy()
+    later(mut a, 160)
+    assert a.swing.at > 0.0 && a.swing.at < 1.0
+    // Open again before it is down: it turns back from where it is.
+    let at = a.swing.at
+    does(mut a, .Open)
+    assert a.swing.at == at && a.swing.to == 1.0
+    later(mut a, 320)
+    assert a.swing.at == 1.0
+}
+
+test "the queue is still drawn while the player goes from it" {
+    let a = up_next()?
+    does(mut a, .Close)
+    later(mut a, 100)
+    assert a.swing.at > 0.0 && a.queue_page() is .Some(_) && a.unfold.now.queue == 1.0
+    later(mut a, 400)
+    assert a.swing.at == 0.0 && !a.busy()
+}
+
+test "a slide up on what plays brings the player with the finger, to stay or to go back" {
+    let a = listening()?
+    // A short slow one goes back.
+    assert a.down(780.0)
+    a.clock += 300_000_000
+    assert a.moved(760.0)
+    assert a.top_place() is .Player && a.swing.at == 20.0 / 900.0
+    a.clock += 300_000_000
+    assert a.up()
+    assert a.top_place() is .Library
+    later(mut a, 400)
+    assert a.swing.at == 0.0 && a.nav.at == 1.0 && !a.busy()
+    // Far up and then quickly down goes back too.
+    assert a.down(780.0)
+    a.clock += 300_000_000
+    assert a.moved(480.0)
+    a.clock += 20_000_000
+    assert a.moved(620.0) && a.up() && a.top_place() is .Library
+    later(mut a, 400)
+    // Long enough, it stays.
+    assert a.down(780.0)
+    a.clock += 300_000_000
+    assert a.moved(680.0) && a.up()
+    assert a.top_place() is .Player
+    later(mut a, 400)
+    assert a.swing.at == 1.0
+}
+
+test "a touch Android takes away leaves the player where it was" {
+    let a = listening()?
+    assert a.down(780.0)
+    assert a.moved(580.0) && a.taken()
+    assert a.top_place() is .Library
+    later(mut a, 400)
+    assert a.swing.at == 0.0
+    does(mut a, .Open)
+    later(mut a, 400)
+    assert a.down(300.0) && a.moved(600.0) && a.taken()
+    later(mut a, 400)
+    assert a.top_place() is .Player && a.swing.at == 1.0
+}
+
+test "a slide up from More opens its menu with the finger, and one down on it still puts the places away" {
+    let a = listening()?
+    a.x = 360.0
+    // Short and slow: it goes back.
+    assert a.down(850.0)
+    a.clock += 300_000_000
+    assert a.moved(835.0) && (a.out() - 15.0).abs() < 0.01
+    a.clock += 300_000_000
+    assert a.up()
+    later(mut a, 400)
+    assert !a.open() && a.out() == 0.0
+    assert a.down(850.0)
+    a.clock += 300_000_000
+    assert a.moved(750.0) && a.up()
+    later(mut a, 400)
+    assert a.open() && a.out() == a.full() && a.nav.at == 1.0 && a.top_place() is .Library
+    // With it open a slide down shuts it, and the places stay.
+    assert a.down(850.0)
+    a.clock += 300_000_000
+    assert a.moved(890.0) && a.up()
+    later(mut a, 400)
+    assert !a.open() && a.nav.at == 1.0
+    assert a.down(850.0)
+    a.clock += 300_000_000
+    assert a.moved(890.0) && a.up()
+    later(mut a, 400)
+    assert !a.open() && a.nav.at == 0.0
+}
+
+test "a slide up beside More, or from under Android's bar, opens no menu, and one is taken back by Android" {
+    let a = listening()?
+    a.x = 200.0
+    assert a.down(850.0) && a.moved(750.0) && a.up()
+    later(mut a, 400)
+    assert !a.open()
+    a.x = 360.0
+    // Under the 24 dp of the bar.
+    assert a.down(890.0) && a.moved(790.0) && a.up()
+    later(mut a, 400)
+    assert !a.open() && a.top_place() is .Library
+    assert a.down(850.0) && a.moved(750.0) && a.open() && a.taken()
+    later(mut a, 400)
+    assert !a.open() && a.out() == 0.0 && a.nav.at == 1.0
+}
+
+test "with nothing playing More opens by a slide too" {
+    let a = holding(made(1, 5))?
+    a.fit(412.0, 900.0, 40.0, 24.0)
+    a.x = 360.0
+    assert a.down(850.0) && a.moved(750.0) && a.up()
+    later(mut a, 400)
+    assert a.open() && a.out() == a.full()
+}

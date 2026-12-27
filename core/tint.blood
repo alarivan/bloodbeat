@@ -179,7 +179,7 @@ fn App.playing_hue(a: App) -> Hue { if a.playing is .Some(i) { a.hue_at(a.tracks
 
 /// The hue of the page on top: its picture's, where it has one, else that of what plays.
 fn App.page_hue(a: App) -> Hue {
-    let p = a.pages.view_of()[a.pages.len() - 1]
+    let p = a.pages.view_of()[a.under()]
     if p.place is .Album(_) | .Artist(_) | .List(_) | .Far(_) {
         let all = a.head_covers(p)
         return if all.is_empty() { Hue {} } else { a.hue_at(all[0]) }
@@ -196,8 +196,8 @@ fn App.dye(mut a: App, still: bool) -> bool {
         a.typed_in = of
         a.wishes.push(.Tint(of.foot().lit))
     }
-    // Another page has its colour at once; one whose picture is only read now changes over.
-    let place = a.top_place().to_owned()
+    // Another page has its colour at once; one whose picture is only read now changes over. The player has its own.
+    let place = a.pages[a.under()].place.clone()
     let other = a.dyed != .Some(place.clone())
     if other { a.dyed = .Some(move place) }
     let page = a.page_hue()

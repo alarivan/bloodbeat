@@ -988,8 +988,10 @@ fn App.save_target(a: App) -> Option<ToSave> {
 }
 
 /// What the page's own Save saves: an album or an artist at a source.
-fn App.page_target(a: App) -> Option<ToSave> {
-    let .Far(id) = a.pages[a.pages.len() - 1].place else { return .None }
+fn App.page_target(a: App) -> Option<ToSave> { a.target_at(a.pages[a.pages.len() - 1].place) }
+
+fn App.target_at(a: App, place: Place) -> Option<ToSave> {
+    let .Far(id) = place else { return .None }
     let .Some(s) = a.shelves.get_view(id) else { return .None }
     if s.kind == "album" { return .Some(ToSave.Album(id.clone())) }
     if s.kind == "artist" { return .Some(ToSave.Artist(id.clone())) }
@@ -1009,8 +1011,8 @@ fn App.save_act(a: App) -> Option<Act> {
     .Some(if a.is_saved(item) { Act.Saved } else { Act.Save })
 }
 
-fn App.save_page(a: App) -> Option<Act> {
-    let .Some(item) = a.page_target() else { return .None }
+fn App.save_page(a: App, place: Place) -> Option<Act> {
+    let .Some(item) = a.target_at(place) else { return .None }
     .Some(if a.is_saved(item) { Act.Saved } else { Act.Save })
 }
 

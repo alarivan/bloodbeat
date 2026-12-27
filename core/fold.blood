@@ -63,13 +63,15 @@ pub enum Act {
 }
 
 /// The row over what plays: what is done with the page most.
-fn App.acts(a: App) -> Vec<Act> {
-    let p = a.pages.view_of()[a.pages.len() - 1]
+fn App.acts(a: App) -> Vec<Act> { a.acts_of(a.pages.view_of()[a.pages.len() - 1]) }
+
+/// Those of this page, which the player may stand over.
+fn App.acts_of(a: App, p: Page) -> Vec<Act> {
     if !acted(p.place) { return [] }
     // Each episode is played for itself.
     if p.place is .Cast(_) { return [Act.Back] }
     let row: Vec<Act> = [Act.Back]
-    if a.save_page() is .Some(save) { row.push(save) }
+    if a.save_page(p.place) is .Some(save) { row.push(save) }
     row.push(.Shuffle)
     row.push(.Play)
     row
@@ -142,6 +144,7 @@ fn App.settle(mut a: App) {
 /// Shut at once, as when the page under it changes.
 fn App.shut_now(mut a: App) {
     a.loosen()
+    a.glide = Glide {}
     a.fold = Fold {}
     a.let_go()
 }
@@ -170,9 +173,9 @@ fn App.put_away(mut a: App, away: bool) { a.nav.go(if away && a.playing is .Some
 /// their room.
 fn App.roomed(mut a: App) { if a.nav.still() && a.naming is .None { a.lay() } }
 
-/// What a finger has hold of.
+/// What a finger has hold of. `More` is the places where it came down on More.
 @derive(Copy, Eq)
-enum Zone { Places, Card, Menu, Sheet, Player }
+enum Zone { Places, More, Card, Menu, Sheet, Player }
 
 /// Which way a finger goes, once it is known.
 @derive(Copy, Eq)
@@ -196,6 +199,8 @@ fn App.zone(a: App, y: f32) -> Option<Zone> {
     let out = a.out()
     if y < edge - nav - out - card { return .None }
     if a.open() { return .Some(.Menu) }
+    // More, the last of the four places. Not from under Android's own bar, where a slide up goes home.
+    if a.nav.at > 0.5 && y >= edge - nav && y < edge && a.x >= a.width * 0.75 { return .Some(.More) }
     if card == 0.0 { return .None }
     .Some(if y < edge - nav { .Card } else { .Places })
 }
@@ -208,11 +213,19 @@ fn App.slides(mut a: App, zone: Zone, way: Way, stood: f32, dx: f32, dy: f32) {
     }
     match zone {
         .Menu | .Sheet => a.fold.put(1.0 - std.num.max<f32>(dy, 0.0) / std.num.max<f32>(a.full(), 1.0))
-        .Card | .Places => {
-            a.nav.put(stood - dy / NAV)
-            a.reroom(true)
+        .Card | .Places | .More => {
+            // Up on what plays with the places there: the player comes with the finger. Up from More: the menu does.
+            if zone == .Card && stood > 0.5 && (dy < 0.0 || of_song(a.top_place())) {
+                if !of_song(a.top_place()) { a.go(.Player) }
+                a.swing.put(-dy / a.height)
+            } else if zone == .More && (dy < 0.0 || a.open()) {
+                a.fold.put(-dy / std.num.max<f32>(a.full(), 1.0))
+            } else {
+                a.nav.put(stood - dy / NAV)
+                a.reroom(true)
+            }
         }
-        .Player => a.sunk = std.num.max<f32>(dy, 0.0) * 0.5
+        .Player => a.swing.put(stood - std.num.max<f32>(dy, 0.0) / a.height)
     }
 }
 
@@ -221,20 +234,28 @@ fn App.slid_to(mut a: App, zone: Zone, way: Way, stood: f32, dx: f32, dy: f32, s
     let down = dy > SLIDE || (dy > SLOP && speed > QUICK)
     let up = dy < -SLIDE || (dy < -SLOP && speed < -QUICK)
     a.slid = 0.0
-    a.sunk = 0.0
     if way == .Across {
         if (zone == .Card || zone == .Player) && dx.abs() > ACROSS { a.step(dx > 0.0) }
         return
     }
     match zone {
         .Menu | .Sheet => if down { a.shut() } else { a.fold.go(1.0, a.clock) }
-        .Card | .Places => {
+        .Card | .Places | .More => {
+            // What came up with the finger goes on to where it was going, or back.
+            let finishes = up && speed < QUICK
+            if zone == .Card && of_song(a.top_place()) {
+                if !finishes { a.close_player() }
+                return
+            }
+            if zone == .More && a.open() {
+                if finishes { a.fold.go(1.0, a.clock) } else { a.shut() }
+                return
+            }
             let shown = stood > 0.5
             a.put_away(if down { true } else if up { false } else { !shown })
             a.roomed()
-            if up && shown && zone == .Card { a.go(.Player) }
         }
-        .Player => if dy > DOWN || (dy > SLIDE && speed > QUICK) { a.close_player() }
+        .Player => if (dy > DOWN && speed > -QUICK) || (dy > SLIDE && speed > QUICK) { a.close_player() }
     }
 }
 

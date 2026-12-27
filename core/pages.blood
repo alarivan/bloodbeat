@@ -544,6 +544,8 @@ fn App.leave(mut a: App) {
 /// Puts the player away, whatever of it is open.
 fn App.close_player(mut a: App) {
     a.shut_now()
+    // The queue is still to be seen while the player goes.
+    while of_song(a.top_place()) { a.pops() }
     a.pages.retain({ p => !of_song(p.place) })
     a.words_shown(false)
     if a.top_place() is .Search { a.repage(.Search, false) }

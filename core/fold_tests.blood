@@ -405,8 +405,12 @@ test "a touch Android takes away changes nothing" {
     later(mut a, 400)
     assert a.nav.at == 0.0 && a.room(.Library) == 900.0 - 24.0 - FOOT_TOP - CARD && a.pages.len() == 1
     does(mut a, .Open)
-    assert a.down(300.0) && a.moved(500.0) && a.sunk > 0.0 && a.taken()
-    assert a.top_place() is .Player && a.sunk == 0.0 && a.wishes.is_empty()
+    later(mut a, 400)
+    // What the player asked for meanwhile is not the touch's doing.
+    a.wishes.clear()
+    assert a.down(300.0) && a.moved(500.0) && a.swing.at < 1.0 && a.taken()
+    later(mut a, 400)
+    assert a.top_place() is .Player && a.swing.at == 1.0 && a.wishes.is_empty()
     does(mut a, .Close)
     options(mut a, 0)
     assert a.down(890.0) && a.moved(990.0) && a.taken()

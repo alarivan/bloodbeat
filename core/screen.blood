@@ -65,16 +65,14 @@ fn fitted(mut v: ui.View<Msg>, text: str, w: f32, font: ui.Font) -> str {
 }
 
 fn screen(a: App, mut v: ui.View<Msg>) {
-    let p = a.pages.view_of()[a.pages.len() - 1]
-    let song = of_song(p.place)
+    let p = a.pages.view_of()[a.under()]
+    // How much of the player is up: while it is not all of it, the page it stands over is seen.
+    let up = if a.playing is .Some(_) { a.swing.at } else { 0.0 }
     let low = Look.of(mut v, a.foot_dye.now.foot())
-    let look = if song { low } else { Look.of(mut v, a.page_dye.now.page()) }
+    let look = Look.of(mut v, a.page_dye.now.page())
     if a.deep() { v.key(.Escape, ui.Mods {}, .Back) }
     v.stack("page", ui.Box { h: .Fill, style: v.style(ui.Style { bg: fill(look.ink.ground) }) }) { mut v =>
-        if song {
-            player_page(a, mut v, look)
-            player_foot(a, mut v, low)
-        } else {
+        if up < 1.0 {
             let fall = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(look.ink.top, 1.0), to: ui.Color.from_rgb(look.ink.ground, 1.0), vertical: true }) })
             v.rect("fall", ui.Box { h: .Fixed(a.height * 0.62), style: fall })
             v.col("body", ui.Box { h: .Fixed(a.above(p.place) + a.room(p.place)), pad: ui.Insets { left: 0.0, top: a.above(p.place), right: 0.0, bottom: 0.0 } }) { mut v => rows_of(a, mut v, p, a.room(p.place), look) }
@@ -97,8 +95,19 @@ fn screen(a: App, mut v: ui.View<Msg>) {
                     v.button_box("shut", "Close menu", .Fill, .Fixed(std.num.max<f32>(a.height - a.bottom - a.foot_height(p.place) - out, 0.0)), look.press, .Shut)
                 }
             }
-            foot(a, mut v, p.place, low)
+            foot(a, mut v, p, low)
             if p.place is .Search { query_field(a, mut v, low) }
+        }
+        if up > 0.0 {
+            let ground = v.style(ui.Style { bg: fill(low.ink.ground) })
+            v.col("swings", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: (1.0 - up) * a.height, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.stack("player", ui.Box { h: .Fixed(a.height), style: ground }) { mut v =>
+                    // On the move it lies over a page: a tap on it must not reach that one.
+                    if up < 1.0 { blocks(mut v) }
+                    player_page(a, mut v, low)
+                    player_foot(a, mut v, low)
+                }
+            }
         }
         if a.sheeted() {
             sheet(a, mut v, low)
@@ -129,27 +138,53 @@ fn rows_of(a: App, mut v: ui.View<Msg>, p: Page, room: f32, look: Look) {
     let gap = a.page_gap(p)
     let phones = marks_phones(a, p)
     let clip = v.style(ui.Style { bg: .Some(ui.Color.clear()), clip_children: true })
-    v.col("list", ui.Box { pad: ui.Insets { left: 0.0, top: gap, right: 0.0, bottom: 0.0 } }) { mut v =>
-        v.list("rows", ui.Box { h: .Fixed(room - gap) }, p.list.shown()) { mut v =>
-            let at = p.list.shown()
-            for r in at.first..at.end {
-                // A row on its way is cut at what is out of it.
-                if p.talls[r] < a.tall(p, p.rows[r]) {
-                    v.stack_at("cut", r, ui.Box { h: .Fixed(p.talls[r]), style: clip }) { mut v => row_of(a, mut v, p, r, phones, look) }
-                } else { row_of(a, mut v, p, r, phones, look) }
+    v.stack("list", ui.Box { h: .Fixed(room) }) { mut v =>
+        v.col("still", ui.Box { pad: ui.Insets { left: 0.0, top: gap, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.list("rows", ui.Box { h: .Fixed(room - gap) }, p.list.shown()) { mut v =>
+                let at = p.list.shown()
+                for r in at.first..at.end {
+                    // A row on its way is cut at what is out of it.
+                    if p.talls[r] < a.tall(p, p.rows[r]) {
+                        v.stack_at("cut", r, ui.Box { h: .Fixed(p.talls[r]), style: clip }) { mut v => row_of(a, mut v, p, r, phones, look) }
+                    } else { row_of(a, mut v, p, r, phones, look) }
+                }
+            }
+        }
+        // The carried song, over the others.
+        if a.carried(p) is .Some(i) {
+            for r in 0..p.rows.len() {
+                if !(p.rows[r] == Row.Song(i)) { continue }
+                v.col("carried", ui.Box { pad: ui.Insets { left: 0.0, top: a.float_top() - a.above(p.place), right: 0.0, bottom: 0.0 } }) { mut v => song_row(a, mut v, p, r, i, phones, look) }
             }
         }
     }
 }
 
+/// `what`, `h` high, `dy` dp below where its room is, or above it where `dy` is under 0; `under` is drawn behind it.
+fn shifted(mut v: ui.View<Msg>, ix: u64, h: f32, dy: f32, under: ui.StyleId, what: |mut ui.View<Msg>| -> ()) {
+    let pad = ui.Insets { left: 0.0, top: std.num.max<f32>(dy, 0.0), right: 0.0, bottom: std.num.max<f32>(-dy, 0.0) }
+    v.col_ix(ix, ui.Box { h: .Fixed(h), justify: if dy < 0.0 { .End } else { .Start }, pad }) { mut v =>
+        v.stack("moves", ui.Box { h: .Fixed(h), style: under }) { mut v => what(mut v) }
+    }
+}
+
 fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look) {
+    if p.rows[r] is .Song(i) {
+        // The carried one is drawn over the list; its room stays here.
+        if a.carried(p) == .Some(i) { return v.col_ix(r, ui.Box { h: .Fixed(p.talls[r]) }) { _v => } }
+        let dy = if p.place == a.top_place() { a.off(i) } else { 0.0 }
+        if dy != 0.0 {
+            // In Up next rows cross each other when shuffled.
+            let under = if p.place is .Queue { v.style(ui.Style { bg: fill(look.ink.fold) }) } else { look.row }
+            return shifted(mut v, r, p.talls[r], dy, under) { mut v => track_row(a, mut v, p, r, i, phones, look) }
+        }
+    }
     match p.rows[r] {
         .Head => page_head(a, mut v, p, r, look)
         .Title => title_row(a, mut v, p, r, look)
         .Sect(i) => sect_row(a, mut v, p, r, i, look)
         .Rail(i) => rail_row(a, mut v, p, r, i, look)
-        // In the queue an episode is a song like any other; in its directory it has its place and bin.
-        .Song(i) => if p.songs[i] != GONE && is_cast(a.tracks[p.songs[i]].id) && !(p.place is .Queue) { episode_row(a, mut v, p, r, i, look) } else { song_row(a, mut v, p, r, i, phones, look) }
+        .Song(i) => track_row(a, mut v, p, r, i, phones, look)
         .Empty => says_row(a, mut v, p, r, a.cast_says(), look)
         .About(_) => about_row(a, mut v, p, r, look)
         .Tiles { at, across } => tile_row(a, mut v, p, r, at, across, look)
@@ -164,6 +199,11 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Set(s) => setting_row(a, mut v, p, r, s, look)
         .Pick(_) => {}
     }
+}
+
+/// In the queue an episode is a song like any other; in its directory it has its place and bin.
+fn track_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, look: Look) {
+    if p.songs[i] != GONE && is_cast(a.tracks[p.songs[i]].id) && !(p.place is .Queue) { episode_row(a, mut v, p, r, i, look) } else { song_row(a, mut v, p, r, i, phones, look) }
 }
 
 /// The page's name, over what is on it.

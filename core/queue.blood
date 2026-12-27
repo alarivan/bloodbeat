@@ -100,6 +100,7 @@ fn App.queue_carry(mut a: App, from: u64) -> bool {
     let y = std.num.clamp<f32>(a.y, top, top + a.room(.Queue) - 1.0)
     let last = a.pages[n].songs.len() - 1
     let to = std.num.max<u64>(if a.song_at(y) is .Some(i) { i } else { last }, 1)
+    a.made_room(from, to)
     shift(mut a.pages[n].songs, from, to)
     shift(mut a.queue, a.at + from, a.at + to)
     a.held = .Some(to)
@@ -119,6 +120,7 @@ fn App.queue_moved(mut a: App, was_at: u64) {
     if a.top_place() is .Queue {
         // A carried song is set down: the rows go from under the finger.
         a.loosen()
+        a.glide = Glide {}
         if a.held is .Some(i) {
             // A menu stays with its song, until that one plays.
             if was_at + i > a.at { a.held = .Some(was_at + i - a.at) } else { a.shut_now() }

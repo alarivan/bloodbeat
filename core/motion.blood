@@ -1,0 +1,136 @@
+/// What moves to its new place instead of jumping there: the player swinging open and shut, the rows of Up next when they
+/// are shuffled, and the rows that make room for a carried song.
+namespace bloodbeat.core
+
+/// The player takes this long to come or go, and a row to reach its new place.
+const SWING_NS: u64 = 320_000_000
+const ROWS_NS: u64 = 240_000_000
+
+/// Songs on their way to a new place on the page on top: each by its place in the page's songs, with how many dp below
+/// that place it set out (above it, where less than 0).
+struct Glide {
+    ways: Vec<(u64, f32)> = []
+    since: u64 = 0
+}
+
+/// Moves on; true when it moved. Unlike the menu it lands softly both ways: a finger may have let go of it on the move.
+fn Fold.swing(mut f: Fold, now: u64, still: bool) -> bool {
+    if f.still() { return false }
+    let way = std.num.max<f32>((f.to - f.from).abs(), 0.4) * SWING_NS.to_f32()
+    let q = if still { 1.0 } else { std.num.min<f32>(now.saturating_sub(f.since).to_f32() / way, 1.0) }
+    f.at = if q >= 1.0 { f.to } else { f.from + (f.to - f.from) * (1.0 - (1.0 - q) * (1.0 - q) * (1.0 - q)) }
+    true
+}
+
+/// The page the player stands over: the topmost that is not the player's own.
+fn App.under(a: App) -> u64 {
+    for i in 0..a.pages.len() {
+        let n = a.pages.len() - 1 - i
+        if !of_song(a.pages[n].place) { return n }
+    }
+    0
+}
+
+/// 1 where the player is to be up, 0 where it is to be away.
+fn App.swing_to(a: App) -> f32 { if a.playing is .Some(_) && of_song(a.top_place()) { 1.0 } else { 0.0 } }
+
+/// Sends the player where the pages say it is to be, unless a finger has it.
+fn App.aim(mut a: App) {
+    if a.finger is .Slides { zone, way, .. } && way == .Along && (zone == .Player || zone == .Card) { return }
+    let to = a.swing_to()
+    if a.swing.to != to { a.swing.go(to, a.clock) }
+}
+
+/// How far the song at `i` of the page on top still is from its place, in dp; under 0 above it.
+fn App.off(a: App, i: u64) -> f32 {
+    for (k, dy) in a.glide.ways {
+        if k != i { continue }
+        let left = 1.0 - std.num.min<f32>(a.clock.saturating_sub(a.glide.since).to_f32() / ROWS_NS.to_f32(), 1.0)
+        return dy * left * left * left
+    }
+    0.0
+}
+
+/// Shuffle, on or off; the rows of Up next that are in view come to their new places from their old.
+fn App.mix_moving(mut a: App) {
+    if !(a.top_place() is .Queue) { return a.mix() }
+    let was = a.pages[a.pages.len() - 1].songs.clone()
+    a.mix()
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let ways: Vec<(u64, f32)> = []
+    let shown = p.list.shown()
+    // A row from out of view comes from two rows away: further, it would leave a hole where rows were.
+    let far = 2.0 * ROW
+    for r in shown.first..shown.end {
+        let .Song(i) = p.rows[r] else { continue }
+        // Where a song is there twice, the same one of its places.
+        let nth: u64 = 0
+        for k in 0..i { if p.songs[k] == p.songs[i] { nth += 1 } }
+        for j in 0..was.len() {
+            if was[j] != p.songs[i] { continue }
+            if nth > 0 { nth -= 1; continue }
+            let dy = (j.to_f32() - i.to_f32()) * ROW + a.off(j)
+            // Songs and rows of this page are one and the same.
+            if j < shown.first || j >= shown.end { dy = std.num.clamp<f32>(dy, -far, far) }
+            if dy != 0.0 { ways.push((i, dy)) }
+            break
+        }
+    }
+    a.glide = Glide { ways: move ways, since: a.clock }
+}
+
+/// The song at `from` of the page was taken to `to`: those between moved one place, and glide there.
+fn App.made_room(mut a: App, from: u64, to: u64) {
+    if from == to { return }
+    let lo = std.num.min<u64>(from, to)
+    let hi = std.num.max<u64>(from, to)
+    let step: f32 = if from < to { ROW } else { -ROW }
+    let ways: Vec<(u64, f32)> = []
+    for i in lo..hi + 1 {
+        if i != to { ways.push((i, a.off(if from < to { i + 1 } else { i - 1 }) + step)) }
+    }
+    // Those still on their way from before go on from where they are.
+    for (i, _dy) in a.glide.ways { if i < lo || i > hi { ways.push((i, a.off(i))) } }
+    a.glide = Glide { ways: move ways, since: a.clock }
+}
+
+/// Where the row of the song at `i` of the page on top begins on the screen.
+fn App.song_top(a: App, i: u64) -> Option<f32> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let y = a.above(p.place) + a.page_gap(p) - ui.engine.points(p.list.offset())
+    for r in 0..p.rows.len() {
+        if p.rows[r] is .Song(k) && k == i { return .Some(y) }
+        y += p.talls[r]
+    }
+    .None
+}
+
+/// The song a finger has on this page, by its place in it: it is drawn where the finger is, over the others.
+fn App.carried(a: App, p: Page) -> Option<u64> {
+    if !(p.place is .Queue | .List(_)) || p.place != a.top_place() || !(a.finger is .Holds { .. }) { return .None }
+    // What plays stays where it is.
+    if p.place is .Queue && a.held == .Some(0) { .None } else { a.held }
+}
+
+/// Where that song is drawn: under the finger, as it was taken hold of, and between the ends of the page's room.
+fn App.float_top(a: App) -> f32 {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let first = a.above(p.place) + a.page_gap(p)
+    std.num.clamp<f32>(a.y - a.grab, first, std.num.max<f32>(a.above(p.place) + a.room(p.place) - ROW, first))
+}
+
+/// A finger took hold of the song at `i`, at `a.y`.
+fn App.grabbed(mut a: App, i: u64) {
+    a.grab = if a.song_top(i) is .Some(top) { std.num.clamp<f32>(a.y - top, 0.0, ROW) } else { ROW / 2.0 }
+}
+
+/// The carried song goes from under the finger into its place.
+fn App.let_down(mut a: App) {
+    let .Some(i) = a.carried(a.pages[a.pages.len() - 1]) else { return }
+    let .Some(top) = a.song_top(i) else { return }
+    let dy = a.float_top() - top
+    if dy == 0.0 { return }
+    let ways: Vec<(u64, f32)> = [(i, dy)]
+    for (k, _dy) in a.glide.ways { if k != i { ways.push((k, a.off(k))) } }
+    a.glide = Glide { ways: move ways, since: a.clock }
+}

@@ -9,7 +9,8 @@ const SOURCE: f32 = 110.0
 @derive(Copy, Eq)
 enum Spot { Search, Library, Songs, More }
 
-fn foot(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
+fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
+    let place = p.place
     let out = if a.sheeted() { 0.0 } else { a.out() }
     let tall = a.foot_height(place) + out + a.bottom
     let ground = v.style(ui.Style { bg: fill(look.ink.ground), clip_children: true })
@@ -21,8 +22,8 @@ fn foot(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
                 if a.bar() > 0.0 { undo_bar(a, mut v, look) }
                 if place is .Search { field_ground(a, mut v, look) }
                 if a.aside(place) { return }
-                if a.artist_page(place) { pieces_row(a, mut v, look) }
-                if acted(place) { acts_row(a, mut v, look) }
+                if a.artist_page(place) { pieces_row(a, mut v, p, look) }
+                if acted(place) { acts_row(a, mut v, p, look) }
                 if a.playing is .Some(_) { card(a, mut v, look) }
                 if out > 0.0 { menu(a, mut v, out, look) }
                 if a.nav.at > 0.0 { nav(a, mut v, look) }
@@ -71,9 +72,9 @@ fn undo_bar(a: App, mut v: ui.View<Msg>, look: Look) {
 }
 
 /// What can be done with the page: the way back, and the one filled button at the thumb's end, Play.
-fn acts_row(a: App, mut v: ui.View<Msg>, look: Look) {
-    let acts = a.acts()
-    let none = a.pages[a.pages.len() - 1].songs.is_empty()
+fn acts_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
+    let acts = a.acts_of(p)
+    let none = p.songs.is_empty()
     let wide = (a.width - 16.0 - 4.0 * (acts.len() - 1).to_f32()) / if acts.contains(Act.Play) { acts.len().to_f32() + 0.3 } else { 4.0 }
     v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 2.0 } }) { mut v =>
         for act in acts {

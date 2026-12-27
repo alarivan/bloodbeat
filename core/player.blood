@@ -63,6 +63,11 @@ fn App.unfold_to(a: App) -> Opened {
 fn App.unfolds(mut a: App, still: bool) -> bool {
     let to = a.unfold_to()
     let on = of_song(a.top_place())
+    // The player on its way out stays as it was.
+    if !on && a.swing.at > 0.0 {
+        a.unfold.there = false
+        return false
+    }
     if to != a.unfold.to {
         a.unfold.from = a.unfold.now
         a.unfold.to = to
@@ -133,7 +138,12 @@ fn App.shared(a: App) -> Shares {
 
 /// The queue's page, while it folds up too.
 fn App.queue_page(a: App) -> Option<view Page> from { a } {
-    if a.pages[a.pages.len() - 1].place is .Queue { return .Some(a.pages[a.pages.len() - 1]) }
+    // It may be under a page gone to from it, while the player goes from over that one.
+    for i in 0..a.pages.len() {
+        let n = a.pages.len() - 1 - i
+        if a.pages[n].place is .Queue { return .Some(a.pages[n]) }
+        if a.pages[n].place is .Player | .Words { break }
+    }
     if a.past is .Some(p) { .Some(p) } else { .None }
 }
 
@@ -182,7 +192,7 @@ fn cover_of(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, all: f32, mu
     let clip = v.style(ui.Style { clip_children: true, opacity: much })
     v.col("picture", ui.Box { h: .Fixed(all), style: clip }) { mut v =>
         if side < 48.0 { return }
-        v.spacer("over", .Fill, .Fixed(over + a.sunk))
+        v.spacer("over", .Fill, .Fixed(over))
         // From the side it goes away from, so that it can go over the other.
         let beside = (a.width - side) / 2.0 + a.slid.abs()
         let pad = if a.slid > 0.0 { ui.Insets { left: beside, top: 0.0, right: 0.0, bottom: 0.0 } } else { ui.Insets { left: 0.0, top: 0.0, right: beside, bottom: 0.0 } }
@@ -445,7 +455,7 @@ fn App.cover_place(a: App, all: f32) -> (f32, f32) {
 /// dp, 16 bits each from the lowest. 0 wherever it would cover something, or there is no episode under it.
 pub fn App.video_at(a: App) -> u64 {
     let .Some(i) = a.playing else { return 0 }
-    if !(a.top_place() is .Player) || !is_cast(a.tracks[i].id) || a.kept.sound_only || a.sheeted_now() || !a.unfold.still() || a.slid != 0.0 || a.sunk != 0.0 { return 0 }
+    if !(a.top_place() is .Player) || !is_cast(a.tracks[i].id) || a.kept.sound_only || a.sheeted_now() || !a.unfold.still() || a.slid != 0.0 || a.swing.at < 1.0 { return 0 }
     let (over, side) = a.cover_place(a.shares(.Player).cover)
     if side < 48.0 { return 0 }
     let x = ((a.width - side) / 2.0).to_u64()

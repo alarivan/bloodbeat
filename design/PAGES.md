@@ -37,7 +37,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   artist: Add to list, Play next; Library and the playlists: New list; the songs: Shuffle). Last there, right over More, stands Fold all,
   which becomes Open all; the menu stays, so that a second tap undoes the first: where only some parts were open it is Open again, and
   opens those. On a page without parts it is Fold photo. The page
-  darkens, More has become Close, and a tap beside it shuts it.
+  darkens, More has become Close, and a tap beside it shuts it. A slide up that begins on More opens it too, with the finger.
 - **A slide down puts the places away, a slide up brings them back,** on what plays or on the places, and they go with the finger.
   One slide is one step: up once more on what plays opens the player; down with the menu open shuts only that. 24 dp count, or less
   when it is quick. An arrow at the end of what plays does the same both ways. While the places are away 20 dp stay free under what
@@ -164,9 +164,13 @@ out, the speakers (Android's own choice of them) and three dots: to the artist, 
 Shuffle and Repeat, and no dots; nor has a song that leads nowhere. On a screen lower than 512 dp the buttons are lower, and where it
 is 488 dp wide they stand in one row. If the bar of Undo leaves too little room there, it takes the place of the names, or of what can
 be done with an open row, until it goes.
-- A slide down on the cover or the names puts the player away. The cover goes with the finger sideways, to the song before or after.
+- The player comes up from the bottom edge and goes back down, over the page it was opened from, in a third of a second,
+  however it is opened or shut. A slide up on what plays brings it with the finger, and a slide down on the cover, the names
+  or the rows takes it; let go, it goes on or back. The cover goes with the finger sideways, to the song before or after.
 - Previous goes to the start of the song, or to the song before within its first three seconds. A slide always changes song.
 - Shuffle off puts the queue back in its order.
+- Nothing jumps to its place: shuffled, the songs of Up next glide there, and a carried song stays under the finger while
+  the others make room for it, in Up next and in a playlist.
 - **Up next** has Continue, Add to list (all of it) and Clear (keeps what plays), then what plays and what comes, from the top. A tap
   plays from there. A song's sheet also has Remove, and Play next moves it to the front; by its handle, or held and moved, it changes
   place. The row again, the small cover or back returns to the cover.
