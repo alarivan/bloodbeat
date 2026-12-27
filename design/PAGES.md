@@ -20,7 +20,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   leaves the rest of its row to the song. What is seen of a button is often smaller than what is pressed.
 - **Everything is dense** (the owner's choice of drawing B, `build/design/dense/`), from one table of measures
   (`core/measures.blood`). Letters in dp: a page's name 24 bold, an artist's 30, an album's 22, a part's 17, a row's name 15, its
-  second line and the words of the places 12, buttons and small words 13; never under 12. Rows are 48 high with a cover of 36,
+  second line and the words of the places 12, buttons and small words 13, a line of the lyrics 23; never under 12. Rows are 48 high with a cover of 36,
   a part's row and a sheet's 44, what can be done with a page shows 28 (36 in the player), what plays is 52 with a cover of 40,
   the places are 48, the search's field 44, the card of Undo 48, the player's cover 300 at the most. 14 dp stay free at the sides.
 - Shape says the kind: a square is an album or a playlist, a circle an artist; on Search every cover is square and a small sign

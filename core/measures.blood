@@ -20,12 +20,15 @@ const T_SONG: f32 = 20.0
 const T_BY: f32 = 14.0
 const T_SHEET: f32 = 16.0
 const T_FIELD: f32 = 16.0
+/// A line of the lyrics.
+const T_LINE: f32 = 23.0
 /// The room a line of those takes.
 const L_TITLE: f32 = 28.0
 const L_ARTIST: f32 = 35.0
 const L_HEAD: f32 = 26.0
 const L_NAME: f32 = 18.0
 const L_SUB: f32 = 16.0
+const L_LINE: f32 = 27.0
 
 // Margins and corners.
 const SIDES: f32 = 14.0
