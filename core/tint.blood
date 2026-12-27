@@ -6,7 +6,7 @@ namespace bloodbeat.core
 pub enum Accent { Blood, Amber, Green, Blue, Violet, Pink }
 
 const WHITE: u32 = 0xFFFFFF
-/// The bar of Undo, the one thing no cover colours.
+/// The mark of what failed, the one thing no cover colours.
 const ALARM: u32 = 0xC21F3E
 
 /// A picture's colour: an arrow whose direction is the hue and whose length how strong it is. None is grey. Half way

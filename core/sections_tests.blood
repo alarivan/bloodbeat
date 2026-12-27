@@ -308,8 +308,8 @@ test "a row of the player opens where it stands: the cover makes way, and nothin
         later(mut a, 100)
         // What is drawn is where the finger finds it.
         let s = a.shared()
-        assert s.cover == 0.0 && s.queue == a.room(.Queue) + if a.tooled() { TOOLS } else { 0.0 } && a.past is .None
-        assert (a.top + s.names + s.sung + s.next + (if a.tooled() { TOOLS } else { 0.0 }) - a.above(.Queue)).abs() < 0.1
+        assert s.cover == 0.0 && s.queue == a.room(.Queue) + TOOLS && a.past is .None
+        assert (a.top + s.names + s.sung + s.next + TOOLS - a.above(.Queue)).abs() < 0.1
         // From one row to the other the cover does not come back.
         does(mut a, .Words)
         later(mut a, 0)

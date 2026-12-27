@@ -176,7 +176,7 @@ fn App.roomed(mut a: App) { if a.nav.still() && a.naming is .None { a.lay() } }
 /// What a finger has hold of. `More` is the places where it came down on More; `Lift` is what plays once it has gone up,
 /// with the player coming in the finger.
 @derive(Copy, Eq)
-enum Zone { Places, More, Card, Lift, Menu, Sheet, Player }
+enum Zone { Places, More, Card, Lift, Menu, Sheet, Player, Said }
 
 /// Which way a finger goes, once it is known.
 @derive(Copy, Eq)
@@ -193,7 +193,7 @@ fn App.zone(a: App, y: f32) -> Option<Zone> {
     }
     // A sheet on its way down is not caught again.
     if a.naming is .Some(_) { return .None }
-    if place is .Player { return if y < edge - a.controls() - a.bar() { .Some(.Player) } else { .None } }
+    if place is .Player { return if y < edge - a.controls() { .Some(.Player) } else { .None } }
     if of_song(place) || a.aside(place) { return .None }
     let card: f32 = if a.playing is .Some(_) { CARD } else { 0.0 }
     let nav = NAV * a.nav.at + std.num.max<f32>(KEEP - a.bottom, 0.0) * (1.0 - a.nav.at)
@@ -210,9 +210,12 @@ fn App.zone(a: App, y: f32) -> Option<Zone> {
 fn App.slides(mut a: App, zone: Zone, way: Way, stood: f32, dx: f32, dy: f32) {
     if way == .Across {
         if zone == .Player { a.slid = dx }
+        // The card goes with the finger, toward its edge only.
+        if zone == .Said { a.card.put(stood - a.outward(dx) / a.card_reach()) }
         return
     }
     match zone {
+        .Said => {}
         .Menu | .Sheet => a.fold.put(1.0 - std.num.max<f32>(dy, 0.0) / std.num.max<f32>(a.full(), 1.0))
         .Card | .Places | .More => {
             // Up on what plays with the places there: the player comes with the finger. Up from More: the menu does.
@@ -258,11 +261,17 @@ fn App.slid_to(mut a: App, zone: Zone, way: Way, stood: f32, dx: f32, dy: f32, s
     let down = dy > SLIDE || (dy > SLOP && speed > QUICK)
     let up = dy < -SLIDE || (dy < -SLOP && speed < -QUICK)
     a.slid = 0.0
+    if zone == .Said {
+        // Flicked off its edge it is closed; else it goes back.
+        a.card.go(if way == .Across && a.outward(dx) > OFF { 0.0 } else { 1.0 }, a.clock)
+        return
+    }
     if way == .Across {
         if (zone == .Card || zone == .Player) && dx.abs() > ACROSS { a.step(dx > 0.0) }
         return
     }
     match zone {
+        .Said => {}
         .Menu | .Sheet => if down { a.shut() } else { a.fold.go(1.0, a.clock) }
         // What came up with the finger goes on to where it was going, or back.
         .Lift => if up && speed < QUICK && a.playing is .Some(_) { a.go(.Player) }

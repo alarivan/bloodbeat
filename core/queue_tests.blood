@@ -236,19 +236,21 @@ test "a failure is not asked about again; an answer not wanted any more is dropp
     assert b.queue == phones([0, 1])
 }
 
-test "what can be undone has a bar over the foot for ten seconds; Dismiss puts it away and undoes nothing" {
+test "what can be undone is on a card for ten seconds that takes no room; Dismiss closes it and undoes nothing" {
     let a = playing(5, 1)?
     let room = a.room(.Queue)
     chooses(mut a, 3, .After)
-    assert a.bar() == BAR && a.room(.Queue) == room - BAR
+    assert a.undo is .Some(_) && a.room(.Queue) == room
     later(mut a, 9_999)
-    assert a.bar() == BAR
+    assert a.card.to == 1.0
     later(mut a, 1)
-    assert a.bar() == 0.0 && a.room(.Queue) == room && a.undo is .None
+    later(mut a, 300)
+    assert a.undo is .None
     chooses(mut a, 2, .Remove)
     a.wishes.clear()
     does(mut a, .Dismiss)
-    assert a.bar() == 0.0 && a.room(.Queue) == room && a.queue == phones([0, 1, 4, 3]) && a.wishes.is_empty()
+    later(mut a, 300)
+    assert a.undo is .None && a.queue == phones([0, 1, 4, 3]) && a.wishes.is_empty()
     does(mut a, .Undo)
     assert a.queue == phones([0, 1, 4, 3])
 }
@@ -319,17 +321,14 @@ test "on a low screen a carried song rests in the middle of the queue, and moves
     }
 }
 
-test "the player's parts fit what there is of the screen, with the bar of Undo too" {
+test "the player's parts fit what there is of the screen" {
     let a = playing(5, 1)?
     // Upright, half of an upright screen, and on its side; the least with one row of buttons is 488 wide.
     for (w, h, one) in [(412.0f32, 900.0f32, false), (412.0, 440.0, false), (360.0, 420.0, false), (800.0, 360.0, true)] {
         a.fit(w, h, 24.0, 20.0)
-        assert a.one_row() == one && a.fits() == (true, true, true)
-        chooses(mut a, 2, .Remove)
-        let (names, sung, next) = a.fits()
-        let rows = (if names { NAMES } else { 0.0 }) + (if sung { FOLD_ROW } else { 0.0 }) + if next { FOLD_ROW } else { 0.0 }
-        assert next && rows <= a.room(.Player) && a.room(.Queue) >= ROW
-        does(mut a, .Undo)
+        let (sung, next) = a.fits()
+        assert a.one_row() == one && sung && next
+        assert NAMES + 2.0 * FOLD_ROW <= a.room(.Player) && a.room(.Queue) >= ROW
     }
 }
 

@@ -192,7 +192,7 @@ test "a catalog that did not come says so, and Try again asks for it alone" {
     answer(mut a, row_asked(a, "catalog", "new"), bloodbeat.sources.Found { albums: far_albums(0, 3) })
     answer(mut a, row_asked(a, "catalog", "top"), bloodbeat.sources.Found {})
     fails(mut a, row_asked(a, "catalog", "hits"), "offline")
-    assert a.pages[0].sects[part_of(a, "Hits")].many == "not reached" && a.bar() == 0.0
+    assert a.pages[0].sects[part_of(a, "Hits")].many == "not reached" && a.undo is .None
     folds(mut a, "Hits")
     assert a.pages[0].rows.contains(Row.Unreached(1)) && a.pages[0].rows.contains(Row.Again(1))
     does(mut a, .Again(1))

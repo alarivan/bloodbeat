@@ -374,14 +374,14 @@ fn App.above(a: App, place: Place) -> f32 {
 
 /// The foot without what is open in it. While the keyboard stands under Search, only the field is left of it.
 fn App.foot_height(a: App, place: Place) -> f32 {
-    if of_song(place) { return a.bar() + a.controls() + if place is .Words && a.height >= LOW { FOLD_ROW } else { 0.0 } }
+    if of_song(place) { return a.controls() + if place is .Words && a.height >= LOW { FOLD_ROW } else { 0.0 } }
     let field: f32 = if place is .Search { FIELD } else { 0.0 }
-    if a.aside(place) { return FOOT_TOP + a.bar() + field }
+    if a.aside(place) { return FOOT_TOP + field }
     let acts: f32 = if acted(place) { ACTS + if a.artist_page(place) { PIECES } else { 0.0 } } else { 0.0 }
     let card: f32 = if a.playing is .Some(_) { CARD } else { 0.0 }
     // With the places away what plays keeps clear of the edge, where a slide would be Android's.
     let edge = std.num.max<f32>(KEEP - a.bottom, 0.0) * (1.0 - a.nav.at)
-    FOOT_TOP + a.bar() + field + acts + card + NAV * a.nav.at + edge
+    FOOT_TOP + field + acts + card + NAV * a.nav.at + edge
 }
 
 /// Whether the keyboard stands under Search.

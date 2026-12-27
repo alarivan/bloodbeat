@@ -109,6 +109,8 @@ fn screen(a: App, mut v: ui.View<Msg>) {
                 }
             }
         }
+        // Over the page and the player; a sheet covers it.
+        undo_card(a, mut v, low)
         if a.sheeted() {
             sheet(a, mut v, low)
             if a.naming is .Some(_) { name_field(a, mut v, low) }

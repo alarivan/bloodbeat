@@ -986,10 +986,11 @@ fn App.submit_source(mut a: App, what: Typing, text: str) {
 fn App.remove_addon(mut a: App, i: u64) {
     let gone = a.kept.addons.remove(i) catch { std.NotFound { .. } => return }
     let says = "Removed ${gone.addon.name}"
-    a.say(.Some(Undo { says, addon: .Some((i, move gone)), until: a.clock + UNDO_NS }))
+    a.say(.Some(Undo { says, short: "Removed", takes: true, addon: .Some((i, move gone)), until: a.clock + UNDO_NS }))
     a.shut_now()
     a.wishes.push(.Keep)
-    a.repage(.Settings, false)
+    // Its catalogs leave Home too.
+    a.lay()
 }
 
 /// What the held song's sheet saves: a song that is not on the phone.
@@ -1059,7 +1060,7 @@ fn App.save(mut a: App, item: ToSave) {
             }
         }
     }
-    a.say(.Some(Undo { says: "${if saved { "Taken out:" } else { "Saved" }} $what", saved: .Some(move before), until: a.clock + UNDO_NS }))
+    a.say(.Some(Undo { says: "${if saved { "Taken out:" } else { "Saved" }} $what", short: if saved { "Taken out" } else { "Saved" }, takes: saved, saved: .Some(move before), until: a.clock + UNDO_NS }))
     a.wishes.push(.Keep)
     a.shut_now()
     a.library_changed()

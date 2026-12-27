@@ -167,7 +167,7 @@ fn App.erase(mut a: App, id: str) {
     a.count_casts()
     if a.playing is .Some(i) && a.tracks[i].id == id { a.hush() } else { a.lay() }
     let says = if a.episode_at(id) is .Some(n) { "Deleted ${a.casts.episodes[n].title}" } else { "Deleted" }
-    a.say(.Some(Undo { says, erased: .Some(id.clone()), until: a.clock + UNDO_NS }))
+    a.say(.Some(Undo { says, short: "Episode deleted", takes: true, erased: .Some(id.clone()), until: a.clock + UNDO_NS }))
     a.wishes.push(.Erase(id.clone()))
 }
 
@@ -185,8 +185,10 @@ pub fn App.refused(mut a: App, id: str) {
     a.erased.retain({ x => x != id })
     a.count_casts()
     a.lay()
+    if a.card.to == 0.0 { a.say(.None) }
+    a.forget({ u => u.erased is .Some(its) && its == id })
     // The way back from a later deletion is not given up for this.
-    if a.undo is .Some(u) && u.erased is .Some(other) && other != id { return }
+    if a.undo is .Some(u) && (u.erased is .Some(_) || a.under.any({ x => x.erased is .Some(_) })) { return }
     a.done("Could not be deleted", .None, .None)
 }
 

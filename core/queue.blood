@@ -82,7 +82,7 @@ fn App.queue_remove(mut a: App, i: u64) {
     for id in rest { a.queue.push(id.clone()) }
     // Not `Drop`: the player may have passed the song, and then its queue would keep what this one lost.
     a.arrange()
-    a.kept_queue(says, move before)
+    a.took_from_queue(says, move before)
 }
 
 /// The held song at `from` of the page goes where the finger is, `App.y`. True when anything moved.
@@ -135,8 +135,7 @@ fn App.mix(mut a: App) {
     // Episodes are heard in their own order.
     if a.at >= a.queue.len() || is_cast(a.queue[a.at]) { return }
     // What was done before would be taken back into the wrong places.
-    let stale = a.undo is .Some(u) && (u.queue is .Some(_) || u.added is .Some(_))
-    if stale { a.say(.None) }
+    a.forget({ u => u.queue is .Some(_) || u.added is .Some(_) })
     if std.mem.replace<Option<Vec<str>>>(mut a.order, .None) is .Some(order) { a.unmix(order) }
     else {
         a.order = .Some(a.queue.clone())
@@ -208,6 +207,11 @@ fn App.clear_queue(mut a: App) {
     a.kept_queue("Queue cleared", move before)
 }
 
+/// Says what was taken out of the queue, with a way back.
+fn App.took_from_queue(mut a: App, says: str, move before: Before) {
+    a.say(.Some(Undo { says: says.clone(), short: "Removed", takes: true, queue: .Some(move before), until: a.clock + UNDO_NS }))
+}
+
 /// The title of the song with this id, for what was done to it.
 fn App.title_of(a: App, id: str) -> str {
     if a.places.lookup(id) is .Some(i) { a.tracks[i].title.clone() } else { "a song" }
@@ -252,6 +256,8 @@ fn App.arrange(mut a: App) {
     // It may have moved on while a song was carried, so what plays is looked for.
     if a.playing is .Some(i) { a.at = nearest(a.queue, a.tracks[i].id, a.at) }
     a.ends()
+    // Only the last order counts: an older one would be told with this queue and its own place in it.
+    a.wishes.retain({ w => !(w is .Arrange(_)) })
     a.wishes.push(.Arrange(a.at))
     a.repage(.Queue, false)
 }

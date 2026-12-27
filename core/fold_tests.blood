@@ -145,6 +145,7 @@ test "a cancelled touch leaves nothing stuck" {
     drag(mut a, on_song(a, 4))
     assert a.up()
     later(mut a, 10_000)
+    later(mut a, 300)
     assert a.held is .None && !a.busy() && a.pages[1].songs[4] == 2
     let _ = a.down(100.0)
     assert a.scroll(-100.0)

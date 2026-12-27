@@ -1,5 +1,5 @@
-/// The foot, from its top: the bar of Undo, the search's field, what can be done with the page, what plays, the menu
-/// behind More, and the places, which are always there unless they were slid away.
+/// The foot, from its top: the search's field, what can be done with the page, what plays, the menu behind More, and the
+/// places, which are always there unless they were slid away.
 namespace bloodbeat.core
 
 /// The room the sound's source keeps on the artist's line: this much at the most, and never more than half.
@@ -19,7 +19,6 @@ fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
             blocks(mut v)
             v.col("rows", ui.Box { h: .Fixed(tall) }) { mut v =>
                 v.spacer("over", .Fill, .Fixed(FOOT_TOP))
-                if a.bar() > 0.0 { undo_bar(a, mut v, look) }
                 if place is .Search { field_ground(a, mut v, look) }
                 if a.aside(place) { return }
                 if a.artist_page(place) { pieces_row(a, mut v, p, look) }
@@ -37,38 +36,6 @@ fn blocks(mut v: ui.View<Msg>) {
     v.rect("bed", ui.Box { h: .Fill })
     v.on_drag(|_e: ui.DragEvent| -> Option<Msg> { .None })
     v.decorative()
-}
-
-/// What was just done, and the way back where there is one, with a line for how long it still stands.
-fn undo_bar(a: App, mut v: ui.View<Msg>, look: Look) {
-    let .Some(u) = a.undo else { return }
-    let back = a.undoable()
-    let band = v.style(ui.Style { bg: fill(ALARM), radius: CORNER, clip_children: true })
-    let taken: f32 = if back { 96.0 } else { 0.0 }
-    v.col("bar", ui.Box { h: .Fixed(BAR) }) { mut v =>
-        v.stack("band", ui.Box { h: .Fixed(BAR - 8.0), style: band }) { mut v =>
-            v.row("mark", ui.Box { h: .Fixed(BAR - 8.0), align: .Center, pad: ui.Insets { left: SIDES, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                line(mut v, "done", u.says, std.num.max<f32>(a.width - SIDES - taken - 48.0 - 8.0, 0.0), 21.0, WHITE, 16.0, ui.FACE_MEDIUM)
-                v.spacer("between", .Fill, .Fixed(1.0))
-                if back {
-                    let edge = v.style(ui.Style { bg: fill(mixed(ALARM, WHITE, 0.31)) })
-                    v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fixed(BAR - 8.0), style: edge })
-                    v.stack("take", ui.Box { w: .Fixed(taken), h: .Fixed(BAR - 8.0) }) { mut v =>
-                        let word = ink(mut v, WHITE, 19.0, ui.FACE_BOLD, .Center)
-                        v.col("mark", ui.Box { h: .Fixed(BAR - 8.0), justify: .Center }) { mut v => v.text_box("says", "Undo", .Fill, .Fixed(25.0), word) }
-                        v.decorative()
-                        v.button_box("press", "Undo", .Fixed(taken), .Fixed(BAR - 8.0), look.press, .Undo)
-                    }
-                }
-                sign_button(mut v, "dismiss", .Wipe, 48.0, BAR - 8.0, 24.0, WHITE, .Dismiss, "Dismiss", look)
-            }
-            if back {
-                let left = std.num.clamp<f32>(u.until.saturating_sub(a.clock).to_f32() / UNDO_NS.to_f32(), 0.0, 1.0)
-                let run = v.style(ui.Style { bg: fill(mixed(ALARM, WHITE, 0.6)) })
-                v.col("left", ui.Box { pad: ui.Insets { left: 0.0, top: BAR - 11.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("run", ui.Box { w: .Fixed(a.width * left), h: .Fixed(3.0), style: run }) }
-            }
-        }
-    }
 }
 
 /// What can be done with the page: the way back, and the one filled button at the thumb's end, Play.
@@ -278,7 +245,7 @@ fn field_ground(a: App, mut v: ui.View<Msg>, look: Look) {
 
 /// The text of the search, over the foot. Its id is `query_id()`.
 fn query_field(a: App, mut v: ui.View<Msg>, look: Look) {
-    let bottom = a.bottom + a.foot_height(.Search) - FOOT_TOP - a.bar() - FIELD + 6.0 + (if a.sheeted() { 0.0 } else { a.out() })
+    let bottom = a.bottom + a.foot_height(.Search) - FOOT_TOP - FIELD + 6.0 + (if a.sheeted() { 0.0 } else { a.out() })
     let pad = ui.Insets { left: 56.0, top: 0.0, right: 58.0, bottom }
     v.col("search", ui.Box { h: .Fill, justify: .End, pad }) { mut v => editor(mut v, a.query, "query", "Search") }
     if a.query.value.is_empty() { field_hint(mut v, a.query, pad, "Songs, albums, artists", look) }

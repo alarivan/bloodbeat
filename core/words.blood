@@ -200,7 +200,7 @@ fn App.words_shift(mut a: App, later: bool) {
     let far = (if ms < 0 { -ms } else { ms }).to_u64()
     let secs = "${far / 1000}${if far % 1000 == 0 { "" } else { ".5" }}"
     let says = if ms == 0 { "Lyrics as they came" } else { "Lyrics $secs s ${if ms > 0 { "later" } else { "earlier" }}" }
-    a.done(says, .None, .None)
+    a.say(.Some(Undo { says: says.clone(), note: true, until: a.clock + UNDO_NS }))
 }
 
 /// The page of the words was opened, or left.

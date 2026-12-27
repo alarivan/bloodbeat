@@ -1,0 +1,173 @@
+namespace bloodbeat.core
+
+/// Two playlists and, playing, the five songs of the phone.
+fn two_lists() -> App fails { std.json.Bad } {
+    let a = holding(made(1, 5))?
+    a.fit(412.0, 900.0, 40.0, 24.0)
+    let kept = Kept { next: 3, lists: [Playlist { id: 1, name: "Mix", songs: [a.entry(i) for i in [0u64, 1, 2]] }, Playlist { id: 2, name: "Other", songs: [a.entry(i) for i in [3u64, 4]] }] }
+    let _ = a.recall(std.json.encode<Kept>(kept))
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(0))
+    a
+}
+
+fn shown(a: App) -> str {
+    let (says, under) = a.card_words()
+    if under.is_empty() { says } else { "$says / $under" }
+}
+
+/// One song out of the first list, on its page, with the card come in.
+fn removed() -> App fails { std.json.Bad } {
+    let a = two_lists()?
+    open_list(mut a, 0)
+    on_held(mut a, 1, .Remove)
+    later(mut a, 400)
+    a.wishes.clear()
+    a
+}
+
+test "removals from two playlists and the queue add up, and one Undo puts each back where it was" {
+    let a = two_lists()?
+    let before = a.written()
+    let queue = a.queue.clone()
+    open_list(mut a, 0)
+    on_held(mut a, 1, .Remove)
+    assert shown(a) == "Removed"
+    open_list(mut a, 1)
+    on_held(mut a, 0, .Remove)
+    does(mut a, .Queue)
+    chooses(mut a, 2, .Remove)
+    chooses(mut a, 1, .Remove)
+    assert shown(a) == "4 removed" && a.queue.len() == 3 && a.kept.lists[0].songs.len() == 2 && a.kept.lists[1].songs.len() == 1
+    a.wishes.clear()
+    does(mut a, .Undo)
+    assert a.written() == before && a.queue == queue && a.undo is .None && a.under.is_empty()
+    // The phone is told the last order only, which is the one the queue has.
+    let orders: u64 = 0
+    for w in a.wishes { if w is .Arrange(_) { orders += 1 } }
+    assert orders == 1
+}
+
+test "a deleted playlist and a song taken out of one before it come back together" {
+    let a = two_lists()?
+    let before = a.written()
+    open_list(mut a, 1)
+    on_held(mut a, 0, .Remove)
+    open_list(mut a, 0)
+    does(mut a, .Do(.Delete))
+    assert shown(a) == "2 removed" && a.kept.lists.len() == 1
+    does(mut a, .Undo)
+    assert a.written() == before
+}
+
+test "what is no removal takes the card, and the removals before it stay done" {
+    let a = removed()?
+    does(mut a, .Do(.Rename))
+    name(mut a, "Renamed")
+    assert shown(a) == "Renamed to Renamed" && a.under.is_empty()
+    does(mut a, .Undo)
+    assert a.kept.lists[0].name == "Mix" && a.kept.lists[0].songs.len() == 2
+}
+
+test "a new queue takes the queue's removals off the card and leaves the rest" {
+    let a = removed()?
+    does(mut a, .Queue)
+    chooses(mut a, 2, .Remove)
+    assert shown(a) == "2 removed"
+    does(mut a, .Back)
+    does(mut a, .Song(0))
+    assert shown(a) == "Removed"
+    does(mut a, .Undo)
+    assert a.kept.lists[0].songs.len() == 3
+}
+
+test "a second episode deleted keeps the first one's file until the card goes, and Undo spares both" {
+    for undone in [true, false] {
+        let a = casting("Show")?
+        let all = listed(a)
+        does(mut a, .Erase(place_of(a, "cast:Show/Ep 9")))
+        later(mut a, 6_000)
+        a.wishes.clear()
+        does(mut a, .Erase(place_of(a, "cast:Show/Ep 10")))
+        // The phone counts its wait for the first anew.
+        assert a.wishes == [.Erase("cast:Show/Ep 9"), .Erase("cast:Show/Ep 10")]
+        later(mut a, 6_000)
+        assert shown(a) == "2 removed" && a.card.to == 1.0
+        a.wishes.clear()
+        if undone {
+            does(mut a, .Undo)
+            assert a.wishes == [.Spare("cast:Show/Ep 10"), .Spare("cast:Show/Ep 9")] && listed(a) == all
+        } else {
+            does(mut a, .Dismiss)
+            later(mut a, 300)
+            assert a.undo is .None && a.under.is_empty() && a.wishes.is_empty()
+        }
+    }
+}
+
+test "the card is flicked off the right edge; a tap passes to its buttons and nothing under it is held" {
+    let a = playlist(30)?
+    a.fit(412.0, 900.0, 40.0, 24.0)
+    on_held(mut a, 1, .Remove)
+    later(mut a, 400)
+    a.wishes.clear()
+    let y = a.height - a.card_rise() - CARD_SAYS / 2.0
+    a.x = a.width - 30.0
+    // A song lies under the card, and a hold on the card is not on it.
+    assert a.on_card(y) && a.song_at(y) is .Some(_)
+    assert a.down(y)
+    later(mut a, 600)
+    assert a.held is .None && !a.up() && a.undo is .Some(_)
+    // Pushed away from its edge it does not move; a little way toward it, it goes back.
+    for (dx, stays) in [(-120.0f32, true), (20.0, true), (60.0, false)] {
+        a.x = a.width - 90.0
+        assert a.down(y)
+        a.x += dx
+        assert a.moved(y) && a.up()
+        later(mut a, 300)
+        assert (a.undo is .Some(_)) == stays && (!stays || a.card.at == 1.0)
+    }
+    assert a.wishes.is_empty() && a.kept.lists[0].songs.len() == 29
+    // Gone, its place takes the finger no more.
+    a.x = a.width - 30.0
+    assert !a.on_card(y)
+}
+
+test "the card stands over the foot, over the menu, and in the player over nothing that is pressed" {
+    let a = removed()?
+    let foot = a.bottom + a.foot_height(a.top_place())
+    assert a.card_rise() >= foot
+    does(mut a, .Fold)
+    later(mut a, 400)
+    assert a.card_rise() >= foot + a.out() && a.out() > 0.0
+    does(mut a, .Shut)
+    later(mut a, 400)
+    does(mut a, .Open)
+    later(mut a, 400)
+    later(mut a, 400)
+    // With nothing open: over the names and the two rows.
+    assert a.card_rise() >= a.bottom + a.controls() + NAMES + 2.0 * FOLD_ROW
+    does(mut a, .Words)
+    later(mut a, 400)
+    later(mut a, 400)
+    let under_words = a.bottom + a.controls() + FOLD_ROW
+    assert a.card_rise() >= under_words && a.card_rise() < under_words + FOLD_ROW
+    does(mut a, .Queue)
+    later(mut a, 400)
+    later(mut a, 400)
+    assert a.card_rise() >= a.bottom + a.controls() && a.card_rise() < a.bottom + a.controls() + FOLD_ROW
+}
+
+test "a failure has its mark and six seconds; a note has none" {
+    let a = two_lists()?
+    a.silent("phone:3")
+    assert shown(a) == "Could not play / Song 3" && a.card_failed() && !a.undoable()
+    later(mut a, 5_999)
+    assert a.card.to == 1.0
+    later(mut a, 1)
+    later(mut a, 300)
+    assert a.undo is .None
+    does(mut a, .Open)
+    a.words_shift(true)
+    assert shown(a) == "Lyrics 0.5 s later" && !a.card_failed()
+}

@@ -1,10 +1,9 @@
 /// What Bloodbeat knows, decides and shows. No platform code, so `blood test` runs on this machine.
 namespace bloodbeat.core
 
-/// Heights of the parts of the screen, in dp. The foot, from its top: a little room, the bar that says what was done, with
-/// the gap under it, the search's field, what can be done with the page, what plays, the places.
+/// Heights of the parts of the screen, in dp. The foot, from its top: a little room, the search's field, what can be done
+/// with the page, what plays, the places.
 const FOOT_TOP: f32 = 4.0
-const BAR: f32 = 66.0
 const FIELD: f32 = 64.0
 const ACTS: f32 = 50.0
 const CARD: f32 = 68.0
@@ -82,7 +81,7 @@ pub enum Msg {
     /// The name in the field is done.
     Named
     Undo
-    /// Puts the bar of Undo away; what was done stays done.
+    /// Puts the card of Undo away; what was done stays done.
     Dismiss
     Back
     /// The player, over the page it was opened from.
@@ -249,6 +248,12 @@ struct Naming {
 /// The last thing done: what it says, and what was before.
 struct Undo {
     says: str
+    /// What the card shows of it, where that is not `says`.
+    short: str = ""
+    /// It took something out: further removals are added to it, and one Undo brings all of them back.
+    takes: bool = false
+    /// It tells something, which is no failure.
+    note: bool = false
     lists: Option<Vec<Playlist>> = .None
     /// The songs put into the queue: from where, and how many.
     added: Option<(u64, u64)> = .None
@@ -401,6 +406,10 @@ pub struct App {
     naming: Option<Naming> = .None
     pub field: ui.android.Editor = ui.android.Editor { size: 19.0, height: 52.0, line_height: 28.0, rgb: WHITE, face: ui.FACE_REGULAR }
     undo: Option<Undo> = .None
+    /// The removals before the one in `undo`, which its Undo brings back too; the oldest first.
+    under: Vec<Undo> = []
+    /// How far the card that says it is in from its edge of the screen: 0 is off it.
+    card: Fold = Fold {}
 
     /// How far the lyrics and what comes next are open in the player, and the queue's page while it folds up.
     unfold: Unfold = Unfold {}
@@ -469,7 +478,7 @@ pub fn App.names(a: App) -> bool { a.naming is .Some(_) && a.open() }
 
 /// Whether that field is at `y` down the screen.
 pub fn App.on_field(a: App, y: f32) -> bool {
-    let top = a.height - a.bottom - a.foot_height(.Search) + FOOT_TOP + a.bar()
+    let top = a.height - a.bottom - a.foot_height(.Search) + FOOT_TOP
     a.top_place() is .Search && y >= top && y < top + FIELD
 }
 
@@ -580,6 +589,11 @@ pub fn App.down(mut a: App, y: f32) -> bool {
     a.y = y
     a.pulled = false
     a.pulls = ""
+    // The card lies over the page: what is under it is neither held nor slid.
+    if a.on_card(y) {
+        a.finger = .Slides { zone: .Said, x: a.x, y, stood: a.card.at, last: y, since: a.clock, speed: 0.0, way: .Still }
+        return true
+    }
     if a.zone(y) is .Some(zone) {
         a.finger = .Slides { zone, x: a.x, y, stood: a.nav.to, last: y, since: a.clock, speed: 0.0, way: .Still }
         return true
@@ -683,6 +697,7 @@ pub fn App.taken(mut a: App) -> bool {
     a.finger = .Off
     if way == .Still { return false }
     a.slid = 0.0
+    if zone == .Said { a.card.go(1.0, a.clock) }
     if zone == .Menu || zone == .Sheet { a.fold.go(1.0, a.clock) }
     if zone == .More && a.open() { a.shut() }
     else if zone == .Card || zone == .Places || zone == .More { a.put_away(stood < 0.5) }
@@ -778,10 +793,18 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     }
     if a.unfolds(still) { anew = true }
     if a.dye(still) { anew = true }
-    // The bar's line runs out.
+    // The card's line runs out.
     if a.undoable() && !still { anew = true }
-    let over = a.undo is .Some(u) && a.clock >= u.until
-    if over { a.say(.None); anew = true }
+    if a.card.tick(a.clock, still) { anew = true }
+    if a.undo is .Some(u) {
+        if a.card.to == 0.0 {
+            // It has gone off the screen.
+            if a.card.still() { a.say(.None); anew = true }
+        } else if a.clock >= u.until && !(a.finger is .Slides { zone, .. } && zone == .Said) {
+            a.card.go(0.0, a.clock)
+            anew = true
+        }
+    }
     anew
 }
 
@@ -843,20 +866,42 @@ fn App.done(mut a: App, says: str, move lists: Option<Vec<Playlist>>, added: Opt
     a.say(.Some(Undo { says: says.clone(), lists: move lists, added, until: a.clock + UNDO_NS }))
 }
 
-/// What was just done is said, or no more. The bar takes its room from the pages, or gives it back.
+/// Something was taken out; `short` is all the card says of it.
+fn App.took(mut a: App, says: str, short: str, move lists: Option<Vec<Playlist>>) {
+    a.say(.Some(Undo { says: says.clone(), short: short.clone(), takes: true, lists: move lists, until: a.clock + UNDO_NS }))
+}
+
+/// What was just done is said, or no more. A removal is added to those the card already takes back; anything else takes
+/// their place, and they stay done.
 fn App.say(mut a: App, move undo: Option<Undo>) {
-    let had = a.bar()
+    // One on its way off the screen is closed.
+    let up = a.undo is .Some(_) && a.card.to > 0.0
+    let adds = up && undo is .Some(new) && new.takes && a.undo is .Some(old) && old.takes && old.until > a.clock
+    if adds && std.mem.replace<Option<Undo>>(mut a.undo, .None) is .Some(old) {
+        a.under.push(old)
+        // The phone times each file's deletion from when it was asked: asked again, none is deleted while the card stands.
+        for u in a.under { if u.erased is .Some(id) { a.wishes.push(.Erase(id.clone())) } }
+    } else {
+        a.under.clear()
+    }
     a.undo = move undo
-    if a.undo is .Some(_) && !a.undoable() {
+    if a.undo is .None { return }
+    if !up { a.card = Fold {} }
+    a.card.go(1.0, a.clock)
+    if !a.undoable() {
         let .Some(u) = std.mem.replace<Option<Undo>>(mut a.undo, .None) else { return }
         u.until = a.clock + SAID_NS
         a.undo = .Some(move u)
     }
-    if a.bar() != had { a.lay() }
 }
 
-/// The height of the bar, while there is one.
-fn App.bar(a: App) -> f32 { if a.undo is .Some(_) { BAR } else { 0.0 } }
+/// What can no longer be taken back leaves the card; what else is on it stays.
+fn App.forget(mut a: App, gone: (Undo) -> bool) {
+    a.under.retain({ u => !gone(u) })
+    if a.undo is .Some(u) && gone(u) {
+        a.undo = try { .Some(a.under.pop()?) } catch { std.NotFound { .. } => .None }
+    }
+}
 
 /// The songs a deed is for: the held one, the playing one in the player, or all of the page.
 fn App.meant(a: App) -> Vec<u64> {
@@ -874,8 +919,7 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     let place = a.top_place().to_owned()
     a.begun = a.list_played(place)
     // What was to play next is gone with the old queue, and so is the way back from it.
-    let stale = a.undo is .Some(u) && (u.added is .Some(_) || u.queue is .Some(_))
-    if stale { a.say(.None) }
+    a.forget({ u => u.added is .Some(_) || u.queue is .Some(_) })
     a.queue = [a.tracks[i].id.clone() for i in songs]
     a.order = .None
     a.last = from + 1 == songs.len()
@@ -967,7 +1011,7 @@ fn App.act(mut a: App, act: Act) {
             a.wishes.push(.Add(at))
             a.last = false
             let what = if songs.len() == 1 { a.tracks[songs[0]].title.clone() } else { "${songs.len()} songs" }
-            a.done("Plays next: $what", .None, .Some((at, songs.len())))
+            a.say(.Some(Undo { says: "Plays next: $what", short: "Plays next", added: .Some((at, songs.len())), until: a.clock + UNDO_NS }))
         }
         .AddTo => {
             let songs = a.meant()
@@ -982,7 +1026,7 @@ fn App.act(mut a: App, act: Act) {
             if a.top_place() is .Queue { return a.queue_remove(i) }
             let .List(id) = a.pages[a.pages.len() - 1].place else { return }
             let .Some(at) = a.list_at(id) else { return }
-            a.done("Removed ${a.kept.lists[at].songs[i].title}", .Some(a.kept.lists.clone()), .None)
+            a.took("Removed ${a.kept.lists[at].songs[i].title}", "Removed", .Some(a.kept.lists.clone()))
             a.kept.lists[at].songs = [a.kept.lists[at].songs[x].clone() for x in 0..a.kept.lists[at].songs.len() if x != i]
             // At once: the song the sheet is of is no longer there.
             a.shut_now()
@@ -1009,7 +1053,7 @@ fn App.act(mut a: App, act: Act) {
             let .Some(at) = a.list_at(id) else { return }
             // Its page is laid for the last time while there is a list to lay it from.
             a.rolled()
-            a.done("Deleted ${a.kept.lists[at].name}", .Some(a.kept.lists.clone()), .None)
+            a.took("Deleted ${a.kept.lists[at].name}", "Playlist deleted", .Some(a.kept.lists.clone()))
             a.kept.lists = [l.clone() for l in a.kept.lists if l.id != id]
             a.shut_now()
             a.leave()
@@ -1076,8 +1120,7 @@ fn App.named(mut a: App) {
         for l in before { a.kept.lists.push(l.clone()) }
         if n.songs.is_empty() {
             // An older way back would take the new playlist with it.
-            let stale = a.undo is .Some(u) && u.lists is .Some(_)
-            if stale { a.say(.None) }
+            a.forget({ u => u.lists is .Some(_) })
             a.go(.List(id))
         } else {
             a.add_to(0, n.songs)
@@ -1089,8 +1132,21 @@ fn App.named(mut a: App) {
     a.lay()
 }
 
+/// Undo: what the card says is taken back, and then each removal under it, the newest first, so that everything comes to
+/// where it was.
 fn App.take_back(mut a: App) {
+    // One on its way off the screen is closed.
+    if a.card.to == 0.0 { return }
     let .Some(u) = std.mem.replace<Option<Undo>>(mut a.undo, .None) else { return }
+    a.reverse(u)
+    while !a.under.is_empty() {
+        let older = try { a.under.pop()? } catch { std.NotFound { .. } => return }
+        a.reverse(older)
+    }
+    a.lay()
+}
+
+fn App.reverse(mut a: App, u: Undo) {
     if u.lists is .Some(lists) {
         // What is held or picked from may not be there afterwards.
         a.shut_now()
@@ -1129,8 +1185,6 @@ fn App.take_back(mut a: App) {
             a.wishes.push(.Drop { at: from, count: end - from })
         }
     }
-    // The bar's room goes back to the page.
-    a.lay()
 }
 
 impl ui.App<Msg> for App {
@@ -1207,7 +1261,7 @@ impl ui.App<Msg> for App {
             .Do(act) => a.act(act)
             .Named => a.named()
             .Undo => a.take_back()
-            .Dismiss => a.say(.None)
+            .Dismiss => a.card.go(0.0, a.clock)
             .Back => if a.open() { a.shut() } else { a.leave() }
             .Close => a.close_player()
             .SavePlaying => if a.playing is .Some(i) { a.save(.Song(i)) }

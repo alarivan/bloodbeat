@@ -214,7 +214,8 @@ test "a dismissed deletion is still carried out" {
     let a = casting("Other")?
     does(mut a, .Erase(0))
     does(mut a, .Dismiss)
-    assert a.bar() == 0.0 && a.wishes == [.Erase("cast:Other/Ep 9")] && listed(a) == ["No episodes here"]
+    later(mut a, 300)
+    assert a.undo is .None && a.wishes == [.Erase("cast:Other/Ep 9")] && listed(a) == ["No episodes here"]
 }
 
 test "Undo is for the last of two, and a refused one is shown again" {

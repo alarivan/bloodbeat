@@ -123,7 +123,7 @@ pub fn App.recall(mut a: App, data: str) -> bool {
     a.shut_now()
     a.kept = move kept
     // What was done before cannot be taken back over what came.
-    a.undo = .None
+    a.say(.None)
     if a.top_place() is .Home { a.home_shown() }
     a.library_changed()
     true

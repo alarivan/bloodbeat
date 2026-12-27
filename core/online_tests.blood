@@ -318,7 +318,7 @@ test "an album at a source waits, says when it did not come, asks again, and the
     does(mut a, .Song(1))
     assert a.queue == ["youtube:1", "youtube:2"] && a.wishes.contains(Wish.Start(1))
     a.silent("youtube:2")
-    assert a.undo is .Some(u) && u.says == "Could not play Isobel" && !a.undoable() && a.bar() > 0.0
+    assert a.undo is .Some(u) && u.says == "Could not play Isobel" && !a.undoable()
 }
 
 test "an artist at a source shows one part at a time: fifty songs, albums, singles, who is alike" {

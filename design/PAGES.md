@@ -18,8 +18,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
 - **Every button is within the thumb's reach,** nothing to press at the top. A page that does not fill the screen stands on the
   foot. Each target is at least 48 dp, but for an artist's name in a list, which leaves the rest of its row to the song.
 - Shape says the kind: a square is an album or a playlist, a circle an artist. A playlist shows four of its covers.
-- **The foot,** from its top: the bar of Undo when there is one; what can be done with the page; what plays; the places. What plays
-  and the places are always there. The search has its field over what plays.
+- **The foot,** from its top: what can be done with the page; what plays; the places. What plays and the places are always there.
+  The search has its field over what plays.
 - **The places,** each with its sign and its word: Home, Search, Library, Songs, More. The one one is at is white with its sign filled; a
   page gone into belongs to the place it was opened from. The app begins with Home.
 - **What can be done with the page** has a row of its own over what plays, only on pages that were gone into: Back, Save or Saved
@@ -47,10 +47,15 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
 - **A sheet** comes up from the bottom edge over everything, with a cross, for: what a song can do, the playlists to add to, the
   artists of one song, and a name to type. A slide down, a tap beside it or back shuts it. What is most likely is nearest the thumb.
   Where a low screen has no room for all of it, what a song can do stands two in a row.
-- **The bar of Undo:** what was done and to what, a large Undo, and an X (Dismiss), in red, which no cover changes. It stands for ten
-  seconds on every page, on Search over the keyboard, and in the player; a line in it runs out. It takes its own room, so it covers
-  nothing and nothing below it moves. Dismiss only puts it away: what was done stays done. What cannot be taken back is said in the
-  same bar, without Undo and for six seconds.
+- **The card of Undo** (chosen by him on 27 December 2026, over a red bar, after how Superhuman Mail does it): a small card at the
+  thumb's edge of the screen, over the foot, in the foot's colour: what was done in a word or two, Undo, and an X (Dismiss). It
+  comes in from the edge and is flicked off over it. It stands for ten seconds on every page, on Search over the keyboard, and in
+  the player, where it is over the song's line while a list is open, else over the rows, on nothing that is pressed; a line in it
+  runs out. It takes no room, so nothing moves for it. Closed, what was done stays done.
+  - **Removals add up:** songs out of playlists and the queue, playlists, episodes, addons and what was taken out of the library.
+    "2 removed", ten seconds from the last, and one Undo brings all of them back to where they were. Anything else done takes the
+    card's place, and they stay done.
+  - What cannot be taken back is said on the same card, without Undo and for six seconds; a failure has a red mark.
 - **There is always a picture:** where a song has no cover, or it has not come yet, a note stands in its place, a microphone for an
   episode. While an episode plays, a small microphone stands after the folder's name and in the player before "From …", with no word
   beside it. A screen reader says "podcast".
@@ -144,8 +149,8 @@ a folder is chosen too. The page is the folder as it is ordered on the phone: a 
 directory is a part that opens in its place, further in than the one it is in; folded until it is opened. The number beside it is of
 all episodes below it. Empty directories stay, with 0; hidden ones are not shown. A tap plays that one episode from where it was left; at its end it stops, and no other starts. Under each name what is left, with
 a thin line; "Heard" at the end. The place is kept all the time, also when the phone kills the app.
-A bin stands where songs have their dots, on what plays and in the player: one press deletes the file from the phone, once the ten seconds of Undo
-are over (Dismiss does not save it). Deleting the one that plays stops it, and nothing else starts. Nothing is ever deleted by itself, and directories never.
+A bin stands where songs have their dots, on what plays and in the player: one press deletes the file from the phone, once the card of
+Undo is gone: after its ten seconds, or ten seconds from the press where it was closed before. Deleting the one that plays stops it, and nothing else starts. Nothing is ever deleted by itself, and directories never.
 
 ## 5 Library
 A little of everything in parts that fold, each with All: Playlists (open), Albums, Artists (the newest eight, as
@@ -160,9 +165,9 @@ Like an album: four of its covers with name, number of songs and length, then th
 A song's own sheet also has Remove; held and moved, it changes place, and Order behind More gives all of them handles for it.
 - Add to list, anywhere, brings up one's playlists in a sheet, the newest nearest the thumb and New playlist under it; a tap adds.
 - A song that is no longer to be found stays in its playlist, faint, and is passed over.
-- A song that will not play stops there: no other is started or asked for, and the bar says "Could not play …". Play tries the same song again.
+- A song that will not play stops there: no other is started or asked for, and the card says "Could not play …". Play tries the same song again.
 - A name is typed in a sheet, just above the keyboard.
-- Nothing asks "are you sure": what was done stands in the bar of Undo for ten seconds.
+- Nothing asks "are you sure": what was done stands on the card of Undo for ten seconds.
 
 ## 7 Now playing
 Over the whole screen, without the foot of the other pages. The cover, the song and artist under it, then where its sound comes from
@@ -173,8 +178,7 @@ before the names, the row grows in its place, and nothing else moves. One is ope
 (all, then one with its own sign, then off), those that are on in the cover's colour with a short line under them; and last the way
 out, the speakers (Android's own choice of them) and three dots: to the artist, to the album. An episode has neither the two rows nor
 Shuffle and Repeat, and no dots; nor has a song that leads nowhere. On a screen lower than 512 dp the buttons are lower, and where it
-is 488 dp wide they stand in one row. If the bar of Undo leaves too little room there, it takes the place of the names, or of what can
-be done with an open row, until it goes.
+is 488 dp wide they stand in one row.
 - The player comes up from the bottom edge and goes back down, over the page it was opened from, in a third of a second,
   however it is opened or shut. A slide up on what plays brings it with the finger, and a slide down on the cover, the names
   or the rows takes it; let go, it goes on or back. The cover goes with the finger sideways, to the song before or after.
