@@ -306,8 +306,6 @@ fn App.artist_rows(a: App, mut p: Page, move w: Works) {
     a.offered(mut best)
     let popular = a.topped([], move best)
     let found = a.finds_named()
-    // Nothing is waited for that could not be played when it came.
-    if !found { w.waits = false }
     let (albums, singles, own) = a.records(mut p, w.name, std.mem.take(mut w.records))
     // Of those like him, without a way to play what a catalogue names, only those he has songs of.
     p.artists = w.alike.clone()

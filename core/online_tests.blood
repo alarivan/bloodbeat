@@ -733,7 +733,8 @@ test "with nothing on that can play them, a catalogue's songs, records and artis
     a.go(.Artist("Björk"))
     bjork_works(mut a)
     // His own copy of a popular song is still one of them, and his own album one of the albums.
-    assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums] && on_page(a, 1) == ["phone:1"]
+    // It still begins with Popular.
+    assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums] && a.pages[1].piece == .Popular && on_page(a, 1) == ["phone:1"]
     does(mut a, .Piece(.Albums))
     assert a.pages[1].tiles == [Tile.Album(0), .Gap]
     does(mut a, .Piece(.Popular))
