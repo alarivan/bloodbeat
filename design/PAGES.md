@@ -79,7 +79,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser; it n
   Settings, Playlists, Remove (a minus), Rename (a pen), Delete (a bin), Lyrics, Up next.
 - A wheel and a dial were tried and set aside (`build/design/thumb2/`), and so was the look of thin red lines the app had to 0.6.
 - Back has a button of its own within reach on every page gone into, beside Android's swipe.
-- A setting is to say which hand holds the phone; everything mirrors then. Not built.
+- A setting says which hand holds the phone (Settings, This phone); everything pressed mirrors then.
 - Every sign has a spoken name for screen readers.
 - Files are opened from Android's own file app; there is no page for them.
 
@@ -199,8 +199,13 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
   address. A held one can be removed, with Undo. The separate Podcast folder needs write access for episode deletion.
 - **The app never looks for music on the phone.** It has none until a folder is chosen, in Android's own list of folders,
   and sees nothing outside it. A part of the library with nothing in it has a button for it.
-- This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue). Not built:
-  Computer (when the library last synced; a tap syncs), Download on Wi-Fi only (on), Left hand (mirrors at once).
+- This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), and Left
+  hand (off: the right hand). Not built: Computer (when the library last synced; a tap syncs), Download on Wi-Fi only (on).
+- **Left hand** mirrors the screen at once, for every page, and stays so: the page's actions, what plays, the places and More, the
+  player's buttons, the sheets, the dots and handles with covers on the other side of the names, settings' switches, and the card
+  of Undo, which then comes from the left edge and is flicked off over it. Words stay left-aligned. What means a way keeps it:
+  previous and next, the song's line and how far a song or episode is, the slide that changes the song, the player's cover going
+  with it, Earlier and Later, rows of covers that go sideways (and the covers in a grid, newest first).
 
 ## 9 Lyrics
 The player's row Lyrics opens all of them, large, the line being sung in the cover's colour and kept in the same place as the song

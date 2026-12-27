@@ -58,7 +58,7 @@ enum Row {
 
 /// The rows of Settings.
 @derive(Copy, Eq)
-pub enum Setting { Folder, Podcasts, YouTube, TorBox, NewAddon, Similar, Addon(u64) }
+pub enum Setting { Folder, Podcasts, YouTube, TorBox, NewAddon, Similar, LeftHand, Addon(u64) }
 
 /// Places in the app's lists; the far ones in the page's own, and `Late` in `Kept.lately`.
 @derive(Copy, Eq)
@@ -230,7 +230,7 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
             }
             a.closes(mut p, 0)
             let i = p.sects.len()
-            if a.begins(mut p, Sect { id: "settings:phone", name: "This phone", peek: .Says(if a.kept.similar { "Similar songs, on" } else { "Similar songs, off" }), open: false }) { p.rows.push(.Set(.Similar)) }
+            if a.begins(mut p, Sect { id: "settings:phone", name: "This phone", peek: .Says(if a.kept.similar { "Similar songs, on" } else { "Similar songs, off" }), open: false }) { p.rows.push(.Set(.Similar)); p.rows.push(.Set(.LeftHand)) }
             a.closes(mut p, i)
         }
         .Far(id) => {

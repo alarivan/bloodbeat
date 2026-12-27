@@ -622,7 +622,7 @@ pub fn App.down(mut a: App, y: f32) -> bool {
 /// The song whose handle is under the finger; what plays has none, it stays on top.
 fn App.gripped(a: App, y: f32) -> Option<u64> {
     let p = a.pages.view_of()[a.pages.len() - 1]
-    if !a.grippy(p) || a.x < a.width - GRIP { return .None }
+    if !a.grippy(p) || !a.thumbward(GRIP) { return .None }
     let .Some(i) = a.song_at(y) else { return .None }
     if p.place is .Queue && i == 0 { .None } else { .Some(i) }
 }

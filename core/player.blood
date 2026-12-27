@@ -206,38 +206,44 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
     let lead = 70.0 * small
     let buttons: f32 = if saves is .Some(_) { 96.0 } else { 48.0 }
     let wide = std.num.max<f32>(a.width - SIDES - lead - buttons - 6.0, 0.0)
-    v.row("names", ui.Box { h: .Fixed(NAMES), align: .Center, pad: ui.Insets { left: SIDES, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
-        if small > 0.0 {
-            let comes = v.style(ui.Style { opacity: small, clip_children: true })
-            v.stack("small", ui.Box { w: .Fixed(lead), h: .Fixed(56.0), style: comes }) { mut v =>
-                framed(a, mut v, "cover", .Row, t.cover, 56.0, look.square, look)
-                v.button_box("press", "Show the picture", .Fixed(56.0), .Fixed(56.0), look.press, .Open)
-            }
-        }
-        v.stack("words", ui.Box { w: .Fixed(wide), h: .Fixed(NAMES) }) { mut v =>
-            v.col("text", ui.Box { h: .Fixed(NAMES), justify: .Center }) { mut v =>
-                line(mut v, "title", t.title, wide, 31.0, WHITE, 25.0, ui.FACE_BOLD)
-                if !t.artist.is_empty() { line(mut v, "artist", t.artist, wide, 23.0, WHITE, 17.0, ui.FACE_REGULAR) }
-                let from = a.from()
-                v.row("from", ui.Box { h: .Fixed(19.0), gap: 5.0, align: .Center }) { mut v =>
-                    if cast { sign_in(mut v, .Podcast, 15.0, look.ink.soft) } else if phone_id(t.id) { sign_in(mut v, .Phone, 15.0, look.ink.soft) }
-                    if !from.is_empty() { line(mut v, "name", "From $from", std.num.max<f32>(wide - 20.0, 0.0), 19.0, look.ink.soft, 14.0, ui.FACE_REGULAR) }
+    v.row("names", ui.Box { h: .Fixed(NAMES), align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 6.0, 0.0) }) { mut v =>
+        for part in 0..4 {
+            match a.nth(part, 4) {
+                0 => if small > 0.0 {
+                    let comes = v.style(ui.Style { opacity: small, clip_children: true })
+                    v.row("small", ui.Box { w: .Fixed(lead), h: .Fixed(56.0), justify: a.near(), style: comes }) { mut v =>
+                        v.stack("cut", ui.Box { w: .Fixed(56.0), h: .Fixed(56.0) }) { mut v =>
+                            framed(a, mut v, "cover", .Row, t.cover, 56.0, look.square, look)
+                            v.button_box("press", "Show the picture", .Fixed(56.0), .Fixed(56.0), look.press, .Open)
+                        }
+                    }
                 }
-            }
-            v.decorative()
-            if !t.artist.is_empty() {
-                let who = who_width(mut v, t.artist, 17.0, wide)
-                v.col("who", ui.Box { pad: ui.Insets { left: 0.0, top: 31.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                    // The microphone below is drawn only, so it is said here.
-                    let spoken = if cast { "Folder, ${t.artist}, podcast" } else { "Artist, ${t.artist}" }
-                    v.button_box("press", spoken, .Fixed(who), .Fixed(48.0), look.press, .Who(.Playing))
+                1 => v.stack("words", ui.Box { w: .Fixed(wide), h: .Fixed(NAMES) }) { mut v =>
+                    v.col("text", ui.Box { h: .Fixed(NAMES), justify: .Center }) { mut v =>
+                        line(mut v, "title", t.title, wide, 31.0, WHITE, 25.0, ui.FACE_BOLD)
+                        if !t.artist.is_empty() { line(mut v, "artist", t.artist, wide, 23.0, WHITE, 17.0, ui.FACE_REGULAR) }
+                        let from = a.from()
+                        v.row("from", ui.Box { h: .Fixed(19.0), gap: 5.0, align: .Center }) { mut v =>
+                            if cast { sign_in(mut v, .Podcast, 15.0, look.ink.soft) } else if phone_id(t.id) { sign_in(mut v, .Phone, 15.0, look.ink.soft) }
+                            if !from.is_empty() { line(mut v, "name", "From $from", std.num.max<f32>(wide - 20.0, 0.0), 19.0, look.ink.soft, 14.0, ui.FACE_REGULAR) }
+                        }
+                    }
+                    v.decorative()
+                    if !t.artist.is_empty() {
+                        let who = who_width(mut v, t.artist, 17.0, wide)
+                        v.col("who", ui.Box { pad: ui.Insets { left: 0.0, top: 31.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                            // The microphone below is drawn only, so it is said here.
+                            let spoken = if cast { "Folder, ${t.artist}, podcast" } else { "Artist, ${t.artist}" }
+                            v.button_box("press", spoken, .Fixed(who), .Fixed(48.0), look.press, .Who(.Playing))
+                        }
+                    }
                 }
+                2 => if cast { sign_button(mut v, "keep", .Bin, 48.0, 48.0, 24.0, WHITE, .EraseNow, "Delete ${t.title}", look) } else {
+                    sign_button(mut v, "keep", .AddTo, 48.0, 48.0, 26.0, WHITE, .Keep, "Add to list", look)
+                }
+                _ => if saves is .Some(saved) { sign_button(mut v, "save", if saved { .Saved } else { .Plus }, 48.0, 48.0, 28.0, WHITE, .SavePlaying, if saved { "Saved" } else { "Save" }, look) }
             }
         }
-        if cast { sign_button(mut v, "keep", .Bin, 48.0, 48.0, 24.0, WHITE, .EraseNow, "Delete ${t.title}", look) } else {
-            sign_button(mut v, "keep", .AddTo, 48.0, 48.0, 26.0, WHITE, .Keep, "Add to list", look)
-        }
-        if saves is .Some(saved) { sign_button(mut v, "save", if saved { .Saved } else { .Plus }, 48.0, 48.0, 28.0, WHITE, .SavePlaying, if saved { "Saved" } else { "Save" }, look) }
     }
 }
 
@@ -246,7 +252,7 @@ fn audio_only(a: App, mut v: ui.View<Msg>, look: Look) {
     let on = a.kept.sound_only
     let ground = v.style(ui.Style { bg: fill(if on { look.ink.key } else { mixed(look.ink.ground, WHITE, 0.12) }), radius: CORNER })
     let rgb = if on { look.ink.on_key } else { WHITE }
-    v.col("sound", ui.Box { h: .Fixed(FOLD_ROW), pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 8.0 } }) { mut v =>
+    v.col("sound", ui.Box { h: .Fixed(FOLD_ROW), align: if a.kept.left { .End } else { .Start }, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 8.0 } }) { mut v =>
         v.stack("only", ui.Box { w: .Fixed(160.0), h: .Fixed(48.0), style: ground }) { mut v =>
             v.row("mark", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, justify: .Center }) { mut v =>
                 sign_in(mut v, .Headphones, 24.0, rgb)
@@ -293,13 +299,15 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
         // The gap under it, except where what is open goes on from it.
         v.stack("row", ui.Box { h: .Fixed(if open > 0.0 { FOLD_ROW } else { FOLD_ROW - 2.0 }), style: ground }) { mut v =>
             v.row("mark", ui.Box { h: .Fixed(FOLD_ROW - 2.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+                // In the left hand the arrow leads the row.
+                if a.kept.left { if on { arrow_in(mut v, 1.0 - open, 22.0, WHITE) } else { v.spacer("arrow", .Fixed(22.0), .Fixed(1.0)) } }
                 sign_in(mut v, sign, 24.0, if on { WHITE } else { look.ink.faint })
                 let font = ui.Font.sized(16.0, ui.FACE_SEMIBOLD)
                 let word = v.measure_text(name, font) + 1.0
                 line(mut v, "name", name, word, 21.0, if on { WHITE } else { look.ink.faint }, 16.0, ui.FACE_SEMIBOLD)
                 line(mut v, "says", says, std.num.max<f32>(a.width - 2.0 * SIDES - 24.0 - 22.0 - 36.0 - word, 0.0), 21.0, look.ink.soft, 16.0, ui.FACE_REGULAR)
                 v.spacer("between", .Fill, .Fixed(1.0))
-                if on { arrow_in(mut v, 1.0 - open, 22.0, WHITE) }
+                if on && !a.kept.left { arrow_in(mut v, 1.0 - open, 22.0, WHITE) }
             }
             v.decorative()
             if on {
@@ -315,7 +323,10 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
 fn tools_row(a: App, mut v: ui.View<Msg>, acts: Vec<Act>, look: Look) {
     let ground = v.style(ui.Style { bg: fill(look.ink.fold) })
     v.row("tools", ui.Box { h: .Fixed(TOOLS), pad: ui.Insets.xy(6.0, 0.0), style: ground }) { mut v =>
-        for act in acts {
+        // Earlier and later keep their sides: they are ways in time.
+        let turned = !acts.contains(Act.Earlier)
+        for k in 0..acts.len() {
+            let act = acts[if turned { a.nth(k, acts.len()) } else { k }]
             let (name, sign) = said(act)
             let on = act == .Continue && a.kept.similar
             let rgb = if on { look.ink.lit } else { look.ink.soft }
@@ -347,41 +358,51 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
             // On a very narrow screen the buttons stand closer.
             let w = std.num.min<f32>((a.width - 20.0 - 84.0) / 4.0, 60.0)
             v.row("keys", ui.Box { h: .Fixed(h), align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-                if one { sign_button(mut v, "close", .Down, 48.0, h, 28.0, WHITE, .Close, "Close the player", look) }
-                if cast { v.spacer("shuffle", .Fixed(w), .Fixed(1.0)) } else {
-                    let on = a.order is .Some(_)
-                    switched(mut v, "shuffle", .Shuffle, on, w, h, .Do(.Mix), if on { "Shuffle, on" } else { "Shuffle, off" }, look)
-                }
-                sign_button(mut v, "previous", .Previous, w, h, 30.0, WHITE, .Previous, "Previous", look)
-                let big: f32 = if low { 44.0 } else { 60.0 }
-                sign_button(mut v, "play", if a.paused { .Play } else { .Pause }, 84.0, h, big, WHITE, .Pause, if a.paused { "Play" } else { "Pause" }, look)
-                sign_button(mut v, "next", .Next, w, h, 30.0, if a.last && !a.more_comes() { look.ink.faint } else { WHITE }, .Next, "Next", look)
-                if cast { v.spacer("repeat", .Fixed(w), .Fixed(1.0)) } else {
-                    let (sign, name): (Sign, str) = match a.repeat {
-                        .Off => (.Repeat, "Repeat, off")
-                        .All => (.Repeat, "Repeat, all")
-                        .One => (.RepeatOne, "Repeat, one")
+                // The ends change sides with the hand; previous and next are ways, and keep theirs.
+                let order: Vec<u64> = if a.kept.left { [7u64, 6, 5, 2, 3, 4, 1, 0] } else { [0u64, 1, 2, 3, 4, 5, 6, 7] }
+                for slot in order {
+                    match slot {
+                        0 => if one { sign_button(mut v, "close", .Down, 48.0, h, 28.0, WHITE, .Close, "Close the player", look) }
+                        1 => if cast { v.spacer("shuffle", .Fixed(w), .Fixed(1.0)) } else {
+                            let on = a.order is .Some(_)
+                            switched(mut v, "shuffle", .Shuffle, on, w, h, .Do(.Mix), if on { "Shuffle, on" } else { "Shuffle, off" }, look)
+                        }
+                        2 => sign_button(mut v, "previous", .Previous, w, h, 30.0, WHITE, .Previous, "Previous", look)
+                        3 => {
+                            let big: f32 = if low { 44.0 } else { 60.0 }
+                            sign_button(mut v, "play", if a.paused { .Play } else { .Pause }, 84.0, h, big, WHITE, .Pause, if a.paused { "Play" } else { "Pause" }, look)
+                        }
+                        4 => sign_button(mut v, "next", .Next, w, h, 30.0, if a.last && !a.more_comes() { look.ink.faint } else { WHITE }, .Next, "Next", look)
+                        5 => if cast { v.spacer("repeat", .Fixed(w), .Fixed(1.0)) } else {
+                            let (sign, name): (Sign, str) = match a.repeat {
+                                .Off => (.Repeat, "Repeat, off")
+                                .All => (.Repeat, "Repeat, all")
+                                .One => (.RepeatOne, "Repeat, one")
+                            }
+                            switched(mut v, "repeat", sign, a.repeat != .Off, w, h, .Do(.Repeat), name, look)
+                        }
+                        6 => if one { sign_button(mut v, "speakers", .Speaker, 48.0, h, 24.0, WHITE, .Speaker, "Speakers", look) }
+                        _ => if one { more_button(a, mut v, h, look) }
                     }
-                    switched(mut v, "repeat", sign, a.repeat != .Off, w, h, .Do(.Repeat), name, look)
-                }
-                if one {
-                    sign_button(mut v, "speakers", .Speaker, 48.0, h, 24.0, WHITE, .Speaker, "Speakers", look)
-                    more_button(a, mut v, h, look)
                 }
             }
             if one { return }
             v.row("last", ui.Box { h: .Fixed(LAST_ROW), align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-                sign_button(mut v, "close", .Down, 48.0, 48.0, 28.0, WHITE, .Close, "Close the player", look)
-                v.stack("speakers", ui.Box { w: .Fixed(140.0), h: .Fixed(48.0) }) { mut v =>
-                    v.row("mark", ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, justify: .Center }) { mut v =>
-                        sign_in(mut v, .Speaker, 20.0, look.ink.soft)
-                        let word = ink(mut v, look.ink.soft, 14.0, ui.FACE_MEDIUM, .Left)
-                        v.text_box("says", "Speakers", .Hug, .Fixed(18.0), word)
+                for k in 0..3 {
+                    match a.nth(k, 3) {
+                        0 => sign_button(mut v, "close", .Down, 48.0, 48.0, 28.0, WHITE, .Close, "Close the player", look)
+                        1 => v.stack("speakers", ui.Box { w: .Fixed(140.0), h: .Fixed(48.0) }) { mut v =>
+                            v.row("mark", ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+                                sign_in(mut v, .Speaker, 20.0, look.ink.soft)
+                                let word = ink(mut v, look.ink.soft, 14.0, ui.FACE_MEDIUM, .Left)
+                                v.text_box("says", "Speakers", .Hug, .Fixed(18.0), word)
+                            }
+                            v.decorative()
+                            v.button_box("press", "Speakers", .Fixed(140.0), .Fixed(48.0), look.press, .Speaker)
+                        }
+                        _ => more_button(a, mut v, 48.0, look)
                     }
-                    v.decorative()
-                    v.button_box("press", "Speakers", .Fixed(140.0), .Fixed(48.0), look.press, .Speaker)
                 }
-                more_button(a, mut v, 48.0, look)
             }
         }
     }

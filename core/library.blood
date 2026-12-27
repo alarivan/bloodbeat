@@ -47,6 +47,8 @@ pub struct Kept {
     pub accent: Accent = .Blood
     /// Video episodes are heard only.
     pub sound_only: bool = false
+    /// The phone is held in the left hand: everything pressed stands on that side.
+    pub left: bool = false
     /// The parts of pages that were folded or opened by hand.
     pub folds: Vec<Folded> = []
     /// The albums, artists and playlists played last, the newest first: `kind` is `album`, `artist`, `list` or, of

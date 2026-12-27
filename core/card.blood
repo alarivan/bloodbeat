@@ -1,5 +1,6 @@
-/// The card that says what was just done: small, at the thumb's edge of the screen, over the foot, and in the player clear of
-/// what is pressed there. It comes in from that edge, and is closed by its cross or by a flick off it.
+/// The card that says what was just done: small, at the thumb's edge of the screen (the left one for the left hand), over the
+/// foot, and in the player clear of what is pressed there. It comes in from that edge, and is closed by its cross or by a flick
+/// off it.
 namespace bloodbeat.core
 
 const CARD_SAYS: f32 = 52.0
@@ -9,8 +10,6 @@ const CROSS: f32 = 48.0
 const SIDE_PAD: f32 = 16.0
 /// The mark of what failed, and the room after it.
 const MARK: f32 = 22.0
-/// Room a letter of its words takes at the most, for the card's width to be known where nothing is drawn.
-const LETTER: f32 = 9.0
 /// Flicked this far toward its edge it is gone.
 const OFF: f32 = 40.0
 
@@ -27,10 +26,16 @@ fn App.card_words(a: App) -> (str, str) {
 /// Whether it tells of something that did not go: that has its mark.
 fn App.card_failed(a: App) -> bool { a.undo is .Some(u) && !u.note && !a.undoable() }
 
+/// The room `s` takes at the most, a letter's by its breadth: the card's width has to be known where nothing is drawn.
 fn letters(s: str) -> f32 {
     let n: f32 = 0.0
-    for _c in s.chars() { n += 1.0 }
-    n * LETTER
+    for c in s.chars() {
+        n += if c == 'm' || c == 'w' || c == 'M' || c == 'W' { 14.5 }
+            else if c == 'i' || c == 'j' || c == 'l' || c == 'I' || c == ' ' || c == '.' || c == '\'' { 5.5 }
+            else if c >= 'A' && c <= 'Z' { 12.0 }
+            else { 10.0 }
+    }
+    n
 }
 
 fn App.card_width(a: App) -> f32 {
@@ -42,9 +47,6 @@ fn App.card_width(a: App) -> f32 {
 
 /// How far from in its place it is off the screen.
 fn App.card_reach(a: App) -> f32 { 0.8 * a.width }
-
-/// How far `dx` goes toward the card's edge.
-fn App.outward(a: App, dx: f32) -> f32 { dx }
 
 /// How far it stands over the screen's lower edge: over the foot of a page; in the player over the song's line where a list
 /// is open above it, and over the rows that stand there where none is, so that it is on nothing that is pressed.
@@ -66,7 +68,7 @@ fn App.card_rise(a: App) -> f32 {
 fn App.on_card(a: App, y: f32) -> bool {
     if a.undo is .None || a.card.to == 0.0 || (a.sheeted() && a.open()) { return false }
     let foot = a.height - a.card_rise()
-    y >= foot - CARD_SAYS && y < foot && a.x >= a.width - a.card_width()
+    y >= foot - CARD_SAYS && y < foot && a.thumbward(a.card_width())
 }
 
 fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
@@ -79,37 +81,42 @@ fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
     let keys = CROSS + if back { UNDO_KEY } else { 8.0 }
     let words = std.num.max<f32>(w - SIDE_PAD - mark - keys, 0.0)
     let away = (1.0 - a.card.at) * a.card_reach()
-    let ground = v.style(ui.Style {
-        bg: fill(mixed(look.ink.card, WHITE, 0.09)), radii: .Some(ui.CornerRadii { tl: CORNER, bl: CORNER }), clip_children: true,
-        shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.6
-    })
-    v.col("said", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: a.width - w + away, top: 0.0, right: 0.0, bottom: a.card_rise() } }) { mut v =>
+    let hand = a.kept.left
+    // Flush with its edge: the corners there are square.
+    let radii = if hand { ui.CornerRadii { tr: CORNER, br: CORNER } } else { ui.CornerRadii { tl: CORNER, bl: CORNER } }
+    let ground = v.style(ui.Style { bg: fill(mixed(look.ink.card, WHITE, 0.09)), radii: .Some(radii), clip_children: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.6 })
+    // In its place, or `away` further toward its edge.
+    let beside = a.width - w + away
+    v.row("said", ui.Box { h: .Fill, align: .End, justify: a.far(), pad: ui.Insets { left: if hand { 0.0 } else { beside }, top: 0.0, right: if hand { beside } else { 0.0 }, bottom: a.card_rise() } }) { mut v =>
         v.stack("card", ui.Box { w: .Fixed(w), h: .Fixed(CARD_SAYS), style: ground }) { mut v =>
             blocks(mut v)
-            v.row("all", ui.Box { h: .Fixed(CARD_SAYS), align: .Center, pad: ui.Insets { left: SIDE_PAD, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                if failed {
-                    let red = v.style(ui.Style { bg: fill(ALARM), radius: 4.0 })
-                    v.row("failed", ui.Box { w: .Fixed(mark), h: .Fixed(MARK) }) { mut v =>
-                        v.col("bed", ui.Box { w: .Fixed(MARK), h: .Fixed(MARK), justify: .Center, style: red }) { mut v =>
-                            let bang = ink(mut v, WHITE, 15.0, ui.FACE_BOLD, .Center)
-                            v.text_box("bang", "!", .Fill, .Fixed(18.0), bang)
+            v.row("all", ui.Box { h: .Fixed(CARD_SAYS), align: .Center, justify: a.near(), pad: a.sided(SIDE_PAD, 0.0, 0.0, 0.0) }) { mut v =>
+                for part in 0..4 {
+                    match a.nth(part, 4) {
+                        0 => if failed {
+                            let red = v.style(ui.Style { bg: fill(ALARM), radius: 4.0 })
+                            v.row("failed", ui.Box { w: .Fixed(mark), h: .Fixed(MARK), justify: a.near() }) { mut v =>
+                                v.col("bed", ui.Box { w: .Fixed(MARK), h: .Fixed(MARK), justify: .Center, style: red }) { mut v =>
+                                    let bang = ink(mut v, WHITE, 15.0, ui.FACE_BOLD, .Center)
+                                    v.text_box("bang", "!", .Fill, .Fixed(18.0), bang)
+                                }
+                            }
                         }
+                        1 => v.col("words", ui.Box { w: .Fixed(words), h: .Fixed(CARD_SAYS), justify: .Center }) { mut v =>
+                            line(mut v, "says", says, words, 20.0, WHITE, 15.0, ui.FACE_SEMIBOLD)
+                            if !under.is_empty() { line(mut v, "under", under, words, 17.0, mixed(look.ink.card, WHITE, 0.85), 13.0, ui.FACE_REGULAR) }
+                        }
+                        2 => if back {
+                            v.stack("take", ui.Box { w: .Fixed(UNDO_KEY), h: .Fixed(CARD_SAYS) }) { mut v =>
+                                let word = ink(mut v, look.ink.key, 17.0, ui.FACE_BOLD, .Center)
+                                v.col("mark", ui.Box { h: .Fixed(CARD_SAYS), justify: .Center }) { mut v => v.text_box("says", "Undo", .Fill, .Fixed(22.0), word) }
+                                v.decorative()
+                                v.button_box("press", "Undo", .Fixed(UNDO_KEY), .Fixed(CARD_SAYS), look.press, .Undo)
+                            }
+                        }
+                        _ => sign_button(mut v, "dismiss", .Wipe, CROSS, CARD_SAYS, 20.0, WHITE, .Dismiss, "Dismiss", look)
                     }
                 }
-                v.col("words", ui.Box { w: .Fixed(words), h: .Fixed(CARD_SAYS), justify: .Center }) { mut v =>
-                    line(mut v, "says", says, words, 20.0, WHITE, 15.0, ui.FACE_SEMIBOLD)
-                    if !under.is_empty() { line(mut v, "under", under, words, 17.0, mixed(look.ink.card, WHITE, 0.85), 13.0, ui.FACE_REGULAR) }
-                }
-                v.spacer("between", .Fill, .Fixed(1.0))
-                if back {
-                    v.stack("take", ui.Box { w: .Fixed(UNDO_KEY), h: .Fixed(CARD_SAYS) }) { mut v =>
-                        let word = ink(mut v, look.ink.key, 17.0, ui.FACE_BOLD, .Center)
-                        v.col("mark", ui.Box { h: .Fixed(CARD_SAYS), justify: .Center }) { mut v => v.text_box("says", "Undo", .Fill, .Fixed(22.0), word) }
-                        v.decorative()
-                        v.button_box("press", "Undo", .Fixed(UNDO_KEY), .Fixed(CARD_SAYS), look.press, .Undo)
-                    }
-                }
-                sign_button(mut v, "dismiss", .Wipe, CROSS, CARD_SAYS, 20.0, WHITE, .Dismiss, "Dismiss", look)
             }
             if back {
                 let left = std.num.clamp<f32>(u.until.saturating_sub(a.clock).to_f32() / UNDO_NS.to_f32(), 0.0, 1.0)

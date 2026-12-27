@@ -1,0 +1,22 @@
+/// Which hand holds the phone. With the left one, what is pressed stands on the other side: a row is laid from its other end.
+/// What means a way keeps it: previous and next, the song's line and the slides that change the song, earlier and later,
+/// the rows of covers that go sideways.
+namespace bloodbeat.core
+
+/// Which of a row's `n` parts, counted as the right hand has them, stands `k`th from the left.
+fn App.nth(a: App, k: u64, n: u64) -> u64 { if a.kept.left { n - 1 - k } else { k } }
+
+/// Insets, `left` and `right` as the right hand has them.
+fn App.sided(a: App, left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets {
+    if a.kept.left { ui.Insets { left: right, top, right: left, bottom } } else { ui.Insets { left, top, right, bottom } }
+}
+
+/// Where the right hand has the start of a row, and its end.
+fn App.near(a: App) -> ui.Justify { if a.kept.left { .End } else { .Start } }
+fn App.far(a: App) -> ui.Justify { if a.kept.left { .Start } else { .End } }
+
+/// How far `dx` goes toward the thumb's edge of the screen.
+fn App.outward(a: App, dx: f32) -> f32 { if a.kept.left { -dx } else { dx } }
+
+/// Whether `a.x` is within `w` of the thumb's edge, and of the other.
+fn App.thumbward(a: App, w: f32) -> bool { if a.kept.left { a.x < w } else { a.x >= a.width - w } }

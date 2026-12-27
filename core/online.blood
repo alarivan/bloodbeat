@@ -956,6 +956,7 @@ fn App.set_option(mut a: App, value: Setting) {
         .Podcasts => a.wishes.push(.AskPodcasts)
         .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep) }
         .Similar => a.act(.Continue)
+        .LeftHand => { a.kept.left = !a.kept.left; a.wishes.push(.Keep) }
         .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep) }
         .TorBox | .NewAddon => {
             a.field.set("", 0, 0)

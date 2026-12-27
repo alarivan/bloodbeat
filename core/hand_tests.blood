@@ -1,0 +1,69 @@
+namespace bloodbeat.core
+
+/// Settings, where "This phone" is opened and Left hand pressed.
+fn left_handed(mut a: App) {
+    does(mut a, .Do(.Settings))
+    folds(mut a, "This phone")
+    does(mut a, .Set(.LeftHand))
+    does(mut a, .Back)
+}
+
+test "Left hand is set in Settings, written down, and right is how an older save opens" {
+    let a = holding(made(1, 2))?
+    assert !a.kept.left
+    a.wishes.clear()
+    left_handed(mut a)
+    assert a.kept.left && a.wishes.contains(Wish.Keep) && a.written().contains("\"left\":true")
+    let b = holding(made(1, 2))?
+    assert b.recall(a.written()) && b.kept.left
+    let older = holding(made(1, 2))?
+    older.kept.left = true
+    assert older.recall("{\"next\":2}") && !older.kept.left
+    left_handed(mut a)
+    assert !a.kept.left
+}
+
+test "a song is carried by the handle at the edge of the hand that holds the phone" {
+    for left in [false, true] {
+        let a = playing(5, 1)?
+        a.kept.left = left
+        let y = on_song(a, 2)
+        a.x = if left { a.width - 10.0 } else { 10.0 }
+        assert a.gripped(y) is .None
+        a.x = if left { 10.0 } else { a.width - 10.0 }
+        assert a.gripped(y) == .Some(2) && a.down(y) && a.held == .Some(2)
+        let _ = a.up()
+    }
+}
+
+test "More is pulled up from the corner it stands in" {
+    for left in [false, true] {
+        let a = sounding()?
+        a.kept.left = left
+        let y = a.height - a.bottom - NAV / 2.0
+        a.x = if left { 30.0 } else { a.width - 30.0 }
+        assert a.zone(y) == .Some(.More)
+        a.x = if left { a.width - 30.0 } else { 30.0 }
+        assert a.zone(y) == .Some(.Places)
+    }
+}
+
+test "in the left hand the card stands at the left and is flicked off that edge" {
+    let a = playlist(30)?
+    a.fit(412.0, 900.0, 40.0, 24.0)
+    a.kept.left = true
+    on_held(mut a, 1, .Remove)
+    later(mut a, 400)
+    let y = a.height - a.card_rise() - CARD_SAYS / 2.0
+    a.x = a.width - 30.0
+    assert !a.on_card(y)
+    for (dx, stays) in [(60.0f32, true), (-60.0, false)] {
+        a.x = 90.0
+        assert a.on_card(y) && a.down(y)
+        a.x += dx
+        assert a.moved(y) && a.up()
+        later(mut a, 300)
+        assert (a.undo is .Some(_)) == stays
+    }
+    assert a.kept.lists[0].songs.len() == 29
+}
