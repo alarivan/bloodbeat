@@ -291,6 +291,8 @@ pub struct App {
     places: Map<str, u64> = Map.new()
     isrcs: Map<str, u64> = Map.new()
     names: Map<str, u64> = Map.new()
+    /// The phone's further tracks of a title and artist that `names` has.
+    twins: Map<str, Vec<u64>> = Map.new()
     albums: Vec<Album> = []
     artists: Vec<Artist> = []
     kept: Kept = Kept {}
