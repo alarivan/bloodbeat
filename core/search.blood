@@ -22,42 +22,68 @@ fn hit_key(found: bloodbeat.sources.Found, h: Hit) -> str {
     }
 }
 
-/// Those of the first rows, the best first.
-fn App.best_keys(a: App) -> Vec<str> { [hit_key(a.hits, a.ranked[i]) for i in 0..std.num.min<u64>(BEST, a.ranked.len())] }
+/// The rows of Search in view that can be pressed, each with how far down it begins.
+fn App.in_view(a: App) -> Vec<(str, i64)> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let room = ui.engine.height_units(a.room(.Search))
+    let y = ui.engine.height_units(a.page_gap(p)) - p.list.offset()
+    let out: Vec<(str, i64)> = []
+    for r in 0..p.rows.len() {
+        let h = ui.engine.height_units(p.talls[r])
+        if y + h > 0 && y < room {
+            let id = a.row_id(p, p.rows[r])
+            if !id.is_empty() { out.push((move id, y)) }
+        }
+        y += h
+    }
+    out
+}
+
+/// How well a folded name fits what is sought; a song's or an album's also with its artist before or after it, where more
+/// than one word was typed.
+fn fit_of(name: str, by: str, query: str, words: [str]) -> u64 {
+    let fit = name_fit(name, query, words)
+    if fit == 4 || by.is_empty() || words.len() < 2 { return fit }
+    let before = name_fit("$by $name", query, words)
+    let after = name_fit("$name $by", query, words)
+    std.num.max<u64>(fit, std.num.max<u64>(before, after))
+}
 
 /// Puts one hit in with what it is ordered by: the fit of its name, one's own before others, then each kind's best in turn.
-fn weigh(mut all: Vec<(u64, Hit)>, mut count: Vec<u64>, query: str, words: [str], name: str, own: bool, kind: u64, h: Hit) {
+fn weigh(mut all: Vec<(u64, Hit)>, mut count: Vec<u64>, fit: u64, own: bool, kind: u64, h: Hit) {
     let k = 2 * kind + if own { 0 } else { 1 }
-    let fit = artist_fit(name, query, words)
     all.push(((4 - fit) * 1_000_000_000 + (if own { 0 } else { 1 }) * 100_000_000 + count[k] * 10 + kind, h))
     count[k] += 1
 }
 
 /// The order of what was found, the best first: by how well the name fits, one's own before others where equal, and then
 /// each kind's best in turn. `old`: what stood before, which stays as it was where only further songs came after it.
-fn App.rank(mut a: App, old: Vec<str>, keep: bool) {
+fn App.rank(mut a: App, folded: Vec<(str, str)>, old: Vec<str>, keep: bool) {
     let query = sound_word(a.search_text)
     let words = query.split(" ")
     let found = a.hits
     let all: Vec<(u64, Hit)> = []
     // How many of each kind came before, apart for one's own and others.
     let count: Vec<u64> = [0, 0, 0, 0, 0, 0, 0, 0]
+    // One's own artist has no id, and is the one of that name at a source too.
+    let named: Set<str> = Set.new()
+    let bare: Set<str> = Set.new()
     for i in 0..found.artists.len() {
         let x = found.artists.view_of()[i]
-        // One's own artist has no id, and is the one of that name at a source too.
-        let twice = false
-        for j in 0..i { if found.artists[j].name == x.name && (found.artists[j].id.is_empty() || x.id.is_empty()) { twice = true } }
-        if !twice { weigh(mut all, mut count, query, words, x.name, x.id.is_empty() || a.kept.artists.any({ y => y.id == x.id }), 0, Hit { sort: .Artist, at: i }) }
+        let again = !named.insert(x.name.clone())
+        let twice = again && (x.id.is_empty() || bare.contains(x.name))
+        if x.id.is_empty() { let _ = bare.insert(x.name.clone()) }
+        if !twice { weigh(mut all, mut count, fit_of(sound_word(x.name), "", query, words), x.id.is_empty() || a.kept.artists.any({ y => y.id == x.id }), 0, Hit { sort: .Artist, at: i }) }
     }
     for i in 0..found.albums.len() {
         let x = found.albums.view_of()[i]
-        weigh(mut all, mut count, query, words, x.title, phone_id(x.id) || a.kept.albums.any({ y => y.id == x.id }), 1, Hit { sort: .Album, at: i })
+        weigh(mut all, mut count, fit_of(sound_word(x.title), sound_word(x.artist), query, words), phone_id(x.id) || a.kept.albums.any({ y => y.id == x.id }), 1, Hit { sort: .Album, at: i })
     }
     for i in 0..found.songs.len() {
         let x = found.songs.view_of()[i]
-        weigh(mut all, mut count, query, words, x.title, phone_id(x.id) || a.kept.songs.any({ y => y.id == x.id }), 2, Hit { sort: .Song, at: i })
+        weigh(mut all, mut count, fit_of(folded.view_of()[i].0, folded.view_of()[i].1, query, words), phone_id(x.id) || a.kept.songs.any({ y => y.id == x.id }), 2, Hit { sort: .Song, at: i })
     }
-    for i in 0..found.lists.len() { weigh(mut all, mut count, query, words, found.lists[i].name, false, 3, Hit { sort: .List, at: i }) }
+    for i in 0..found.lists.len() { weigh(mut all, mut count, fit_of(sound_word(found.lists[i].name), "", query, words), false, 3, Hit { sort: .List, at: i }) }
     all.sort_by({ x, y => x.0.cmp(y.0) })
     let order = [x.1 for x in all]
     a.ranked = if keep { kept_order(a.hits, old, move order) } else { each_near(move order) }
@@ -113,14 +139,13 @@ fn App.found(mut a: App, more: bool) {
         a.late = .Some(more && (a.late ?? true))
         return
     }
-    let was = a.best_keys()
+    let on = a.top_place() is .Search
+    let was = if on { a.in_view() } else { [] }
     a.merge_hits(more)
     a.repage(.Search, false)
     // What slid where a finger is about to come down takes no press.
-    let now = a.best_keys()
-    for i in 0..was.len() {
-        if i >= now.len() || now[i] != was[i] { a.settles = a.clock + SETTLE_NS; break }
-    }
+    let now = if on { a.in_view() } else { [] }
+    if was.any({ row => !now.contains(row) }) { a.settles = a.clock + SETTLE_NS }
 }
 
 fn App.search_rows(a: App, mut p: Page) {
@@ -131,7 +156,7 @@ fn App.search_rows(a: App, mut p: Page) {
     p.albums = a.hits.albums.clone()
     p.artists = a.hits.artists.clone()
     p.lists = a.hits.lists.clone()
-    if a.ranked.is_empty() { if a.seeks || a.type_at.is_some() { p.rows.push(.Wait) } else { a.nothing(mut p) }; return }
+    if a.ranked.is_empty() { if a.seeks || a.late.is_some() || a.type_at.is_some() { p.rows.push(.Wait) } else { a.nothing(mut p) }; return }
     // Further songs that did not come are said where they would be.
     let missed = a.missed()
     if missed { a.nothing(mut p) }
@@ -283,13 +308,11 @@ fn card_row(a: App, mut v: ui.View<Msg>, r: u64, c: Card, look: Look) {
                 1 => v.col("words", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
                     line(mut v, "title", c.name, wide, L_NAME, if c.lit { look.ink.lit } else { WHITE }, T_NAME, ui.FACE_REGULAR)
                     v.stack("under", ui.Box { w: .Fixed(wide), h: .Fixed(below) }) { mut v =>
+                        // The kind, said since a sign says nothing to a screen reader; outside what the artist's name silences.
+                        let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, ui.FACE_REGULAR), clip_children: true })
+                        v.text_box("said", kind, .Fixed(T_SUB), .Fixed(T_SUB), unseen)
                         v.row("mark", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
-                            v.stack("kind", ui.Box { w: .Fixed(T_SUB), h: .Fixed(T_SUB) }) { mut v =>
-                                sign_in(mut v, sign, T_SUB, look.ink.soft)
-                                // Said, since a sign says nothing to a screen reader.
-                                let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, ui.FACE_REGULAR), clip_children: true })
-                                v.text_box("said", kind, .Fixed(T_SUB), .Fixed(T_SUB), unseen)
-                            }
+                            sign_in(mut v, sign, T_SUB, look.ink.soft)
                             if c.phone { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
                             line(mut v, "text", c.under, std.num.max<f32>(wide - signs, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
                         }

@@ -287,7 +287,7 @@ fn App.home_rows(a: App, mut p: Page) {
         p.rows.push(.Find)
     }
     a.rail(mut p, Sect { id: "home:albums", name: "Albums", many: "played lately", wide: WIDE }, move albums)
-    a.rail(mut p, Sect { id: "home:artists", name: "Artists", many: "played lately", wide: ROUND, open: false }, move artists)
+    a.rail(mut p, Sect { id: "home:artists", name: "Artists", many: "played lately", wide: WIDE, open: false }, move artists)
     a.rail(mut p, Sect { id: "home:lists", name: "Playlists", many: "played lately", wide: WIDE }, move lists)
     for row in a.catalog_rows() { a.catalog_part(mut p, row.0, row.1, row.2) }
 }
@@ -304,7 +304,7 @@ fn App.catalog_part(a: App, mut p: Page, key: str, row: bloodbeat.sources.eclips
     if c.came && row.kind != "track" {
         let tiles: Vec<Tile> = []
         for x in c.albums { tiles.push(.FarAlbum(p.albums.len())); p.albums.push(x.clone()) }
-        for x in c.artists { part.wide = ROUND; tiles.push(.FarArtist(p.artists.len())); p.artists.push(x.clone()) }
+        for x in c.artists { tiles.push(.FarArtist(p.artists.len())); p.artists.push(x.clone()) }
         for x in c.lists { tiles.push(.FarList(p.lists.len())); p.lists.push(x.clone()) }
         return a.rail(mut p, move part, move tiles)
     }

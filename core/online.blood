@@ -174,8 +174,10 @@ fn word_fit(hay: str, words: [str]) -> bool {
     true
 }
 
-fn artist_fit(name: str, query: str, words: [str]) -> u64 {
-    let folded = sound_word(name)
+fn artist_fit(name: str, query: str, words: [str]) -> u64 { name_fit(sound_word(name), query, words) }
+
+/// The same of a name already folded.
+fn name_fit(folded: str, query: str, words: [str]) -> u64 {
     if folded == query { return 4 }
     if folded.starts_with(query) { return 3 }
     if !word_fit(folded, words) { return 0 }
@@ -247,8 +249,8 @@ fn App.start_search(mut a: App) {
 
 fn App.end_of_search(mut a: App, dy: f32) -> bool {
     if !(a.top_place() is .Search) || dy >= 0.0 || a.seeks || a.type_at is .Some(_) { return false }
-    // Only at the list's far end.
-    if a.pages.view_of()[a.pages.len() - 1].list.offset() > 0 { return false }
+    // Only at the list's far end, and once: not while what was asked for waits for a finger to be lifted.
+    if a.late.is_some() || a.pages.view_of()[a.pages.len() - 1].list.offset() > 0 { return false }
     a.ask_more()
 }
 
@@ -285,10 +287,13 @@ fn recordings(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {
     a.ms == 0 || b.ms == 0 || std.num.max<u64>(a.ms, b.ms) - std.num.min<u64>(a.ms, b.ms) <= NEAR_MS
 }
 
-fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut ids: Set<str>, mut codes: Set<str>, mut names: Map<str, Vec<u64>>, songs: Vec<bloodbeat.sources.Song>) {
+/// Adds what of `songs` is not there yet. `folded` has each one's title and artist as they are compared.
+fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut folded: Vec<(str, str)>, mut ids: Set<str>, mut codes: Set<str>, mut names: Map<str, Vec<u64>>, songs: Vec<bloodbeat.sources.Song>) {
     for s in songs {
         if s.id.is_empty() || !ids.insert(s.id.clone()) || (!s.isrc.is_empty() && codes.contains(s.isrc)) { continue }
-        let name = name_key(sound_word(s.title), sound_word(s.artist))
+        let title = sound_word(s.title)
+        let artist = sound_word(s.artist)
+        let name = name_key(title, artist)
         let same = false
         if names.get_view(name) is .Some(at) {
             for k in 0..at.len() { if recordings(s, out.view_of()[at[k]]) { same = true; break } }
@@ -298,6 +303,7 @@ fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut ids: Set<str>, mut code
         let at = names.remove(name) ?? []
         at.push(out.len())
         names.insert(move name, move at)
+        folded.push((move title, move artist))
         out.push(s.clone())
     }
 }
@@ -313,18 +319,21 @@ fn App.merge_hits(mut a: App, more: bool) {
     let ids: Set<str> = Set.new()
     let codes: Set<str> = Set.new()
     let names: Map<str, Vec<u64>> = Map.new()
-    merge_songs(mut out.songs, mut ids, mut codes, mut names, own.songs)
+    let folded: Vec<(str, str)> = []
+    merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, own.songs)
+    // What stands already is not given up for another source's copy of it that comes later.
+    if more { merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, a.hits.songs) }
     out.albums = own.albums.clone()
     out.artists = own.artists.clone()
     for batch in a.batches {
         if !batch.more.is_empty() && out.more.is_empty() { out.more = batch.more.clone() }
-        merge_songs(mut out.songs, mut ids, mut codes, mut names, batch.found.songs)
+        merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, batch.found.songs)
         for x in batch.found.albums { if !out.albums.any({ y => y.id == x.id }) { out.albums.push(x.clone()) } }
         for x in batch.found.artists { if !out.artists.any({ y => y.id == x.id }) { out.artists.push(x.clone()) } }
         for x in batch.found.lists { if !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
     }
     a.hits = move out
-    a.rank(old, more)
+    a.rank(folded, old, more)
 }
 
 fn App.receive_search(mut a: App, i: u64, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {

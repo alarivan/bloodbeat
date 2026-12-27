@@ -115,7 +115,8 @@ fn App.rail(a: App, mut p: Page, move s: Sect, move tiles: Vec<Tile>) {
             let cover = a.tile_cover(p, t)
             if !cover.is_empty() { covers.push(move cover) }
         }
-        s.peek = if covers.is_empty() { .None } else if s.wide == ROUND { .Faces(move covers) } else { .Covers(move covers) }
+        // Round ones are artists.
+        s.peek = if covers.is_empty() { .None } else if tiles[0] is .Artist(_) | .FarArtist(_) { .Faces(move covers) } else { .Covers(move covers) }
     }
     let shown = a.begins(mut p, move s)
     if shown { p.rows.push(.Rail(i)) }
@@ -233,7 +234,7 @@ fn App.library_rows(a: App, mut p: Page) {
     let artists = a.own_artists(mut p)
     let n = artists.len()
     artists.truncate(8)
-    a.rail(mut p, Sect { id: "library:artists", name: "Artists", many: "$n", to: .Some(.Part(.Artists)), open: false, wide: ROUND }, move artists)
+    a.rail(mut p, Sect { id: "library:artists", name: "Artists", many: "$n", to: .Some(.Part(.Artists)), open: false, wide: WIDE }, move artists)
     let (songs, _parts) = a.by_day()
     p.songs = move songs
     if !p.songs.is_empty() {
@@ -718,6 +719,8 @@ fn pieces_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
                     v.text_box("says", name, .Fill, .Fixed(L_SUB), says)
                 }
             }
+            // Said by what is pressed, in `foot_keys`.
+            v.decorative()
         }
     }
 }

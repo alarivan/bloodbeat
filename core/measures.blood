@@ -52,7 +52,6 @@ const PEEK: f32 = 24.0
 const ITEM: f32 = 44.0
 /// A cover that goes sideways, the gap between two, and what stands under it: its name, and its artist as pressed.
 const WIDE: f32 = 96.0
-const ROUND: f32 = 96.0
 const GAP: f32 = 8.0
 const NAME: f32 = 21.0
 const WHOSE: f32 = 16.0
@@ -65,7 +64,6 @@ const ACROSS_LIBRARY: u64 = 4
 const HEAD_ART: f32 = 160.0
 const ARTIST_PHOTO: f32 = 190.0
 /// The arrow beside a head's names, and the small picture there while it is folded.
-const FOLD_KEY: f32 = 32.0
 const SMALL_ART: f32 = 44.0
 /// What can be pressed at a row's end: the dots, a cross, a handle.
 const END_KEY: f32 = 48.0
@@ -112,7 +110,7 @@ const COVER_MOST: f32 = 300.0
 const NAMES: f32 = 62.0
 const FOLD_ROW: f32 = 44.0
 const TOOLS: f32 = 44.0
-const SEEK: f32 = 46.0
+const SEEK: f32 = 44.0
 const KEYS: f32 = 58.0
 const LOW_KEYS: f32 = 48.0
 const LAST_ROW: f32 = 48.0

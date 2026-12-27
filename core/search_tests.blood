@@ -91,3 +91,77 @@ test "with no source the list is one's own, and what none of it has is said" {
     seek(mut a, "zzz")
     assert a.pages[top(a)].rows.contains(Row.Says) && !a.pages[top(a)].rows.contains(Row.Wait)
 }
+
+test "an artist and a title typed together find his own song before covers and karaoke of it" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "massive attack teardrop")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:c", "Teardrop (Massive Attack Cover)", "Tribute Band", 200_000), far("youtube:k", "Massive Attack - Teardrop (Karaoke)", "Karaoke Kings", 250_000)] })
+    assert on_page(a, top(a)) == ["phone:1", "youtube:c", "youtube:k"] && on_song(a, 0) > on_song(a, 1) && on_song(a, 0) > on_song(a, 2)
+}
+
+test "a finger held at the far end asks for further songs once" {
+    let a = holding([])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:$i", "Song $i", "A", 1000) for i in 0..30], more: "t1" })
+    let _ = a.scroll(10_000.0)
+    let n = asked(a, "youtube", "more")
+    let _ = a.down(300.0)
+    answer(mut a, n, bloodbeat.sources.Found { songs: [far("youtube:31", "Song 31", "A", 1000)], more: "t2" })
+    let _ = a.scroll(10_000.0)
+    let _ = a.scroll(50.0)
+    assert a.questions.is_empty()
+}
+
+test "nothing found is not said while an answer waits under a finger" {
+    let a = holding([])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    let _ = a.down(800.0)
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:1", "Song", "A", 1000)] })
+    a.fit(412.0, 900.0, 40.0, 320.0)
+    assert !a.pages[top(a)].rows.contains(Row.Says)
+}
+
+test "further songs do not take away one that another source had given" {
+    let a = holding([])?
+    settled(mut a, true, "", [Source { addon: addon("arch") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "joga")
+    answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { songs: [far("eclipse:arch:1", "Joga", "Björk", 200_000)] })
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:o", "Joga Live", "Björk", 90_000)], more: "t1" })
+    let _ = a.scroll(10_000.0)
+    answer(mut a, asked(a, "youtube", "more"), bloodbeat.sources.Found { songs: [far("youtube:same", "Joga", "Björk", 201_000)] })
+    assert on_page(a, top(a)).contains("eclipse:arch:1") && !on_page(a, top(a)).contains("youtube:same")
+}
+
+test "rows that move in view take no press, also beyond the eight nearest" {
+    let a = holding([])?
+    settled(mut a, true, "", [Source { addon: addon("arch") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    let first = [far("youtube:$i", "Song $i", "A", 1000) for i in 0..8]
+    for i in 0..3 { first.push(far("youtube:m$i", "My song $i", "A", 1000)) }
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: first })
+    later(mut a, 600)
+    answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { songs: [far("eclipse:arch:$i", "Song x $i", "B", 1000) for i in 0..2] })
+    does(mut a, .Song(8))
+    assert a.queue.is_empty()
+}
+
+test "a change out of sight leaves the rows in view to be pressed" {
+    let a = holding([])?
+    settled(mut a, true, "", [Source { addon: addon("arch") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:$i", "Song $i", "A", 1000) for i in 0..40] })
+    let _ = a.scroll(900.0)
+    later(mut a, 600)
+    answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "eclipse:arch:s", name: "Song" }] })
+    let .Some(r) = a.row_at(400.0) else { assert false; return }
+    let row = a.pages[top(a)].rows[r]
+    let .Song(i) = row else { assert false; return }
+    does(mut a, .Song(i))
+    assert !a.queue.is_empty()
+}

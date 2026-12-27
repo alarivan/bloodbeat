@@ -550,3 +550,9 @@ test "the Settings under the player know what is changed there" {
     does(mut a, .Do(.Continue))
     assert a.kept.similar != was && a.pages[1].place is .Settings && [s.peek.clone() for s in a.pages[1].sects] != before
 }
+
+test "a folded part's small covers are square for albums and round only for artists" {
+    let a = holding(made(12, 1))?
+    assert a.pages[0].sects[part_of(a, "Albums")].peek is .Covers(_)
+    assert a.pages[0].sects[part_of(a, "Artists")].peek is .Faces(_)
+}
