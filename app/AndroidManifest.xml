@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Eclipse addons on a home network may use plain HTTP. -->
-    <application android:label="Bloodbeat" android:icon="@drawable/icon" android:theme="@style/App"
+    <application android:label="${label}" android:icon="@drawable/icon" android:theme="@style/App"
         android:allowBackup="false" android:usesCleartextTraffic="true">
         <!-- Blood moves what the keyboard covers; the system must not pan the window as well. -->
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"

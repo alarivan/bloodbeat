@@ -19,6 +19,7 @@ android {
         versionCode = 7
         versionName = "0.6"
         ndk { abiFilters += "arm64-v8a" }
+        manifestPlaceholders["label"] = "Bloodbeat"
     }
     sourceSets["main"].apply {
         manifest.srcFile("AndroidManifest.xml")
@@ -39,7 +40,19 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard.pro")
             signingConfig = signingConfigs.getByName(if (signing.isEmpty) "debug" else "release")
         }
+        // For trying against a fake YouTube on the computer: an app of its own, which asks 127.0.0.1 only. Never given out.
+        create("fake") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".fake"
+            versionNameSuffix = "-fake"
+            manifestPlaceholders["label"] = "Bloodbeat fake"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
+    // Where requests go: where they say, except in the `fake` build.
+    listOf("release", "debug").forEach { sourceSets[it].java.srcDirs("wire/real") }
+    sourceSets["fake"].java.srcDirs("wire/fake")
     // Android maps the letters from the app itself, which it cannot from a packed file.
     androidResources { noCompress += "ttf" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

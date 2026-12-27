@@ -36,7 +36,7 @@ record Order(JSONObject song, JSONArray questions) {
                 JSONObject stream = streams.optJSONObject(j);
                 if (stream == null) continue;
                 try {
-                    String url = stream.getString("url");
+                    String url = Wire.to(stream.getString("url"));
                     Http.address(url);
                     String source = question.optString("source");
                     JSONObject addon = question.optJSONObject("addon");

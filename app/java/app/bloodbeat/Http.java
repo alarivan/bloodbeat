@@ -126,7 +126,7 @@ final class Http {
         for (int hop = 0; hop <= 10; hop++) {
             HttpURLConnection conn = null;
             try {
-                conn = (HttpURLConnection) url.openConnection();
+                conn = (HttpURLConnection) Wire.to(url).openConnection();
                 conn.setConnectTimeout(connect);
                 conn.setReadTimeout(read);
                 conn.setUseCaches(false);
