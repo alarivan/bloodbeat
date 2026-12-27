@@ -224,16 +224,19 @@ fn sort_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
 const SORT_ROWS: u64 = 6
 
 fn sort_row(a: App, mut v: ui.View<Msg>, i: u64, wide: f32, look: Look) {
-    let (says, msg, on, sign): (str, Msg, bool, Sign) = match i {
-        0 => ("Lately played", .Sorted(.Played), a.kept.order == .Played, .Tick)
-        1 => ("Lately added", .Sorted(.Added), a.kept.order == .Added, .Tick)
-        2 => ("By name", .Sorted(.Name), a.kept.order == .Name, .Tick)
-        3 => ("As a list", .Covers(false), !a.kept.covers, .Lists)
-        4 => ("As covers", .Covers(true), a.kept.covers, .Disc)
-        _ => ("New playlist", .Do(.New), false, .Plus)
+    let (says, msg, on): (str, Msg, bool) = match i {
+        0 => ("Lately played", .Sorted(.Played), a.kept.order == .Played)
+        1 => ("Lately added", .Sorted(.Added), a.kept.order == .Added)
+        2 => ("By name", .Sorted(.Name), a.kept.order == .Name)
+        3 => ("As a list", .Covers(false), !a.kept.covers)
+        4 => ("As covers", .Covers(true), a.kept.covers)
+        _ => ("New playlist", .Do(.New), false)
     }
-    let tick = i < 3 && !on
-    sheet_row(mut v, a.kept.left, says.clone(), says, if i >= 3 && i < 5 && on { "Shown now" } else { "" }, wide, msg, look) { mut v =>
-        if tick { v.spacer("mark", .Fixed(ICON_ROW), .Fixed(1.0)) } else { sign_in(mut v, sign, ICON_ROW, if on { look.ink.lit } else { WHITE }) }
+    // What is chosen has the tick, of the orders as of list and covers.
+    v.stack(says.clone(), ui.Box { w: .Fixed(wide), h: .Fixed(ITEM) }) { mut v =>
+        sheet_row(mut v, a.kept.left, "row", says, "", wide, msg, look) { mut v =>
+            if on { sign_in(mut v, .Tick, ICON_ROW, look.ink.lit) } else if i < 5 { v.spacer("mark", .Fixed(ICON_ROW), .Fixed(1.0)) } else { sign_in(mut v, .Plus, ICON_ROW, WHITE) }
+        }
+        if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
     }
 }
