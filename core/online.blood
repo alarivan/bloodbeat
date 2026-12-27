@@ -879,6 +879,8 @@ fn App.receive(mut a: App, n: u64, text: str) {
             let at = a.kept.addons.len()
             for i in 0..a.kept.addons.len() { if a.kept.addons[i].addon.id == addon.id { at = i } }
             if at < a.kept.addons.len() { a.kept.addons[at] = Source { addon: addon.clone() } } else { a.kept.addons.push(Source { addon: addon.clone() }) }
+            // It is here again: bringing back the one removed would list it twice.
+            a.forget({ u => u.addon is .Some(gone) && gone.1.addon.id == addon.id })
             a.wishes.push(.Keep)
             a.forget_catalogs(addon.id)
             a.home_laid_anew()

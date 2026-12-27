@@ -667,3 +667,20 @@ test "a Russian title is found by its own letters, in any case" {
     seek(mut a, "крови")
     assert a.pages[top(a)].rows.contains(Row.Song(0))
 }
+
+fn add_arch(mut a: App) fails { std.json.Bad } {
+    does(mut a, .Set(.NewAddon))
+    name(mut a, "arch.example")
+    let n = asked(a, "eclipse", "manifest")
+    a.answered(n, std.json.encode<bloodbeat.sources.Answer>(bloodbeat.sources.Answer { addon: .Some(addon("arch")) }))
+}
+
+test "an addon added again while its removal can still be undone is there once" {
+    let a = holding([])?
+    does(mut a, .Do(.Settings))
+    add_arch(mut a)?
+    a.remove_addon(0)
+    add_arch(mut a)?
+    does(mut a, .Undo)
+    assert a.kept.addons.len() == 1
+}
