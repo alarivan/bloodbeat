@@ -1,5 +1,7 @@
 package app.bloodbeat;
 
+import android.content.SharedPreferences;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -10,19 +12,25 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.Inet6Address;
 import java.net.InetAddress;
+import java.net.InterfaceAddress;
 import java.net.MalformedURLException;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Locale;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Predicate;
 import java.util.zip.GZIPInputStream;
 
 /** The phone's HTTP wire, with no cookie store and no request details in diagnostics. */
@@ -70,7 +78,7 @@ final class Http {
         return all;
     }
 
-    /** {@code own}: the host of the addon that is asked, or nothing. */
+    /** {@code own}: {@link #authority} of the addon that is asked, or nothing. */
     static Reply send(JSONObject request, String own) {
         try {
             String text = request.getString("url");
@@ -88,8 +96,7 @@ final class Http {
             }
             boolean quick = quick(request);
             Reply reply = send(address(text), request.optString("method", "GET"), headers,
-                    request.optString("body").getBytes(StandardCharsets.UTF_8), quick ? QUICK : CONNECT, quick ? QUICK : READ,
-                    own::equalsIgnoreCase);
+                    request.optString("body").getBytes(StandardCharsets.UTF_8), quick ? QUICK : CONNECT, quick ? QUICK : READ, own);
             // An answer whose body was lost on the way has none, and is not kept.
             if (key != null && reply.status == 200 && reply.body.length > 0) lists.put(key, new Listed(reply, System.nanoTime() + LIST_NS));
             if (kept != null && (reply.status == 200 || reply.status == 404) && reply.body.length > 0) keep(kept, reply);
@@ -114,9 +121,14 @@ final class Http {
                 .put(reply.body).array(), LYRICS_BYTES);
     }
 
-    /** A cover; {@code own} says which hosts are addons of the owner's. */
-    static byte[] image(String url, Predicate<String> own) throws IOException {
-        Reply r = send(address(url), "GET", new TreeMap<>(String.CASE_INSENSITIVE_ORDER), EMPTY, CONNECT, READ, own);
+    /**
+     * A cover. {@code from} is the addon that named it, where that is known; a cover saved earlier does not say, and then
+     * it is one of the owner's addons only when it is at that very host and port.
+     */
+    static byte[] image(String url, String from) throws IOException {
+        URL to = address(url);
+        if (from == null) from = addons.contains(authority(to)) ? authority(to) : "";
+        Reply r = send(to, "GET", new TreeMap<>(String.CASE_INSENSITIVE_ORDER), EMPTY, CONNECT, READ, from);
         return r.status >= 200 && r.status < 300 ? r.body : EMPTY;
     }
 
@@ -127,26 +139,53 @@ final class Http {
         }
     }
 
-    /**
-     * An address on the phone itself or in a home network is asked only where it is the addon's own: no source may make
-     * the phone ask a router, a lamp or another of its programs.
-     */
-    private static void allow(URL to, Predicate<String> own) throws Refused {
-        if (own.test(to.getHost().toLowerCase(Locale.ROOT))) return;
-        // shortcut: the name is looked up here and again by the connection, so a name whose answer changes between the two
-        // gets through; asking by the looked-up number would break TLS.
-        try {
-            for (InetAddress a : InetAddress.getAllByName(to.getHost())) if (inward(a)) throw new Refused();
-        } catch (UnknownHostException e) {
-            // Nothing to reach; the connection says so.
-        }
+    /** {@link #authority} of each addon the owner added; {@link Kept} hands them over. */
+    static volatile Set<String> addons = Set.of();
+    /** For each addon asked so far, whether its name led home when it was first seen. */
+    static volatile SharedPreferences notes;
+
+    /** An addon's host and port, the host as {@link Reach#spelled}. */
+    static String authority(URL url) throws MalformedURLException {
+        URL spelled = Reach.spelled(url);
+        return spelled.getHost() + ":" + Reach.port(spelled);
     }
 
-    /** Also Tailscale's range, and the local ones of IPv6. */
-    private static boolean inward(InetAddress a) {
-        byte[] b = a.getAddress();
-        return a.isLoopbackAddress() || a.isLinkLocalAddress() || a.isSiteLocalAddress() || a.isAnyLocalAddress() || a.isMulticastAddress()
-                || b.length == 4 && (b[0] == 0 || b[0] == 100 && (b[1] & 0xc0) == 64) || b.length == 16 && (b[0] & 0xfe) == 0xfc;
+    /**
+     * The addon at {@code at}. Whether it is at home is noted the first time it is asked and again when it is added, so that
+     * a name that is pointed home later gets nothing by it.
+     */
+    private static Reach.Own own(String at) {
+        if (at.isEmpty()) return null;
+        int colon = at.lastIndexOf(':');
+        String host = at.substring(0, colon);
+        int port = Integer.parseInt(at.substring(colon + 1));
+        SharedPreferences noted = notes;
+        if (noted != null && noted.contains(at)) return new Reach.Own(host, port, noted.getBoolean(at, false));
+        boolean home;
+        try {
+            home = Reach.inward(InetAddress.getAllByName(host), near());
+        } catch (UnknownHostException e) {
+            return null;
+        }
+        if (noted != null) noted.edit().putBoolean(at, home).apply();
+        return new Reach.Own(host, port, home);
+    }
+
+    /** The IPv6 networks the phone is in. */
+    private static List<Reach.Net> near() {
+        List<Reach.Net> near = new ArrayList<>();
+        try {
+            for (NetworkInterface face : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                for (InterfaceAddress a : face.getInterfaceAddresses()) {
+                    if (a.getAddress() instanceof Inet6Address && a.getNetworkPrefixLength() > 0) {
+                        near.add(new Reach.Net(a.getAddress(), a.getNetworkPrefixLength()));
+                    }
+                }
+            }
+        } catch (SocketException | NullPointerException e) {
+            // Android has been seen to fail so; the other rules stand.
+        }
+        return near;
     }
 
     static URL address(String text) throws IOException {
@@ -159,9 +198,14 @@ final class Http {
 
     /** The connection that answers, after its redirects: each is looked at, and https is not left for plain http. */
     static HttpURLConnection follow(URL url, String method, Map<String, String> headers, byte[] body, int connect, int read,
-            Predicate<String> own) throws IOException {
-        allow(url, own);
+            String own) throws IOException {
+        Reach.Own addon = own(own);
+        URL from = null;
         for (int hop = 0; ; hop++) {
+            url = Reach.spelled(url);
+            // shortcut: the name is looked up here and again by the connection, so a name whose answer changes between the
+            // two gets through; asking by the looked-up number would break TLS.
+            if (!Reach.may(from, url, addon, InetAddress::getAllByName, near())) throw new Refused();
             HttpURLConnection conn = (HttpURLConnection) Wire.to(url).openConnection();
             boolean stays = false;
             try {
@@ -186,8 +230,6 @@ final class Http {
                 }
                 if (hop == 10) throw new IOException("Too many redirects");
                 URL to = address(new URL(url, next).toExternalForm());
-                if (url.getProtocol().equals("https") && !to.getProtocol().equals("https")) throw new Refused();
-                allow(to, own);
                 if (!sameOrigin(url, to)) {
                     // An addon's redirect must not hand its credentials to another origin.
                     headers.remove("Authorization");
@@ -200,6 +242,7 @@ final class Http {
                     headers.remove("Content-Length");
                     headers.remove("Content-Type");
                 }
+                from = url;
                 url = to;
             } finally {
                 if (!stays) conn.disconnect();
@@ -207,8 +250,7 @@ final class Http {
         }
     }
 
-    private static Reply send(URL url, String method, Map<String, String> headers, byte[] body, int connect, int read,
-            Predicate<String> own) {
+    private static Reply send(URL url, String method, Map<String, String> headers, byte[] body, int connect, int read, String own) {
         int status = 0;
         HttpURLConnection conn = null;
         try {

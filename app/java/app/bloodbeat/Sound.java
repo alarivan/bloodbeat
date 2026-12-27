@@ -261,7 +261,7 @@ final class Sound {
         private long request() throws IOException {
             using = address(order, id);
             pieces = using.source().equals("youtube");
-            from = using.source().equals("eclipse") ? new Watched(using.own()::equalsIgnoreCase) : http.createDataSource();
+            from = using.source().equals("eclipse") ? new Watched(using.own()) : http.createDataSource();
             listeners.forEach(from::addTransferListener);
             long length = wanted.length == C.LENGTH_UNSET ? C.LENGTH_UNSET : wanted.length - done;
             if (pieces) length = length == C.LENGTH_UNSET ? PIECE : Math.min(length, PIECE);

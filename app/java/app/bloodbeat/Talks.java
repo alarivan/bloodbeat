@@ -1,11 +1,15 @@
 package app.bloodbeat;
 
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -58,13 +62,41 @@ final class Talks {
         return out;
     }
 
-    /** The host of the addon a question is put to, which may be one at home; nothing for another source. */
+    /** The addon a question is put to, which may be one at home, as {@link Http#authority}; nothing for another source. */
     private static String own(byte[] question) {
         try {
-            JSONObject addon = new JSONObject(new String(question, StandardCharsets.UTF_8)).optJSONObject("addon");
-            return addon == null ? "" : new URL(addon.getString("base")).getHost();
+            JSONObject asked = new JSONObject(new String(question, StandardCharsets.UTF_8));
+            JSONObject addon = asked.optJSONObject("addon");
+            if (addon == null) return "";
+            String own = Http.authority(new URL(addon.getString("base")));
+            // Added, or added again: where it is now is noted anew.
+            SharedPreferences noted = Http.notes;
+            if (noted != null && asked.optString("what").equals("manifest")) noted.edit().remove(own).apply();
+            return own;
         } catch (JSONException | MalformedURLException e) {
             return "";
+        }
+    }
+
+    /** Each cover an addon names says which addon that was, for {@link Covers} to hold it to. */
+    private static void sign(Object value, String own) {
+        if (value instanceof JSONArray all) {
+            for (int i = 0; i < all.length(); i++) sign(all.opt(i), own);
+        } else if (value instanceof JSONObject object) {
+            for (Iterator<String> keys = object.keys(); keys.hasNext(); ) {
+                String key = keys.next();
+                Object inner = object.opt(key);
+                if (!key.equals("cover") || !(inner instanceof String cover) || !cover.startsWith("http")) {
+                    sign(inner, own);
+                    continue;
+                }
+                int fragment = cover.indexOf('#');
+                try {
+                    object.put(key, (fragment < 0 ? cover : cover.substring(0, fragment)) + "#" + Covers.FROM + own);
+                } catch (JSONException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
         }
     }
 
@@ -76,6 +108,7 @@ final class Talks {
                     JSONObject turn = new JSONObject(new String(wire, StandardCharsets.UTF_8));
                     JSONObject answer = turn.optJSONObject("done");
                     if (answer != null) {
+                        if (!own.isEmpty()) sign(answer, own);
                         close(handle);
                         out.complete(answer);
                         return;

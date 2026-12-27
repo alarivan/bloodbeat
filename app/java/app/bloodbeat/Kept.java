@@ -15,8 +15,8 @@ import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -33,34 +33,34 @@ final class Kept {
         return new AtomicFile(new File(app.getFilesDir(), NAME));
     }
 
-    private static long homesAt;
-    private static Set<String> homes = Set.of();
-
-    /** The hosts of the addons the owner added, in lower case: they may be asked also where they are at home. */
-    static synchronized Set<String> homes(Context app) {
-        long at = new File(app.getFilesDir(), NAME).lastModified();
-        if (at == homesAt) return homes;
+    /** The addons in what is read or written are handed to {@link Http}, which asks them also where they are at home. */
+    private static void addons(Context app, byte[] json) {
         Set<String> all = new HashSet<>();
         try {
-            JSONArray addons = new JSONObject(new String(now(app), StandardCharsets.UTF_8)).optJSONArray("addons");
+            JSONArray addons = new JSONObject(new String(json, StandardCharsets.UTF_8)).optJSONArray("addons");
             for (int i = 0; addons != null && i < addons.length(); i++) {
-                all.add(new URL(addons.getJSONObject(i).getJSONObject("addon").getString("base")).getHost().toLowerCase(Locale.ROOT));
+                all.add(Http.authority(new URL(addons.getJSONObject(i).getJSONObject("addon").getString("base"))));
             }
         } catch (JSONException | MalformedURLException e) {
-            // Nothing written yet, or nothing that can be read: no home is known.
+            // Nothing written yet, or nothing that can be read: there is no addon to know.
         }
-        homesAt = at;
-        homes = all;
-        return all;
+        Http.notes = app.getSharedPreferences("reach", Context.MODE_PRIVATE);
+        Http.addons = all;
     }
 
-    /** What is there now, read at once; nothing when that cannot be. */
+    /**
+     * What is there now, read at once from any thread; nothing when that cannot be. Not through {@link AtomicFile}, whose
+     * reading throws away a write that another thread is in the middle of. The file is replaced whole, so it reads whole.
+     */
     static byte[] now(Context app) {
+        byte[] found;
         try {
-            return file(app).readFully();
+            found = Files.readAllBytes(new File(app.getFilesDir(), NAME).toPath());
         } catch (IOException e) {
-            return new byte[0];
+            found = new byte[0];
         }
+        addons(app, found);
+        return found;
     }
 
     /** Tells Blood what is there; nothing when there is nothing yet. */
@@ -76,12 +76,14 @@ final class Kept {
                 Log.e("bloodbeat", "library not read", e);
                 moveAside(app);
             }
+            addons(app, found);
             Phone.tell(Phone.KEPT, found);
         });
     }
 
     static void write(Context app, byte[] json) {
         thread.execute(() -> {
+            addons(app, json);
             AtomicFile file = file(app);
             FileOutputStream out = null;
             try {

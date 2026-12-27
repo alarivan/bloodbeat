@@ -18,11 +18,10 @@ import java.net.URL;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.Predicate;
 
 /** An addon's sound. As {@code DefaultHttpDataSource}, but it looks at each redirect, which that one follows unseen. */
 final class Watched extends BaseDataSource {
-    private final Predicate<String> own;
+    private final String own;
     private HttpURLConnection connection;
     private InputStream in;
     private Uri uri;
@@ -30,7 +29,7 @@ final class Watched extends BaseDataSource {
     /** What is left of what was asked; {@link C#LENGTH_UNSET} when the server does not say. */
     private long left;
 
-    Watched(Predicate<String> own) {
+    Watched(String own) {
         super(true);
         this.own = own;
     }

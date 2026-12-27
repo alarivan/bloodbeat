@@ -34,6 +34,10 @@ import java.util.concurrent.Executors;
 final class Covers {
     private static final ListeningExecutorService threads = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2));
     private static final long DISK_BYTES = 100L * 1024 * 1024;
+    /** The most pixels a picture may have: what is larger is taken for a trick, being beyond any camera's cover. */
+    private static final long PIXELS = 40_000_000;
+    /** In a web cover's fragment, before {@link Http#authority} of the addon that named it. */
+    static final String FROM = "from=";
 
     private Covers() {}
 
@@ -86,7 +90,9 @@ final class Covers {
         File file = new File(new File(app.getCacheDir(), "covers"), name(uri.toString()));
         byte[] cached = read(file);
         if (cached != null) return decode(cached, side);
-        byte[] fresh = Http.image(uri.toString(), host -> Kept.homes(app).contains(host));
+        String mark = uri.getFragment();
+        byte[] fresh = Http.image(uri.buildUpon().fragment(null).toString(),
+                mark != null && mark.startsWith(FROM) ? mark.substring(FROM.length()) : null);
         Bitmap result = decode(fresh, side);
         write(file, fresh, DISK_BYTES);
         return result;
@@ -129,6 +135,8 @@ final class Covers {
         try {
             return ImageDecoder.decodeBitmap(from, (decoder, info, source) -> {
                 Size size = info.getSize();
+                // A file of a few kilobytes can claim a picture that no phone holds, even to make it small.
+                if ((long) size.getWidth() * size.getHeight() > PIXELS) throw new IllegalArgumentException("Too large");
                 double scale = Math.min(1.0, (double) side / Math.min(size.getWidth(), size.getHeight()));
                 int w = Math.max(1, (int) Math.round(size.getWidth() * scale));
                 int h = Math.max(1, (int) Math.round(size.getHeight() * scale));
