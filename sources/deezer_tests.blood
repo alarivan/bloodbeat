@@ -159,6 +159,12 @@ test "a whole album is the artist's own of that title, and the edition that has 
     assert found.albums[0].id == "deezer:2" && found.songs.len() == 2 && found.songs[0].record == "Greatest Hits"
 }
 
+test "a song twice on the phone asks no album for two of it" {
+    let t = whole("Greatest Hits", "Queen", [had("Flash"), had("Flash")])
+    let _ = t.hear(page(RIGHT))?
+    assert done(t.hear(page(listed(10, "Flash")))?).songs.len() == 1
+}
+
 test "an album that lacks his song in every edition is none" {
     let t = whole("Greatest Hits", "Queen", [had("Flash")])
     let _ = t.hear(page(RIGHT))?

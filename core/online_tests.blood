@@ -512,6 +512,23 @@ fn on_record(year: u64, second_ms: u64) -> App fails { std.json.Bad } {
     a
 }
 
+test "a source that has nothing is not asked again, and a refused word about an album is" {
+    let a = holding([])?
+    settled(mut a, true, "", [])
+    a.open_shelf(Shelf { id: "youtube:MPx", kind: "album", name: "Empty" })
+    fails(mut a, asked(a, "youtube", "album"), "nothing")
+    does(mut a, .Back)
+    a.open_shelf(Shelf { id: "youtube:MPx", kind: "album", name: "Empty" })
+    assert asked(a, "youtube", "album") == std.u64.MAX && a.says(a.pages[top(a)]) == "Nothing found"
+
+    let b = holding([own(1, "Venus", "Me", 1000)])?
+    b.go(.Album("phone:1"))
+    fails(mut b, asked(b, "deezer", "about"), "refused")
+    does(mut b, .Back)
+    b.go(.Album("phone:1"))
+    assert asked(b, "deezer", "about") != std.u64.MAX
+}
+
 fn abouts_asked(a: App) -> u64 {
     let n: u64 = 0
     for w in a.wishes { if w is .Find(k) && a.questions.get_view(k) is .Some(q) && q.what == "about" { n += 1 } }

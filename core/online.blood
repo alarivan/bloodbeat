@@ -684,11 +684,10 @@ fn App.ask_about(mut a: App, place: Place) {
     let _ = a.question(bloodbeat.sources.Question { source: "deezer", what: "about", text: move id, song: .Some(move song) })
 }
 
-/// A failure says nothing; without a connection it is asked again at the next opening.
+/// A failure says nothing, and it is asked again at the next opening; what the catalogue has not got is not.
 fn App.receive_about(mut a: App, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
-    if answer.trouble == "offline" { let _ = a.abouts.shift_remove(q.text); return }
+    if !answer.trouble.is_empty() && answer.trouble != "nothing" { let _ = a.abouts.shift_remove(q.text); return }
     let .Some(said) = answer.found.about else { return }
-    if !a.abouts.contains(q.text) { return }
     a.abouts.insert(q.text.clone(), said.clone())
     a.repage(.Album(q.text.clone()), false)
     a.repage(.Far(q.text.clone()), false)

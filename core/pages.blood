@@ -518,7 +518,8 @@ fn App.go(mut a: App, place: Place) {
     if place is .Far(id) {
         let .Some(s) = a.shelf_for(id) else { return }
         if !a.shelves.contains(id) { a.shelves.insert(id.clone(), s.clone()) }
-        if s.waits || !s.trouble.is_empty() { a.ask_shelf(id) }
+        // One that answered that it has nothing is not asked again while the app runs.
+        if s.waits || (!s.trouble.is_empty() && s.trouble != "nothing") { a.ask_shelf(id) }
     }
     // With its songs there, an album is asked about; one still coming, when they come.
     a.ask_about(place)

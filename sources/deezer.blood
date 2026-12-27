@@ -267,7 +267,11 @@ pub fn same_track(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool 
 /// Whether each of `have` has a track of its own among `songs`.
 priv fn holds(songs: [bloodbeat.sources.Song], have: [bloodbeat.sources.Song]) -> bool {
     let taken: Set<u64> = Set.new()
-    for h in have {
+    for k in 0..have.len() {
+        let h = have[k]
+        // A file that is twice on the phone is one track.
+        let twice = for j in 0..k { if same_track(have[j], h) { break true } } else { false }
+        if twice { continue }
         let found = for i in 0..songs.len() {
             if !taken.contains(i) && same_track(h, songs[i]) {
                 let _ = taken.insert(i)
