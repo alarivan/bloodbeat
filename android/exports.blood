@@ -234,6 +234,10 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             } else {
                 ui.android.route(mut p.surface.inner.window, mut p.app, ev)
             }
+            // The press after a cross may hit nothing, as where the last row stood, and the toolkit takes the focus for that.
+            if kind == ui.engine.EV_UP && p.crossed && typed && p.surface.inner.window.focused() != bloodbeat.core.query_id() {
+                p.surface.inner.window.input(mut p.app, .Focus { id: bloodbeat.core.query_id() })
+            }
             if kind == ui.engine.EV_DOWN {
                 p.beside = typed && !p.app.on_field(b.to_f32() / 16.0)
                 p.crossed = p.app.on_cross(b.to_f32() / 16.0)
