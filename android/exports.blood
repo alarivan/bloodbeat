@@ -189,7 +189,11 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() })
                 p.surface.inner.window.invalidate()
             }
-            if a == TODAY && text.len() >= 8 { p.app.today = std.bytes.load_u64_le(text, 0) }
+            if a == TODAY && text.len() >= 8 {
+                p.app.today = std.bytes.load_u64_le(text, 0)
+                p.app.came_back()
+                p.surface.inner.window.invalidate()
+            }
             if a == SILENT {
                 let id = std.text.from_utf8_slice(text) ?? ""
                 p.app.silent(id)
@@ -388,7 +392,7 @@ fn playing(mut p: Phone, data: [u8]) {
 
 /// What was written down. What cannot be read is set aside, not written over.
 fn kept(mut p: Phone, data: [u8]) needs { Bridge } {
-    if data.len() == 0 { return }
+    if data.len() == 0 { return p.app.nothing_kept() }
     let read = try { p.app.recall(std.text.from_utf8_slice(data)?) } catch { std.Malformed { .. } => false }
     if !read { Bridge.command(ASIDE, 0) }
     p.surface.inner.window.invalidate()

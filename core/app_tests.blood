@@ -14,11 +14,12 @@ fn made(albums: u64, each: u64) -> Vec<bloodbeat.sources.Song> {
 
 fn json(songs: Vec<bloodbeat.sources.Song>) -> str { std.json.encode<Vec<bloodbeat.sources.Song>>(songs) }
 
-/// An app on an upright phone that has read these songs.
+/// An app on an upright phone that has read these songs, in Library.
 fn holding(songs: Vec<bloodbeat.sources.Song>) -> App fails { std.json.Bad } {
     let a = App.new()
     a.fit(412.0, 900.0, 40.0, 20.0)
     let _ = a.music(json(songs))?
+    does(mut a, .Part(.All))
     a
 }
 
@@ -68,9 +69,10 @@ fn player_at(mut a: App, id: str, at: u64) {
     let _ = a.now(Now { id: id.clone(), at, ms: 30_000, length: 120_000, on: true, last: false })
 }
 
-test "it begins with Library: a tile for the first playlist, and no songs" {
+test "Library without music: a tile for the first playlist, and no songs" {
     let a = App.new()
     a.fit(412.0, 900.0, 40.0, 20.0)
+    does(mut a, .Part(.All))
     assert a.pages.len() == 1 && a.pages[0].tiles.contains(Tile.New) && a.wanted().is_empty() && !a.deep()
 }
 

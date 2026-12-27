@@ -199,8 +199,8 @@ fn App.zone(a: App, y: f32) -> Option<Zone> {
     let out = a.out()
     if y < edge - nav - out - card { return .None }
     if a.open() { return .Some(.Menu) }
-    // More, the last of the four places. Not from under Android's own bar, where a slide up goes home.
-    if a.nav.at > 0.5 && y >= edge - nav && y < edge && a.x >= a.width * 0.75 { return .Some(.More) }
+    // More, the last of the five places. Not from under Android's own bar, where a slide up goes home.
+    if a.nav.at > 0.5 && y >= edge - nav && y < edge && a.x >= a.width * 0.8 { return .Some(.More) }
     if card == 0.0 { return .None }
     .Some(if y < edge - nav { .Card } else { .Places })
 }
@@ -262,5 +262,6 @@ fn App.slid_to(mut a: App, zone: Zone, way: Way, stood: f32, dx: f32, dy: f32, s
 /// A slide sideways: always to another song, where the button would first go back to this one's start.
 fn App.step(mut a: App, back: bool) {
     if a.playing is .None || a.episode_on() { return }
+    a.unawait()
     if !back { a.wishes.push(.Next) } else if a.at == 0 || a.places.lookup(a.queue[a.at - 1]) is .None { a.wishes.push(.Previous) } else { a.jump(a.at - 1) }
 }

@@ -395,6 +395,7 @@ fn App.receive_shelf(mut a: App, q: bloodbeat.sources.Question, answer: bloodbea
         a.ask_whole(.Far(id.clone()))
     }
     a.repage(.Far(id.clone()), false)
+    a.shelf_came(id)
 }
 
 /// What a catalogue has of an album or artist, asked once a session.
@@ -845,6 +846,16 @@ fn App.receive(mut a: App, n: u64, text: str) {
         if a.wholes.get_view(key) is .Some(w) && (w.n == n || w.asks == n) { kept = key.clone() }
     }
     if !kept.is_empty() { return if q.what == "alike" { a.receive_alike(kept, answer) } else { a.receive_whole(kept, q, answer) } }
+    let catalog = ""
+    for key in a.catalogs.keys_view() { if a.catalogs.get_view(key) is .Some(c) && c.n == n { catalog = key.clone() } }
+    if !catalog.is_empty() { return a.receive_catalog(catalog, q, answer) }
+    if a.sought is .Some(s) && s.0 == n {
+        let name = s.1.clone()
+        a.sought = .None
+        if hears(a, q) && answer.trouble.is_empty() && !answer.found.artists.is_empty() { a.play_shelf(artist_shelf(answer.found.artists[0])) }
+        else { a.done("Could not play $name", .None, .None) }
+        return
+    }
     if q.what == "about" { return a.receive_about(q, answer) }
     if q.what == "similar" { return a.receive_similar(q, answer) }
     if q.what == "lyrics" { return a.receive_words(q, answer) }
@@ -869,6 +880,8 @@ fn App.receive(mut a: App, n: u64, text: str) {
             for i in 0..a.kept.addons.len() { if a.kept.addons[i].addon.id == addon.id { at = i } }
             if at < a.kept.addons.len() { a.kept.addons[at] = Source { addon: addon.clone() } } else { a.kept.addons.push(Source { addon: addon.clone() }) }
             a.wishes.push(.Keep)
+            a.forget_catalogs(addon.id)
+            a.home_laid_anew()
             a.repage(.Settings, false)
         } else { a.done("No addon there", .None, .None) }
         return
@@ -893,6 +906,7 @@ fn App.says(a: App, p: Page) -> str {
     if p.place is .Artist(_) || (a.artist_page(p.place) && !p.songs.is_empty()) { return "The rest of this artist could not be fetched." }
     if p.place is .Search && a.missed() { return "More songs could not be fetched." }
     if p.place is .Search && !p.songs.is_empty() { return "No source answered. This is what you have yourself." }
+    if p.place is .Home { return "What you play will stand here. Start with the music you have, or search online." }
     if p.place is .Library {
         return if a.reading == .Waiting { "" } else if a.folder.is_empty() { "Nothing here yet. Bloodbeat only sees the folder you choose." } else if a.reading == .Busy { "Reading ${a.folder}" } else if a.phone_count == 0 { "No music in ${a.folder}" } else { "Nothing here yet" }
     }
@@ -907,7 +921,7 @@ fn App.says(a: App, p: Page) -> str {
 /// What a tap can do about it, in words with a sign; no words when nothing can.
 fn App.remedy(a: App, p: Page) -> (str, Sign) {
     if p.place is .Library && a.part == .Podcasts { return if a.casts.folder.is_empty() { ("Choose a podcast folder", .Folder) } else { ("", .Folder) } }
-    if p.place is .Library {
+    if p.place is .Library | .Home {
         if a.reading != .Done || a.phone_count > 0 { return ("", .Folder) }
         return (if a.folder.is_empty() { "Choose your music folder" } else { "Choose another folder" }, .Folder)
     }

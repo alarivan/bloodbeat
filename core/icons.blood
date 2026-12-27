@@ -3,7 +3,7 @@
 namespace bloodbeat.core
 
 @derive(Copy, Eq)
-enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Saved, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Search, Library, Settings, Menu, Wipe, Phone, Speaker, Queue, Words, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Film, Headphones, Key, Plug, Bars, FoldUp, OpenUp, Order, Grip }
+enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Saved, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Search, Library, Settings, Menu, Wipe, Phone, Speaker, Queue, Words, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Film, Headphones, Key, Plug, Bars, FoldUp, OpenUp, Order, Grip, Home }
 
 /// Draws `sign`, `size` dp a side.
 fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) { sign_as(mut v, sign, size, rgb, false) }
@@ -102,6 +102,17 @@ fn sign_as(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32, solid: bool) {
             .Search => {
                 if solid { disc(mut c, 11.0, 11.0, 6.5, k, pen) } else { circle(mut c, 11.0, 11.0, 6.5, k, pen) }
                 path(mut c, [16.0, 16.0, 20.5, 20.5], k, pen)
+            }
+            .Home => {
+                if solid {
+                    // The roof, then the walls and the lintel around the door.
+                    c.tri_solid(at(4.0, 11.0, k), at(12.0, 4.0, k), at(20.0, 11.0, k), pen.ink, 0)
+                    for (x, y, w, h) in [(4.0f32, 11.0f32, 5.0f32, 9.0f32), (15.0, 11.0, 5.0, 9.0), (9.0, 11.0, 6.0, 3.0)] {
+                        c.tri_solid(at(x, y, k), at(x + w, y, k), at(x + w, y + h, k), pen.ink, 0)
+                        c.tri_solid(at(x, y, k), at(x + w, y + h, k), at(x, y + h, k), pen.ink, 0)
+                    }
+                }
+                path(mut c, [4.0, 11.0, 12.0, 4.0, 20.0, 11.0, 20.0, 20.0, 15.0, 20.0, 15.0, 14.0, 9.0, 14.0, 9.0, 20.0, 4.0, 20.0, 4.0, 11.0], k, pen)
             }
             .Library => {
                 path(mut c, [5.0, 4.0, 5.0, 20.0], k, pen)
