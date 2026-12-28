@@ -283,6 +283,36 @@ fn App.gather(mut a: App) {
         if !a.on_record(x) || a.kept.albums.any({ y => twins(x, y) }) { continue }
         if a.records.get_view(record_key(x.artist, x.title)) is .Some(r) && !a.covered.contains(r.id) { a.covered.insert(r.id.clone(), k) }
     }
+    let records: Map<str, Vec<(str, bool)>> = Map.new()
+    for x in a.kept.albums {
+        let key = record_key(x.artist, x.title)
+        let them = records.remove(key) ?? []
+        them.push((source_of(x.id), x.kind == .Single))
+        records.insert(move key, move them)
+    }
+    let by_name: Map<str, Vec<str>> = Map.new()
+    for x in a.kept.artists {
+        let word = name_word(x.name)
+        let them = by_name.remove(word) ?? []
+        them.push(source_of(x.id))
+        by_name.insert(move word, move them)
+    }
+    let kin: Map<str, Vec<u64>> = Map.new()
+    for i in 0..a.tracks.len() {
+        let them = kin.remove(a.song_keys[i]) ?? []
+        them.push(i)
+        kin.insert(a.song_keys[i].clone(), move them)
+        if !a.tracks[i].isrc.is_empty() {
+            let code = "isrc:${a.tracks[i].isrc}"
+            let them = kin.remove(code) ?? []
+            them.push(i)
+            kin.insert(move code, move them)
+        }
+    }
+    a.saved_records = move records
+    a.saved_names = move by_name
+    a.kin = move kin
+    a.kin_to = a.tracks.len()
     let artists: Vec<Artist> = []
     a.named = Map.new()
     for i in 0..albums.len() {
@@ -350,17 +380,31 @@ fn App.once_each(a: App, songs: [u64]) -> Vec<u64> {
 
 /// Each song of `songs` once, in order: what stands for it, else the first of its copies here.
 fn App.each_once(a: App, songs: [u64]) -> Vec<u64> {
-    let like: Map<str, Vec<u64>> = Map.new()
+    let them = [a.stands(i) for i in songs if i != GONE]
+    let ends: Map<str, (u64, u64)> = Map.new()
+    let split: Set<str> = Set.new()
+    for i in them { measure(mut ends, mut split, a.song_keys[i], a.tracks[i].ms) }
+    let names: Map<str, Vec<u64>> = Map.new()
+    let copies: Map<u64, Vec<u64>> = Map.new()
     let out: Vec<u64> = []
-    for i in songs {
-        if i == GONE { continue }
-        let one = a.stands(i)
-        let them = like.remove(a.song_keys[one]) ?? []
-        if !them.any({ j => j == one || same_song(a.tracks.view_of()[j], a.tracks.view_of()[one]) }) {
-            them.push(one)
-            out.push(one)
+    for i in them {
+        let apart = split.contains(a.song_keys[i])
+        let like = names.remove(a.song_keys[i]) ?? []
+        let row: Option<u64> = .None
+        for k in 0..like.len() {
+            if like[k] == i || joins(a.tracks.view_of(), with_copies(like[k], copies), a.tracks.view_of()[i], apart) { row = .Some(like[k]); break }
         }
-        like.insert(a.song_keys[one].clone(), move them)
+        if row is .Some(r) {
+            if r != i {
+                let more = copies.remove(r) ?? []
+                more.push(i)
+                copies.insert(r, move more)
+            }
+        } else {
+            like.push(i)
+            out.push(i)
+        }
+        names.insert(a.song_keys[i].clone(), move like)
     }
     out
 }

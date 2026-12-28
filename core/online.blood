@@ -407,23 +407,53 @@ fn append_hits(mut to: bloodbeat.sources.Found, from: bloodbeat.sources.Found) {
     for x in from.lists { to.lists.push(x.clone()) }
 }
 
-/// Adds what of `songs` is not there yet. `folded` has each one's title and artist as they are compared.
-fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut folded: Vec<(str, str)>, mut ids: Set<str>, mut codes: Set<str>, mut names: Map<str, Vec<u64>>, songs: Vec<bloodbeat.sources.Song>) {
-    for s in songs {
-        if s.id.is_empty() || !ids.insert(s.id.clone()) || (!s.isrc.is_empty() && codes.contains(s.isrc)) { continue }
-        let name = name_key(title_key(s.title), artist_key(s.artist))
-        let same = false
-        if names.get_view(name) is .Some(at) {
-            for k in 0..at.len() { if same_song(s, out.view_of()[at[k]]) { same = true; break } }
+/// The found songs as they are put together: each once, however many copies of it there are.
+struct Merged {
+    /// Those that stand, and each one's title and artist as they are compared with the words.
+    songs: Vec<bloodbeat.sources.Song> = []
+    folded: Vec<(str, str)> = []
+    ids: Set<str> = Set.new()
+    codes: Set<str> = Set.new()
+    /// The places in `songs` of those of one `song_key`; the copies each has besides itself.
+    names: Map<str, Vec<u64>> = Map.new()
+    copies: Map<u64, Vec<bloodbeat.sources.Song>> = Map.new()
+    /// The names that songs of different lengths go by, among all there is to put together.
+    split: Set<str> = Set.new()
+}
+
+/// Adds what of `songs` is not there yet; `keys` are their `song_key`s.
+fn Merged.take(mut m: Merged, songs: [bloodbeat.sources.Song], keys: [str]) {
+    for i in 0..songs.len() {
+        let s = songs[i]
+        if s.id.is_empty() || !m.ids.insert(s.id.clone()) || (!s.isrc.is_empty() && m.codes.contains(s.isrc)) { continue }
+        if !s.isrc.is_empty() { let _ = m.codes.insert(s.isrc.clone()) }
+        let apart = m.split.contains(keys[i])
+        let row: Option<u64> = .None
+        if m.names.get_view(keys[i]) is .Some(at) {
+            for k in 0..at.len() {
+                if !fits(m.songs.view_of()[at[k]], s, apart) { continue }
+                if m.copies.get_view(at[k]) is .Some(more) && more.any({ x => !fits(x, s, apart) }) { continue }
+                row = .Some(at[k])
+                break
+            }
         }
-        if same { continue }
-        if !s.isrc.is_empty() { let _ = codes.insert(s.isrc.clone()) }
-        let at = names.remove(name) ?? []
-        at.push(out.len())
-        names.insert(move name, move at)
-        folded.push((sound_word(s.title), sound_word(s.artist)))
-        out.push(s.clone())
+        if row is .Some(r) {
+            let more = m.copies.remove(r) ?? []
+            more.push(s.clone())
+            m.copies.insert(r, move more)
+            continue
+        }
+        let at = m.names.remove(keys[i]) ?? []
+        at.push(m.songs.len())
+        m.names.insert(keys[i].clone(), move at)
+        m.folded.push((sound_word(s.title), sound_word(s.artist)))
+        m.songs.push(s.clone())
     }
+}
+
+/// The `song_key`s of `songs`: of those met before, the ones made then.
+fn App.keys_of(a: App, songs: [bloodbeat.sources.Song]) -> Vec<str> {
+    [if a.places.lookup(s.id) is .Some(i) { a.song_keys[i].clone() } else { song_key(s) } for s in songs]
 }
 
 /// Puts together what is one's own and what the sources found, in order. `more`: only further songs of a source came.
@@ -434,24 +464,34 @@ fn App.merge_hits(mut a: App, more: bool) {
     // Signs alone would be in every name.
     let own = if query.is_empty() { bloodbeat.sources.Found {} } else { a.own_hits(words) }
     let out = bloodbeat.sources.Found {}
-    let ids: Set<str> = Set.new()
-    let codes: Set<str> = Set.new()
-    let names: Map<str, Vec<u64>> = Map.new()
-    let folded: Vec<(str, str)> = []
-    merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, own.songs)
+    // All the lists of songs, in the order they are put together: the group rule needs every length before any joins.
+    let lists: Vec<(Vec<bloodbeat.sources.Song>, Vec<str>)> = []
+    let keys = a.keys_of(own.songs)
+    lists.push((own.songs.clone(), move keys))
     // What stands already is not given up for another source's copy of it that comes later.
-    if more { merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, a.hits.songs) }
+    if more {
+        let keys = a.keys_of(a.hits.songs)
+        lists.push((a.hits.songs.clone(), move keys))
+    }
     out.albums = own.albums.clone()
     let artists = own.artists.clone()
     for batch in a.batches {
         // Of one that is off, only what another that is on can play or open.
         let on = a.batch_on(batch)
         if on && !batch.more.is_empty() && out.more.is_empty() { out.more = batch.more.clone() }
-        merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, [s.clone() for s in batch.found.songs if on || (a.places.lookup(s.id) is .Some(i) && a.playable(i))])
+        let songs = [s.clone() for s in batch.found.songs if on || (a.places.lookup(s.id) is .Some(i) && a.playable(i))]
+        let keys = a.keys_of(songs)
+        lists.push((move songs, move keys))
         for x in batch.found.albums { if (on || a.opens("album", x.id)) && !a.has_record(out.albums, x) { out.albums.push(x.clone()) } }
         for x in batch.found.artists { if on || (!x.id.is_empty() && a.opens("artist", x.id)) { artists.push(x.clone()) } }
         for x in batch.found.lists { if (on || a.opens("list", x.id)) && !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
     }
+    let merged = Merged {}
+    let ends: Map<str, (u64, u64)> = Map.new()
+    for l in lists { for i in 0..l.0.len() { measure(mut ends, mut merged.split, l.1[i], l.0[i].ms) } }
+    for l in lists { merged.take(l.0, l.1) }
+    out.songs = std.mem.take(mut merged.songs)
+    let folded = std.mem.take(mut merged.folded)
     out.artists = one_of_each(artists)
     a.hits = move out
     a.rank(folded, old, more)
@@ -1183,8 +1223,21 @@ fn App.target_at(a: App, place: Place) -> Option<ToSave> {
 fn App.is_saved(a: App, item: ToSave) -> bool {
     match item {
         .Song(i) => a.saved_once.contains(a.stands(i)) || a.kept.songs.any({ x => x.id == a.tracks[i].id })
-        .Album(id) => a.kept.albums.any({ x => a.saved_as_album(x, id) })
-        .Artist(id) => a.kept.artists.any({ x => a.saved_as_artist(x, id) })
+        // Asked at every frame of a source's page: by what was gathered, nothing saved is folded again.
+        .Album(id) => a.kept.albums.any({ x => x.id == id }) || a.saved_elsewhere(id)
+        .Artist(id) => a.kept.artists.any({ x => x.id == id }) || a.saved_elsewhere(id)
+    }
+}
+
+/// Whether another source's copy of the album or artist at `id` is saved.
+fn App.saved_elsewhere(a: App, id: str) -> bool {
+    let .Some(s) = a.shelves.get_view(id) else { return false }
+    let from = source_of(id)
+    if s.kind == "album" {
+        a.saved_records.get_view(record_key(s.by, s.name)) is .Some(them) && them.any({ x => x.0 != from && x.1 == s.single })
+    } else {
+        let word = name_word(s.name)
+        !nobody(word) && a.saved_names.get_view(word) is .Some(them) && them.any({ x => x != from })
     }
 }
 

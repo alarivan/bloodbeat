@@ -274,3 +274,26 @@ test "Add to list says a song is already there from another source, and a second
     does(mut a, .To(0))
     assert a.kept.lists[0].songs.len() == 2 && a.picking is .None
 }
+
+test "Search and an artist's songs keep the group rule too: one without a length joins none of two lengths" {
+    let a = holding([])?
+    settled(mut a, true, "", [Source { addon: addon("shop") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { songs: [far("eclipse:shop:x", "Song", "A", 0)] })
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:s", "Song", "A", 180_000), far("youtube:l", "Song", "A", 300_000)] })
+    later(mut a, 2_000)
+    assert found_rows(a, .Song) == 3
+    let them = [a.meet(far("eclipse:shop:x", "Song", "A", 0)), a.meet(far("youtube:s", "Song", "A", 180_000)), a.meet(far("youtube:l", "Song", "A", 300_000))]
+    assert a.each_once(them).len() == 3
+}
+
+test "an album or an artist saved from one source reads saved at another" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [saved_album("youtube:M", "Mezzanine", "Massive Attack")], artists: [bloodbeat.sources.Artist { id: "youtube:UCm", name: "Massive Attack" }] }))
+    a.open_shelf(album_shelf(saved_album("eclipse:shop:M", "Mezzanine", "Massive Attack")))
+    a.open_shelf(artist_shelf(bloodbeat.sources.Artist { id: "eclipse:shop:m", name: "massive attack" }))
+    assert a.is_saved(.Album("eclipse:shop:M")) && a.is_saved(.Artist("eclipse:shop:m"))
+    a.save(.Artist("eclipse:shop:m"))
+    assert a.kept.artists.is_empty()
+}

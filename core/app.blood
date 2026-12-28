@@ -295,6 +295,13 @@ pub struct App {
     split: Set<str> = Set.new()
     /// Of a record of the phone, by its id, the saved album that stands for it: its place in `Kept.albums`.
     covered: Map<str, u64> = Map.new()
+    /// What is saved, by what a source's page is known by: of each record its source and whether it is a single, of each
+    /// artist his source.
+    saved_records: Map<str, Vec<(str, bool)>> = Map.new()
+    saved_names: Map<str, Vec<str>> = Map.new()
+    /// The tracks there were at the last gathering, `kin_to` of them, by `song_key` and by the label's code.
+    kin: Map<str, Vec<u64>> = Map.new()
+    kin_to: u64 = 0
     search_words: Vec<str> = []
     /// Each track's `song_key`, made once.
     song_keys: Vec<str> = []

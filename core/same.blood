@@ -43,30 +43,34 @@ fn same_song(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {
     if a.ms > 0 && b.ms > 0 { lengths_agree(a.ms, b.ms) } else { !noted(a.title) && !noted(b.title) }
 }
 
-/// Whether `one` joins the song whose copies are `them`, places in `songs`: it must be one with every one of them. `split`:
-/// songs of this name have different lengths, so one without a length is not told apart and joins none.
+/// Whether `one` is one with the copy `x`. `split`: songs of this name have different lengths, so one without a length
+/// is not told apart from them and joins none.
+fn fits(x: bloodbeat.sources.Song, one: bloodbeat.sources.Song, split: bool) -> bool {
+    let coded = !x.isrc.is_empty() && x.isrc == one.isrc
+    same_song(x, one) && !(split && !coded && (x.ms == 0 || one.ms == 0))
+}
+
+/// Whether `one` joins the song whose copies are `them`, places in `songs`: it must be one with every one of them.
 fn joins(songs: [bloodbeat.sources.Song], them: [u64], one: bloodbeat.sources.Song, split: bool) -> bool {
-    for i in them {
-        let x = songs[i]
-        let coded = !x.isrc.is_empty() && x.isrc == one.isrc
-        if !same_song(x, one) || (split && !coded && (x.ms == 0 || one.ms == 0)) { return false }
-    }
+    for i in them { if !fits(songs[i], one, split) { return false } }
     !them.is_empty()
+}
+
+/// Takes in one length of the songs of the name `key`; `split` gets the names whose lengths differ.
+fn measure(mut ends: Map<str, (u64, u64)>, mut split: Set<str>, key: str, ms: u64) {
+    if ms == 0 { return }
+    let (least, most) = ends.lookup(key) ?? (ms, ms)
+    let least = std.num.min<u64>(least, ms)
+    let most = std.num.max<u64>(most, ms)
+    ends.insert(key.clone(), (least, most))
+    if !lengths_agree(least, most) { let _ = split.insert(key.clone()) }
 }
 
 /// Of the names of `songs`, those that songs of different lengths go by.
 fn split_names(songs: [bloodbeat.sources.Song], keys: [str]) -> Set<str> {
     let ends: Map<str, (u64, u64)> = Map.new()
     let split: Set<str> = Set.new()
-    for i in 0..songs.len() {
-        let ms = songs[i].ms
-        if ms == 0 { continue }
-        let (least, most) = ends.lookup(keys[i]) ?? (ms, ms)
-        let least = std.num.min<u64>(least, ms)
-        let most = std.num.max<u64>(most, ms)
-        ends.insert(keys[i].clone(), (least, most))
-        if !lengths_agree(least, most) { let _ = split.insert(keys[i].clone()) }
-    }
+    for i in 0..songs.len() { measure(mut ends, mut split, keys[i], songs[i].ms) }
     split
 }
 
