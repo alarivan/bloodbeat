@@ -274,8 +274,9 @@ fn App.sources_changed(mut a: App) {
     if !a.search_text.is_empty() {
         // While the words are still being typed, all that are on will be asked.
         if a.type_at is .None { a.ask_search() }
-        a.merge_hits(false)
-    }
+        // As an answer: not under a finger, and what slid takes no press.
+        a.found(false)
+    } else if a.top_place() is .Search { a.settles = a.clock + SETTLE_NS }
     let off: Vec<str> = []
     let albums: Vec<Place> = []
     for p in a.pages.view_of() {

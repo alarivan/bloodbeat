@@ -974,3 +974,20 @@ test "an addon that had nothing is asked again once it is added again" {
     a.open_shelf(Shelf { id: "eclipse:arch:al1", kind: "album", name: "Empty" })
     assert asked(a, "eclipse", "album") != std.u64.MAX
 }
+
+test "a source that changes does not move Search's rows under a finger" {
+    let a = holding([own(1, "Venus Phone", "Me", 1000)])?
+    settled(mut a, true, "", [])
+    does(mut a, .Do(.Search))
+    seek(mut a, "venus")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:v", "Venus", "Bananarama", 1)] })
+    let shown = on_page(a, 1)
+    assert shown.len() == 2
+    a.touching = true
+    a.kept.youtube = false
+    a.sources_changed()
+    assert on_page(a, 1) == shown
+    a.touching = false
+    later(mut a, 16)
+    assert on_page(a, 1) == ["phone:1"] && a.settles > a.clock
+}
