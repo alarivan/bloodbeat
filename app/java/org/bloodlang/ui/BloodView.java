@@ -617,7 +617,8 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
         int flags = dispatch(owner, SCROLL, PRECISE | phase << 19,
                 dp(nextX - flingX), dp(nextY - flingY), ns, null);
         // No paint requested for a nonzero delta: the list hit its limit.
-        if (phase == CHANGED && (flags & FRAME) == 0) {
+        // A frame that may wait is what plays asking, not the scroll: it moved nothing.
+        if (phase == CHANGED && (flags & (FRAME | SLOW)) != FRAME) {
             fling.forceFinished(true);
             send(SCROLL, PRECISE | ENDED << 19, 0, 0, ns, null);
         }

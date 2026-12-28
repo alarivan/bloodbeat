@@ -6,6 +6,10 @@ const PRESS_NS: u64 = 520_000_000
 /// About a frame.
 const FRAME_NS: u64 = 40_000_000
 
+/// Whether the queue was the page's, and of which `renewed`, queue length and playing song that was found.
+@derive(Copy)
+struct Matched { renewed: u64 = 0, len: u64 = 0, playing: u64 = 0, is_queue: bool = false }
+
 /// What the row shows of the page on top and since when, and the finger on it. A time is none for what has not changed.
 struct Moves {
     under: Option<Act> = .None
@@ -18,23 +22,33 @@ struct Moves {
     sounds: bool = false
     mixed: bool = false
     saved: bool = false
+    matched: Matched = Matched {}
     hued: Option<u64> = .None
     sounded: Option<u64> = .None
     shuffled: Option<u64> = .None
     kept: Option<u64> = .None
 }
 
-/// Notes what changed on the page on top. A page come to stands as it is, without motion.
+/// Notes what changed on the page that is drawn, under the player where that is up. A page come to stands as it is,
+/// without motion.
 fn App.moves_seen(mut a: App) -> bool {
-    let p = a.pages.view_of()[a.pages.len() - 1]
-    let here = a.acting_on_queue()
+    let p = a.pages.view_of()[a.under()]
+    let same = a.moves.place is .Some(seen) && seen == p.place
+    // Looked through again only when the page, the queue or what plays is another: it may be thousands long.
+    let found = a.moves.matched
+    let matched = if !acted(p.place) || a.playing is .None { Matched {} }
+        else if same && found.renewed == a.renewed && found.len == a.queue.len() && a.playing == .Some(found.playing) { found }
+        else {
+            let playing = a.playing ?? 0
+            Matched { renewed: a.renewed, len: a.queue.len(), playing, is_queue: a.page_queue(p) }
+        }
+    let here = matched.is_queue
     let sounds = here && !a.paused
     let mixed = here && a.order is .Some(_)
     let saved = acted(p.place) && a.save_page(p.place) == .Some(.Saved)
     let now = a.clock
-    let same = a.moves.place is .Some(seen) && seen == p.place
     if !same {
-        a.moves = Moves { place: .Some(p.place.clone()), here, sounds, mixed, saved }
+        a.moves = Moves { place: .Some(p.place.clone()), here, sounds, mixed, saved, matched }
         return false
     }
     let changed = here != a.moves.here || sounds != a.moves.sounds || mixed != a.moves.mixed || saved != a.moves.saved
@@ -46,6 +60,7 @@ fn App.moves_seen(mut a: App) -> bool {
     a.moves.sounds = sounds
     a.moves.mixed = mixed
     a.moves.saved = saved
+    a.moves.matched = matched
     changed
 }
 
@@ -110,8 +125,9 @@ fn App.act_at(a: App, x: f32, y: f32) -> Option<Act> {
     let (acts, wide) = a.act_keys(p)
     let total = 4.0 * acts.len().saturating_sub(1).to_f32()
     for w in wide { total += w }
+    // As `near` has it: the row begins away from the thumb where it does not fill the width.
     let left: f32 = CARD_SIDE - 4.0
-    if !a.kept.left { left = a.width - left - total }
+    if a.kept.left { left = a.width - left - total }
     for k in 0..acts.len() {
         if x >= left && x < left + wide[k] {
             let off = p.songs.is_empty() && (acts[k] == .Shuffle || acts[k] == .Play)

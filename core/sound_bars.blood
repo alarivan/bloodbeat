@@ -46,10 +46,17 @@ fn sound_bars(a: App, mut v: ui.View<Msg>, rgb: u32) {
 /// Whether what plays has its bars among the rows in view.
 fn App.bars_shown(a: App) -> bool {
     if a.playing is .None { return false }
-    // The player covers the page: of its own only Up next has them, at what plays.
-    if of_song(a.top_place()) { return a.queue_page() is .Some(q) && a.unfold.to.queue > 0.0 && q.list.offset() == 0 }
+    // The player covers the page: of its own only Up next has them, down to the screen's end at the most.
+    if of_song(a.top_place()) {
+        let .Some(q) = a.queue_page() else { return false }
+        return a.unfold.to.queue > 0.0 && a.lit_in(q, a.height)
+    }
     let p = a.pages.view_of()[a.under()]
-    let room = a.room(p.place) - a.page_gap(p)
+    a.lit_in(p, a.room(p.place) - a.page_gap(p))
+}
+
+/// Whether a row of `p` that shows bars is within `room` of its list.
+fn App.lit_in(a: App, p: Page, room: f32) -> bool {
     let y = -ui.engine.points(p.list.offset())
     let shown = p.list.shown()
     for r in 0..shown.end {

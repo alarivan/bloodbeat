@@ -42,7 +42,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
     outline are white, and take the page's colour in half a second while the queue holds this page's songs; then Play is also
     Pause, the triangle parting into the two bars, and pauses and goes on instead of starting anew.
   - **The queue is this page's** when it holds just its songs that can play, in any order: not after one was added or taken out,
-    after similar songs ran on, or from another source.
+    after similar songs ran on, or from another source. Played to its end, Play and Shuffle start the page anew.
   - **Shuffle** switches shuffle on and off while the queue is the page's, the song going on; else it starts the songs shuffled.
     While on, its sign stands turned over and lit, its word white and bold, a line under both. The player's Shuffle is lit with
     its line, and Up next says "Shuffled" beside the sign.

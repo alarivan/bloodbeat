@@ -70,8 +70,18 @@ fn foot_keys(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
             for k in 0..acts.len() {
                 let act = acts[k]
                 let (name, _sign) = said(act)
+                // What the row draws is said too.
+                let on = act == .Shuffle && a.moves.mixed
+                let spoken = match act {
+                    .Play => if a.moves.sounds { "Pause" } else { name.clone() }
+                    .Shuffle => if on { "Shuffle, on" } else { "Shuffle, off" }
+                    _ => name.clone()
+                }
                 v.stack(name, ui.Box { w: .Fixed(wide[k]), h: .Fixed(ACTS) }) { mut v =>
-                    if !(none && (act == .Shuffle || act == .Play)) { v.button_box("press", name, .Fixed(wide[k]), .Fixed(ACTS), look.press, .Do(act)) }
+                    if !(none && (act == .Shuffle || act == .Play)) {
+                        v.button_box("press", spoken, .Fixed(wide[k]), .Fixed(ACTS), look.press, .Do(act))
+                        if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
+                    }
                 }
             }
         }

@@ -198,6 +198,8 @@ pub struct Now {
     pub speed: f32 = 1.0
     /// The `progress_stamp` it was told last.
     pub stamp: u64 = 0
+    /// The queue has played to its end.
+    pub ended: bool = false
 }
 
 @derive(Copy, Eq)
@@ -344,6 +346,11 @@ pub struct App {
     speed: f32 = 1.0
     /// When the player was last asked to pause, go on or seek.
     commanded: u64 = 0
+    /// As `Now.ended`.
+    ended: bool = false
+    /// Counts the queues that took another's place and the times pages were laid anew: what `App.queue_matches` found
+    /// no longer holds then. Songs put into the queue or taken out show in its length.
+    renewed: u64 = 1
     pub added: Vec<str> = []
     ms: u64 = 0
     length: u64 = 0
@@ -546,6 +553,7 @@ pub fn App.queued(mut a: App, data: str) fails { std.json.Bad } {
     let has = std.json.decode<Queued>(data)?
     for t in has.songs { let _ = a.meet(t) }
     a.queue = has.queue.clone()
+    a.renewed += 1
     a.repeat = has.repeat
     a.order = if has.order.is_empty() { .None } else { .Some(has.order.clone()) }
     a.lay()
@@ -571,8 +579,8 @@ fn App.ms_now(a: App) -> u64 {
 /// Whether the song's place moves by itself: only then do bars and lines need frames.
 fn App.advancing(a: App) -> bool { a.advances && !a.paused && a.playing is .Some(_) }
 
-/// The place stands until the player says again that it moves.
-fn App.clear_progress(mut a: App) { a.advances = false }
+/// The place stands until the player says again that it moves, or that it has come to the end.
+fn App.clear_progress(mut a: App) { a.advances = false; a.ended = false }
 
 /// For a pause, a going on or a seek: what the player said before it did that is let go.
 fn App.request_progress(mut a: App) {
@@ -612,6 +620,7 @@ pub fn App.now(mut a: App, now: Now) {
     a.last = now.last
     a.waits = now.waits
     a.advances = now.advances
+    a.ended = now.ended
     a.speed = now.speed
     a.source = now.source.clone()
     // Shuffle's row is not there for an episode, and this takes its place: the pages make room.
@@ -836,7 +845,7 @@ pub fn App.busy(a: App) -> bool {
 }
 
 /// Whether nothing but a playing song asks for frames: its bars and its line, at most 30 a second.
-pub fn App.plays_on(a: App) -> bool { a.advancing() && !a.aside(a.top_place()) }
+pub fn App.plays_on(a: App) -> bool { a.advancing() && (!a.aside(a.top_place()) || a.bars_shown()) }
 
 /// Whether bars that were drawn are on their way to rest.
 fn App.bars_settling(a: App) -> bool {
@@ -1106,9 +1115,11 @@ fn App.page_queue(a: App, p: Page) -> bool {
     true
 }
 
+/// Whether Play and Shuffle are to go on with the queue rather than start the page anew: it is this page's, and has
+/// not come to its end.
 fn App.acting_on_queue(a: App) -> bool {
     let p = a.pages.view_of()[a.pages.len() - 1]
-    acted(p.place) && a.held.is_none() && a.page_queue(p)
+    acted(p.place) && a.held.is_none() && !a.ended && a.page_queue(p)
 }
 
 fn App.start_mixed(mut a: App, move songs: Vec<u64>) {
@@ -1133,6 +1144,7 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     // What was to play next is gone with the old queue, and so is the way back from it.
     a.forget({ u => u.added is .Some(_) || u.queue is .Some(_) })
     a.queue = [a.tracks[i].id.clone() for i in songs]
+    a.renewed += 1
     a.order = .None
     a.last = from + 1 == songs.len()
     let first = a.playing is .None

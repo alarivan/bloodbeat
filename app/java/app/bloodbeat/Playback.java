@@ -44,6 +44,8 @@ final class Playback {
     /** The song that stood when the queue was taken up, and its length then: the player has it only once it is prepared. */
     private static String stoodId = "";
     private static long stoodLength;
+    /** The queue taken up had been played to its end; its last song stands at its start. */
+    private static boolean stoodEnded;
     /** A queue was taken up that may hold what has gone since: it leaves once its folder is read. */
     private static boolean staleSongs, staleCasts;
     /** The queue is being taken up: what is written down stays as it is until something changes it. */
@@ -110,6 +112,7 @@ final class Playback {
             ms = 0;
         }
         // Played to its end: Play begins it again, as it would have without the restart.
+        stoodEnded = saved.length() > 0 && ms >= saved.length() && at == all.length - 1;
         if (saved.length() > 0 && ms >= saved.length()) ms = 0;
         make(on);
         unshuffled = saved.order();
@@ -439,11 +442,14 @@ final class Playback {
         int named = Math.min(source.length, 255);
         while (named < source.length && (source[named] & 0xC0) == 0x80) named--;
         // Nothing comes after it; one repeated comes again, and `hasNextMediaItem` does not count that.
+        // Or it had come there when it was written down, and nothing was done with it since.
+        boolean ended = player.getPlaybackState() == Player.STATE_ENDED || stoodEnded && player.getPlaybackState() == Player.STATE_IDLE
+                && !player.hasNextMediaItem() && player.getCurrentPosition() == 0;
         boolean last = player.getRepeatMode() != Player.REPEAT_MODE_ONE && !player.hasNextMediaItem();
         Phone.tell(Phone.NOW, ByteBuffer.allocate(40 + named + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
                 .putLong(Math.max(0, player.getCurrentPosition())).putLong(length(song.mediaId))
                 // Whether it has a picture, decoded or not, rides with whether it plays.
-                .put((byte) ((on ? 1 : 0) | (player.getCurrentTracks().containsType(C.TRACK_TYPE_VIDEO) ? 2 : 0) | (player.isPlaying() ? 4 : 0)))
+                .put((byte) ((on ? 1 : 0) | (player.getCurrentTracks().containsType(C.TRACK_TYPE_VIDEO) ? 2 : 0) | (player.isPlaying() ? 4 : 0) | (ended ? 8 : 0)))
                 .put((byte) (last ? 1 : 0)).put((byte) (waits ? 1 : 0))
                 .put((byte) named).putFloat(player.getPlaybackParameters().speed).putLong(asked)
                 .put(source, 0, named).put(id).array());

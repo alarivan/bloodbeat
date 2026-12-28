@@ -407,6 +407,7 @@ fn App.filled(_a: App, p: Page) -> f32 {
 
 /// Lays every page anew, each at the row it was; one whose thing is gone is left out.
 fn App.lay(mut a: App) {
+    a.renewed += 1
     let old = std.mem.take(mut a.pages)
     for p in mut old {
         let .Some(fresh) = a.page_as(p.place, p.piece, p.whole) else { continue }
@@ -470,6 +471,7 @@ fn App.hold_song(_a: App, old: Page, mut fresh: Page, from: u64, offset: i64) ->
 
 /// An answer changes one page; a held search result remains the same song.
 fn App.repage(mut a: App, place: Place, reset: bool) {
+    a.renewed += 1
     let top = a.pages.len() - 1
     for n in 0..a.pages.len() {
         if a.pages[n].place != place { continue }

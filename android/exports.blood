@@ -50,8 +50,8 @@ struct Phone {
 const COVER: i32 = 1
 /// The chosen folder's music, as JSON.
 const MUSIC: i32 = 2
-/// How the player is: the place in its queue, ms and length, whether it is to play (1), has a picture (2) and its place
-/// moves (4), is the last and waits, the length of its source's name, its speed, the stamp it was told last, that name, the
+/// How the player is: the place in its queue, ms and length, whether it is to play (1), has a picture (2), its place
+/// moves (4) and the queue is at its end (8), is the last and waits, the length of its source's name, its speed, the stamp it was told last, that name, the
 /// song.
 const NOW: i32 = 3
 /// What was written down; nothing when there is nothing yet.
@@ -427,7 +427,7 @@ fn playing(mut p: Phone, data: [u8]) {
     let id = try { std.text.from_utf8_slice(data[named..data.len()])? } catch { std.Malformed { .. } => return }
     // A screen drawn anew does not know what an older player holds, but has to count the places up to its song.
     while !id.is_empty() && p.app.queue.len() <= at { p.app.queue.push("") }
-    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] & 1 != 0, picture: data[24] & 2 != 0, last: data[25] != 0, waits: data[26] != 0, source, advances: data[24] & 4 != 0, speed, stamp })
+    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] & 1 != 0, picture: data[24] & 2 != 0, last: data[25] != 0, waits: data[26] != 0, source, advances: data[24] & 4 != 0, ended: data[24] & 8 != 0, speed, stamp })
     p.surface.inner.window.invalidate()
 }
 

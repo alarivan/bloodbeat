@@ -365,8 +365,8 @@ test "a page left while a part of it still opens is whole when it is come back t
     later(mut a, 400)
     does(mut a, .Back)
     assert a.pages[1].rows.contains(Row.Song(99)) && a.filled(a.pages[1]) > 100.0 * ROW
-    // Only the player is still on its way down.
-    later(mut a, 400)
+    // Only the player is still on its way down, and the row's change to the colour of what plays.
+    later(mut a, 600)
     assert !a.busy()
 }
 
