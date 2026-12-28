@@ -17,8 +17,9 @@ length beside the id. A cover is an address, on the phone or the web.
 - **TorBox** (`torbox.blood`): plays what is in the owner's account. It has no search any more, so it finds nothing new by
   itself; where torrents would come from is not decided. Only the refusal of a wrong key was seen live: no key yet. It is
   asked first for every online song, for at most six seconds; its list of files is remembered for five minutes.
-- **LRCLIB** (`lrclib.blood`): lyrics, line by line, asked for only while the player or the lyrics are open. Answers are kept
-  for 30 days, so they are there offline.
+- **LRCLIB** (`lrclib.blood`): lyrics, line by line, off by default. Only enabled songs are asked for, while the player or lyrics
+  are open, or when Lyrics for all songs is switched on for the song playing. Answers are kept for 30 days for offline use,
+  but are not shown while lyrics are off.
 - **Deezer** (`deezer.blood`): for an album's page its genre and label; **MusicBrainz** (`musicbrainz.blood`) checks when it
   first came out, since Deezer can give a reissue's date. Both are told the album's title and artist, including albums from the phone.
   Deezer also gives the whole track list of an album one has songs of, and an artist's top songs, albums, singles and EPs:

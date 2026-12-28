@@ -321,8 +321,9 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
 - **A folder that is gone or cannot be read says so** (27 December 2026): Songs and Library say "Cannot read …" with "Choose
   it again" over what was read last, Podcasts in place of its episodes, Settings in the folder's row. Nothing kept is thrown
   away, and it all works again once the folder can be read. A folder that is only slow is not gone.
-- This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), and Left
-  hand (off: the right hand). Not built: Computer (when the library last synced; a tap syncs), Download on Wi-Fi only (on).
+- This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), Lyrics
+  for all songs (off by default), and Left hand (off: the right hand). Not built: Computer (when the library last synced; a tap
+  syncs), Download on Wi-Fi only (on).
 - **Left hand** mirrors the screen at once, for every page, and stays so: the page's actions, what plays, the places and More, the
   player's buttons, the sheets, the dots, crosses of Recent and handles with covers on the other side of the names, settings' switches, and the card
   of Undo, which then comes from the left edge and is flicked off over it. Words stay left-aligned. What means a way keeps it:
@@ -330,6 +331,9 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
   with it, Earlier and Later, rows of covers that go sideways (and the covers in a grid, newest first).
 
 ## 9 Lyrics
+Lyrics are neither asked for nor shown unless enabled. The switch at the thumb's end of the player's Lyrics row is for this
+song only: it resets when the song changes or the screen is made anew. The saved **Lyrics for all songs** switch in Settings
+enables them for the current song at once and replaces the player's switch until it is turned off. Episodes never have lyrics.
 The player's row Lyrics opens all of them, large, the line being sung in the cover's colour and kept in the same place as the song
 goes. The row again, the small cover or back returns to the cover.
 - A tap on a line plays from there, a paused song too. Scrolling by hand stops the following; it goes on four seconds after

@@ -21,7 +21,7 @@ extern service Bridge {
     /// Writes the playlists down.
     fn keep(json: [u8]) = "bloodbeat_keep";
     /// Asks a source; its answer comes back as a `FOUND` event.
-    fn find(n: u64, question: [u8]) = "bloodbeat_find";
+    fn find(n: u64, question: [u8], lyrics: bool) = "bloodbeat_find";
     /// One of `Phone.java`'s commands, with its number.
     fn command(what: i32, value: u64) = "bloodbeat_command";
 }
@@ -98,6 +98,7 @@ const VIDEO: i32 = 14
 const ASKED: i32 = 15
 /// `App.frame_wait`, before a frame that may wait is asked for.
 const WAIT: i32 = 16
+const STOP_LYRICS: i32 = 17
 
 /// Added to `REQ_WANTS_FRAME`: the frame may wait, at most 30 a second. The host's `BLOOD_ANDROID_REQ_SLOW`.
 const REQ_SLOW: u32 = 128
@@ -317,8 +318,9 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 .Keep => Bridge.keep(std.bytes.of_str(p.app.written()))
                 .Thud => Bridge.command(THUD, 0)
                 .Find(n) => if p.app.questions.get_view(n) is .Some(question) {
-                    Bridge.find(n, std.bytes.of_str(std.json.encode(question)))
+                    Bridge.find(n, std.bytes.of_str(std.json.encode(question)), question.what == "lyrics")
                 }
+                .StopLyrics(n) => Bridge.command(STOP_LYRICS, n)
             }
         }
         // Once, after them all: a report between a seek and its going on would still say it is paused.

@@ -22,7 +22,6 @@ const SHORT: f32 = 48.0
 /// What a source said of a song's words. None of them when `lines` is empty.
 struct Known {
     id: str
-    waits: bool = true
     /// Nothing came back: asked again when a page is opened anew.
     failed: bool = false
     timed: bool = false
@@ -32,8 +31,10 @@ struct Known {
 /// What is known of songs' words, and where the playing one's stand.
 struct Words {
     known: Vec<Known> = []
-    /// The song that `line` and `pos` are of.
+    /// The song that the opt-in, request and reading position are of.
     id: str = ""
+    chosen: bool = false
+    asking: Option<u64> = .None
     /// The line being sung.
     line: Option<u64> = .None
     /// What stands at the reading place, in lines: 2.5 is half way down the third. Lines, not dp, since only drawing can
@@ -49,25 +50,65 @@ struct Words {
     awake: bool = false
 }
 
+fn App.words_on(a: App) -> bool {
+    a.playing is .Some(i) && !is_cast(a.tracks[i].id) && (a.kept.all_lyrics || (a.words.chosen && a.words.id == a.tracks[i].id))
+}
+
+fn App.words_toggle(mut a: App) {
+    if !a.rows_two() || a.kept.all_lyrics { return }
+    let _ = a.words_sync()
+    a.words.chosen = !a.words.chosen
+    if a.words.chosen { a.words_ask() } else { let _ = a.words_sync() }
+}
+
+fn App.words_all(mut a: App) {
+    a.kept.all_lyrics = !a.kept.all_lyrics
+    a.words.chosen = false
+    a.wishes.push(.Keep)
+    let _ = a.words_sync()
+    if a.kept.all_lyrics { a.words_ask() }
+}
+
+/// Retire the request and reader when the song or its permission changes, even out of the player.
+fn App.words_sync(mut a: App) -> bool {
+    let id = if a.playing is .Some(i) { a.tracks.view_of()[i].id } else { "" }
+    let changed = a.words.id != id
+    if changed {
+        a.words.id = id.clone()
+        a.words.chosen = false
+    }
+    let on = a.words_on()
+    if changed || !on {
+        if a.words.asking is .Some(n) {
+            a.words.asking = .None
+            let _ = a.questions.remove(n)
+            a.wishes.push(.StopLyrics(n))
+        }
+        a.words.line = .None
+        a.words.pos = 0.0
+        a.words.to = 0.0
+        a.words.free = 0
+    }
+    if !on && a.pages.any({ p => p.place is .Words }) {
+        if a.top_place() is .Words && a.playing.is_some() { a.go(.Player) } else {
+            a.pages.retain({ p => !(p.place is .Words) })
+            a.words_shown(false)
+        }
+        return true
+    }
+    changed
+}
+
 /// A frame is due. Asks for the words of a song shown for the first time, and follows them. True when what is seen changed.
 fn App.words_tick(mut a: App) -> bool {
+    let changed = a.words_sync()
     let page: u8 = match a.top_place() { .Player => 1, .Words => 2, _ => 0 }
     if page != a.words.page {
         a.words.page = page
         if page != 0 { a.words.known.retain({ x => !x.failed }) }
     }
-    if page == 0 { return false }
-    let .Some(i) = a.playing else { return false }
-    let changed = false
-    if a.words.id != a.tracks[i].id {
-        a.words.id = a.tracks[i].id.clone()
-        a.words.line = .None
-        a.words.pos = 0.0
-        a.words.to = 0.0
-        a.words.free = 0
-        changed = true
-    }
-    a.words_ask(i)
+    if page == 0 || !a.words_on() { return changed }
+    a.words_ask()
     let .Some(k) = a.words_now() else { return changed }
     if a.words.known[k].timed {
         let t = a.ms_now().to_i64() - a.words_moved(a.words.id)
@@ -94,20 +135,19 @@ fn App.words_tick(mut a: App) -> bool {
 }
 
 /// Once for a song, and not for one the source cannot be told of.
-fn App.words_ask(mut a: App, i: u64) {
-    // A podcast is talk: there is nothing to sing along to.
-    if is_cast(a.words.id) || a.words.known.any({ x => x.id == a.words.id }) { return }
-    if a.tracks[i].title.is_empty() || a.tracks[i].artist.is_empty() { return }
+fn App.words_ask(mut a: App) {
+    if !a.words_on() || a.words.asking.is_some() || a.words.known.any({ x => x.id == a.words.id }) { return }
+    let .Some(i) = a.playing else { return }
+    let song = a.tracks.view_of()[i]
+    if song.title.is_empty() || song.artist.is_empty() { return }
     // The length tells which version the times are of; the player is about to say it.
-    if a.tracks[i].ms == 0 && a.waits { return }
-    let song = a.tracks.view_of()[i].clone()
-    let _ = a.question(bloodbeat.sources.Question { source: "lrclib", what: "lyrics", song: .Some(move song) })
-    a.words.known.push(Known { id: a.words.id.clone() })
-    if a.words.known.len() > HELD_WORDS { let _ = a.words.known.remove(0) catch { std.NotFound { .. } => return } }
+    if song.ms == 0 && a.waits { return }
+    a.words.asking = .Some(a.question(bloodbeat.sources.Question { source: "lrclib", what: "lyrics", song: .Some(song.clone()) }))
 }
 
 /// The place in `Words.known` of the playing song's words, when it has some.
 fn App.words_now(a: App) -> Option<u64> {
+    if !a.words_on() { return .None }
     let .Some(i) = a.playing else { return .None }
     for k in 0..a.words.known.len() {
         if a.words.known[k].id == a.tracks[i].id && !a.words.known[k].lines.is_empty() { return .Some(k) }
@@ -117,6 +157,7 @@ fn App.words_now(a: App) -> Option<u64> {
 
 /// Whether it has to be told of every frame.
 fn App.words_busy(a: App) -> bool {
+    if !a.words_on() { return false }
     let p = a.pages.view_of()[a.pages.len() - 1]
     if p.place is .Words && a.words.pos != a.words.to { return true }
     if !(p.place is .Player | .Words) || !a.advancing() { return false }
@@ -124,19 +165,16 @@ fn App.words_busy(a: App) -> bool {
 }
 
 fn App.receive_words(mut a: App, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer) {
+    a.words.asking = .None
     let .Some(song) = q.song else { return }
-    for x in mut a.words.known {
-        if x.id != song.id { continue }
-        x.waits = false
-        x.failed = !answer.trouble.is_empty() && answer.trouble != "nothing"
-        let .Some(words) = answer.found.lyrics else { continue }
+    let x = Known { id: song.id.clone(), failed: !answer.trouble.is_empty() && answer.trouble != "nothing" }
+    if answer.found.lyrics is .Some(words) {
         x.timed = !words.lines.is_empty()
-        if x.timed {
-            x.lines = words.lines.clone()
-        } else if !words.plain.is_empty() {
-            x.lines = [bloodbeat.sources.Line { ms: 0, text: line.trim() } for line in words.plain.split("\n")]
-        }
+        if x.timed { x.lines = words.lines.clone() }
+        else if !words.plain.is_empty() { x.lines = [bloodbeat.sources.Line { ms: 0, text: line.trim() } for line in words.plain.split("\n")] }
     }
+    a.words.known.push(move x)
+    if a.words.known.len() > HELD_WORDS { let _ = a.words.known.remove(0) catch { std.NotFound { .. } => return } }
 }
 
 /// About how high a line is drawn, to keep the words under a moving finger.
@@ -185,6 +223,7 @@ fn App.words_moved(a: App, id: str) -> i64 {
 
 /// Half a second earlier or later against the song.
 fn App.words_shift(mut a: App, later: bool) {
+    if !a.words_on() { return }
     let .Some(i) = a.playing else { return }
     let id = a.tracks[i].id.clone()
     let ms = a.words_moved(id) + (if later { NUDGE } else { -NUDGE })

@@ -146,7 +146,8 @@ test "the card stands over the foot, over the menu, and in the player over nothi
     later(mut a, 400)
     later(mut a, 400)
     // With nothing open: over the names and the two rows.
-    assert a.card_rise() >= a.bottom + a.controls() + NAMES + 2.0 * FOLD_ROW
+    assert a.card_rise() >= a.bottom + a.controls() + NAMES + FOLD_ROW + LYRICS_ROW
+    does(mut a, .LyricsToggle)
     does(mut a, .Words)
     later(mut a, 400)
     later(mut a, 400)
@@ -229,6 +230,7 @@ test "a failure has its mark and six seconds; a note has none" {
     later(mut a, 300)
     assert a.undo is .None
     does(mut a, .Open)
+    does(mut a, .LyricsToggle)
     a.words_shift(true)
     assert shown(a) == "Lyrics 0.5 s later" && !a.card_failed()
 }

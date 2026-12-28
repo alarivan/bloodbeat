@@ -738,6 +738,7 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
         .Addon(i) => (a.kept.addons[i].addon.name.clone(), "Hold to remove", .Plug, .Some(a.kept.addons[i].on))
         .NewAddon => ("Add an addon", "", .Plus, .None)
         .Similar => ("Similar songs after the queue", "Off, the music stops at the end", .Eight, .Some(a.kept.similar))
+        .Lyrics => ("Lyrics for all songs", "", .Words, .Some(a.kept.all_lyrics))
         .LeftHand => ("Left hand", "Everything you press stands on the left", .Hand, .Some(a.kept.left))
     }
     // In the left hand the switch leads, so its room is held on every row and the names keep one edge.

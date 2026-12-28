@@ -306,6 +306,7 @@ test "a row of the player opens where it stands: the cover makes way, and nothin
         assert s.cover == 0.0 && s.queue == a.room(.Queue) + TOOLS && a.past.is_empty()
         assert (a.top + s.names + s.sung + s.next + TOOLS - a.above(.Queue)).abs() < 0.1
         // From one row to the other the cover does not come back.
+        does(mut a, .LyricsToggle)
         does(mut a, .Words)
         later(mut a, 0)
         later(mut a, 100)
@@ -339,7 +340,8 @@ test "words without times say that there is something to read" {
     player_at(mut a, "phone:1", 0)
     does(mut a, .Open)
     later(mut a, 16)
-    assert a.sung_says() == ("", false)
+    does(mut a, .LyricsToggle)
+    assert a.sung_says() == ("fetching…", false)
     answer(mut a, asked(a, "lrclib", "lyrics"), bloodbeat.sources.Found { lyrics: .Some(bloodbeat.sources.Lyrics { plain: "Seven paper kettles\nhum beside the ferry" }) })
     assert a.sung_says() == ("show them all", true)
 }

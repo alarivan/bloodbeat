@@ -8,10 +8,13 @@ import android.view.HapticFeedbackConstants;
 import android.widget.EditText;
 
 import org.bloodlang.ui.BloodView;
+import org.json.JSONObject;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Between Blood and the rest: what it asks comes in here on its own thread, what it is told goes out from here. */
 final class Phone {
@@ -20,8 +23,9 @@ final class Phone {
             REFUSED = 10, KEYBOARD = 11, TODAY = 12;
     /** What it asks. */
     private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7, JUMP = 8, REPEAT = 9,
-            AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14, ASKED = 15, WAIT = 16;
+            AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14, ASKED = 15, WAIT = 16, STOP_LYRICS = 17;
     private static final Handler main = new Handler(Looper.getMainLooper());
+    private static final ConcurrentHashMap<Long, CompletableFuture<JSONObject>> lyrics = new ConcurrentHashMap<>();
     private static volatile BloodView view;
     /** Kept after the screen is gone: what Blood still has to write must get written. */
     private static volatile Context app;
@@ -130,17 +134,25 @@ final class Phone {
         Kept.write(app, json);
     }
 
-    static void find(long n, byte[] question) {
+    static void find(long n, byte[] question, boolean words) {
         BloodView to = view;
         if (to == null) return;
-        Talks.ask(question).thenAccept(answer -> {
-            if (view != to) return;
+        var asked = Talks.ask(question);
+        if (words) lyrics.put(n, asked);
+        asked.whenComplete((answer, error) -> {
+            if (words) lyrics.remove(n, asked);
+            if (error != null || view != to) return;
             byte[] wire = Talks.bytes(answer);
             to.postEvent(FOUND, ByteBuffer.allocate(8 + wire.length).order(ByteOrder.LITTLE_ENDIAN).putLong(n).put(wire).array());
         });
     }
 
     static void command(int what, long value) {
+        if (what == STOP_LYRICS) {
+            var asked = lyrics.remove(value);
+            if (asked != null) asked.cancel(false);
+            return;
+        }
         // Not through the main thread: it has to stay ahead of what is written next.
         if (what == ASIDE) {
             Kept.aside(app);

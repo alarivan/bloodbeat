@@ -114,6 +114,7 @@ const PIECES_TOP: f32 = GAP
 const COVER_MOST: f32 = 300.0
 const NAMES: f32 = 62.0
 const FOLD_ROW: f32 = 44.0
+const LYRICS_ROW: f32 = 48.0
 const TOOLS: f32 = 44.0
 const SEEK: f32 = 44.0
 const KEYS: f32 = 58.0

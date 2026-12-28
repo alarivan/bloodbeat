@@ -365,7 +365,7 @@ test "the player's parts fit what there is of the screen" {
         a.fit(w, h, 24.0, 20.0)
         let (sung, next) = a.fits()
         assert a.one_row() == one && sung && next
-        assert NAMES + 2.0 * FOLD_ROW <= a.room(.Player) && a.room(.Queue) >= ROW
+        assert NAMES + FOLD_ROW + LYRICS_ROW <= a.room(.Player) && a.room(.Queue) >= ROW
     }
 }
 

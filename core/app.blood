@@ -102,6 +102,8 @@ pub enum Msg {
     AudioOnly
     /// All of the song's words, or away again.
     Words
+    /// Lyrics for the current song only.
+    LyricsToggle
     /// One of their lines.
     Line(u64)
     Pause
@@ -172,6 +174,7 @@ pub enum Wish {
     Thud
     /// Ask `App.questions` of this number; the answer comes to `App.answered`.
     Find(u64)
+    StopLyrics(u64)
 }
 
 /// Whether the phone's music was read; `Gone`: its folder cannot be read, and what stands is as it was read last.
@@ -672,6 +675,7 @@ pub fn App.now(mut a: App, now: Now) {
     // It sounds after all: that it could not is not said any more.
     if now.on && !now.waits { a.after.retain({ x => x.0 != now.id }) }
     a.cast_at(now)
+    let _ = a.words_sync()
     a.lasts(now)
     a.sounds(now)
     a.unplayed()
@@ -1629,6 +1633,7 @@ impl ui.App<Msg> for App {
                 a.to_who(who)
             }
             .Words => if a.top_place() is .Words { a.leave() } else if of_song(a.top_place()) { a.go(.Words) }
+            .LyricsToggle => if a.open() { a.shut() } else if of_song(a.top_place()) { a.words_toggle() }
             .Line(i) => a.words_tap(i)
             .Pause => a.pause()
             .Next => { a.unawait(); a.wishes.push(.Next) }

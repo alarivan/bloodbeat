@@ -3,6 +3,7 @@ namespace bloodbeat.core
 /// The player, open on the first of `songs`, which plays at `ms`.
 fn singing(songs: Vec<bloodbeat.sources.Song>, ms: u64) -> App fails { std.json.Bad } {
     let a = holding(songs)?
+    a.kept.all_lyrics = true
     a.clock = 1_000_000_000
     let _ = a.now(Now { id: "phone:0", at: 0, ms, length: 120_000, on: true, last: false, advances: true })
     does(mut a, .Open)
@@ -33,8 +34,9 @@ fn verses(n: u64) -> Vec<bloodbeat.sources.Line> {
     [bloodbeat.sources.Line { ms: (j + 1) * 10_000, text: "line $j" } for j in 0..n]
 }
 
-test "words are asked for once, only while the player is on top, and only of a song with names" {
+test "enabled words are asked for once, only while the player is on top, and only of a song with names" {
     let a = holding(made(1, 3))?
+    a.kept.all_lyrics = true
     player_at(mut a, "phone:0", 0)
     later(mut a, 0)
     assert asks(mut a).is_empty()
@@ -195,13 +197,19 @@ test "a long line is broken between words, one without spaces between letters, a
     assert broken("abcdefghijklmnopqrstuvw", 100.0, { x => ten(x) }) == ["abcdefghij", "klmnopqrst", "uvw"]
 }
 
-test "a podcast is never asked for words" {
+test "a podcast is never asked for words even when lyrics are enabled for all songs" {
     let a = holding(made(1, 1))?
     let _ = a.meet(bloodbeat.sources.Song { id: "cast:1", title: "Episode", artist: "Show" })
     player_at(mut a, "cast:1", 0)
     does(mut a, .Open)
+    does(mut a, .LyricsToggle)
+    does(mut a, .Do(.Settings))
+    does(mut a, .Set(.Lyrics))
+    assert a.kept.all_lyrics && asks(mut a).is_empty()
+    does(mut a, .Open)
+    does(mut a, .Words)
     later(mut a, 0)
-    assert a.playing is .Some(_)
+    assert a.top_place() is .Player && a.shared().sung == 0.0 && a.sung_says() == ("", false)
     assert asks(mut a).is_empty()
 }
 
@@ -211,4 +219,130 @@ test "a line of one row is dragged as far as it is high" {
     hears_words(mut a, [bloodbeat.sources.Line { ms: (j + 1) * 10_000, text: "a line of twenty nine letters" } for j in 0..9], "", "")
     does(mut a, .Words)
     assert a.scroll(-48.0) && a.words.pos == 1.0
+}
+
+test "lyrics are off by default; the song switch asks once and resets even outside the player" {
+    let a = holding(made(1, 2))?
+    player_at(mut a, "phone:0", 0)
+    does(mut a, .Open)
+    does(mut a, .Words)
+    later(mut a, 0)
+    assert a.top_place() is .Player && a.sung_says() == ("", false) && asks(mut a).is_empty()
+    does(mut a, .LyricsToggle)
+    hears_words(mut a, verses(3), "", "")
+    assert a.sung_says() == ("line 2", true)
+    does(mut a, .Words)
+    assert a.top_place() is .Words && a.words.awake
+    does(mut a, .Close)
+    player_at(mut a, "phone:1", 1)
+    player_at(mut a, "phone:0", 0)
+    does(mut a, .Open)
+    later(mut a, 0)
+    assert a.sung_says() == ("", false) && asks(mut a).is_empty()
+    does(mut a, .LyricsToggle)
+    later(mut a, 0)
+    assert a.sung_says() == ("line 2", true) && asks(mut a).is_empty()
+    does(mut a, .Words)
+    player_at(mut a, "phone:1", 1)
+    later(mut a, 0)
+    assert a.top_place() is .Player && !a.words.awake && a.sung_says() == ("", false) && asks(mut a).is_empty()
+}
+
+test "turning lyrics off retires the request and ignores a late answer" {
+    let a = holding(made(1, 1))?
+    player_at(mut a, "phone:0", 0)
+    does(mut a, .Open)
+    does(mut a, .LyricsToggle)
+    let n = asks(mut a)[0]
+    does(mut a, .LyricsToggle)
+    assert !a.questions.contains(n) && a.wishes.contains(Wish.StopLyrics(n))
+    answer(mut a, n, bloodbeat.sources.Found { lyrics: .Some(bloodbeat.sources.Lyrics { lines: verses(3) }) })
+    later(mut a, 0)
+    assert asks(mut a).is_empty() && a.sung_says() == ("", false) && !a.words_busy()
+    does(mut a, .LyricsToggle)
+    hears_words(mut a, verses(2), "", "")
+    assert a.sung_says() == ("line 1", true)
+}
+
+test "Settings enables lyrics immediately, saves the choice, and turning it off hides cached lyrics" {
+    let a = holding(made(1, 2))?
+    assert a.recall("{\"next\":7,\"left\":true,\"similar\":true,\"shifts\":[{\"id\":\"phone:0\",\"ms\":500}]}")
+    assert !a.kept.all_lyrics && a.kept.next == 7 && a.kept.left && a.kept.similar && a.words_moved("phone:0") == 500
+    player_at(mut a, "phone:0", 0)
+    does(mut a, .Do(.Settings))
+    folds(mut a, "This phone")
+    assert a.pages[a.pages.len() - 1].rows.contains(Row.Set(.Lyrics))
+    assert asks(mut a).is_empty()
+    does(mut a, .Set(.Lyrics))
+    assert a.wishes.contains(Wish.Keep)
+    hears_words(mut a, [], "first song", "")
+    does(mut a, .Open)
+    assert a.sung_says() == ("show them all", true)
+    player_at(mut a, "phone:1", 1)
+    later(mut a, 0)
+    hears_words(mut a, verses(2), "", "")
+    assert a.sung_says() == ("line 1", true)
+
+    let b = holding(made(1, 2))?
+    assert b.recall(a.written()) && b.kept.all_lyrics && b.kept.left && b.words_moved("phone:0") == 500
+    player_at(mut b, "phone:1", 1)
+    does(mut b, .Open)
+    later(mut b, 0)
+    hears_words(mut b, verses(2), "", "")
+    assert b.sung_says() == ("line 1", true)
+
+    does(mut a, .Words)
+    does(mut a, .Do(.Settings))
+    a.wishes.clear()
+    does(mut a, .Set(.Lyrics))
+    assert a.wishes.contains(Wish.Keep)
+    does(mut a, .Back)
+    later(mut a, 0)
+    assert a.top_place() is .Player && !a.words.awake && a.sung_says() == ("", false) && asks(mut a).is_empty()
+    assert b.recall(a.written()) && !b.kept.all_lyrics
+    later(mut b, 0)
+    assert b.sung_says() == ("", false) && asks(mut b).is_empty()
+}
+
+test "a per-song reader is not reopened when the screen is made anew" {
+    let a = holding(made(1, 1))?
+    player_at(mut a, "phone:0", 0)
+    does(mut a, .Open)
+    does(mut a, .LyricsToggle)
+    hears_words(mut a, verses(2), "", "")
+    does(mut a, .Words)
+    let b = holding(made(1, 1))?
+    assert b.recall(a.written())
+    player_at(mut b, "phone:0", 0)
+    b.stand(a.stood())
+    assert b.go_back() && b.top_place() is .Player && !b.words.awake
+    later(mut b, 0)
+    assert asks(mut b).is_empty() && b.sung_says() == ("", false)
+}
+
+test "the compact player keeps the lyrics switch at the thumb with equal side padding" {
+    for (w, h) in [(360.0f32, 420.0f32), (800.0, 360.0)] {
+        for left in [false, true] {
+            let a = holding(made(1, 1))?
+            a.fit(w, h, 24.0, 20.0)
+            if left { left_handed(mut a) }
+            player_at(mut a, "phone:0", 0)
+            does(mut a, .Open)
+            let _ = a.tick(true)
+            let thumb = a.lyrics_thumb()
+            let inked = thumb.inset_xy(SIDES, 0.0)
+            assert thumb.h == 48.0 && thumb.w >= 48.0 && inked.w == SW_W
+            assert (if left { inked.x } else { w - inked.right() }) == 12.0
+            assert a.shared().sung == thumb.h && a.shared().next == FOLD_ROW && a.shared().words == 0.0
+            let all = over_foot(a)
+            does(mut a, .LyricsToggle)
+            hears_words(mut a, verses(3), "", "")
+            does(mut a, .Words)
+            let _ = a.tick(true)
+            assert a.shared().sung == thumb.h && a.shared().words > 0.0 && over_foot(a) == all
+            does(mut a, .LyricsToggle)
+            let _ = a.tick(true)
+            assert a.shared().sung == thumb.h && a.shared().next == FOLD_ROW && a.shared().words == 0.0 && over_foot(a) == all
+        }
+    }
 }

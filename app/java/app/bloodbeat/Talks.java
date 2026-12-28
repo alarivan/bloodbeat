@@ -124,7 +124,7 @@ final class Talks {
                         else unreadable(handle, out);
                     };
                     net.execute(() -> {
-                        Http.Reply reply = Http.send(request, own);
+                        Http.Reply reply = out.isCancelled() ? Http.OFFLINE : Http.send(request, own);
                         blood.execute(() -> answered.accept(reply));
                     });
                     // The next source goes on; a list that comes later is still kept for the next song.

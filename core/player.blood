@@ -11,7 +11,7 @@ fn App.one_row(a: App) -> bool { a.height < LOW && a.width >= ONE_ROW }
 /// What of the player there is room for under the cover and the names: the row of the lyrics and that of what comes next.
 fn App.fits(a: App) -> (bool, bool) {
     let left = a.room(.Player) - NAMES
-    (a.rows_two() && left >= 2.0 * FOLD_ROW, a.rows_two() && left >= FOLD_ROW)
+    (a.rows_two() && left >= LYRICS_ROW + FOLD_ROW, a.rows_two() && left >= FOLD_ROW)
 }
 
 /// Whether what plays has the rows of lyrics and of what comes next; an episode stands alone and is not sung.
@@ -19,8 +19,8 @@ fn App.rows_two(a: App) -> bool { a.playing is .Some(i) && !is_cast(a.tracks[i].
 
 /// What stands over the open row's content on the queue's page and the lyrics': on a low screen only the row itself.
 fn App.over_open(a: App, place: Place) -> f32 {
-    let names: f32 = if a.height < LOW { 0.0 } else { NAMES + if place is .Queue && a.rows_two() { FOLD_ROW } else { 0.0 } }
-    names + FOLD_ROW + TOOLS
+    let names: f32 = if a.height < LOW { 0.0 } else { NAMES + if place is .Queue && a.rows_two() { LYRICS_ROW } else { 0.0 } }
+    names + (if place is .Words { LYRICS_ROW } else { FOLD_ROW }) + TOOLS
 }
 
 /// How far the lyrics and what comes next are open, each 0 to 1; what is left of 1 is the cover's.
@@ -96,18 +96,18 @@ fn App.shares(a: App, place: Place) -> Shares {
     let low = a.height < LOW
     match place {
         .Queue => {
-            let s = Shares { names: if low { 0.0 } else { NAMES }, sung: if low || !a.rows_two() { 0.0 } else { FOLD_ROW }, next: FOLD_ROW }
+            let s = Shares { names: if low { 0.0 } else { NAMES }, sung: if low || !a.rows_two() { 0.0 } else { LYRICS_ROW }, next: FOLD_ROW }
             s.queue = std.num.max<f32>(all - s.names - s.sung - s.next, 0.0)
             s
         }
         .Words => {
-            let s = Shares { names: if low { 0.0 } else { NAMES }, sung: FOLD_ROW, next: if low { 0.0 } else { FOLD_ROW } }
+            let s = Shares { names: if low { 0.0 } else { NAMES }, sung: LYRICS_ROW, next: if low { 0.0 } else { FOLD_ROW } }
             s.words = std.num.max<f32>(all - s.names - s.sung - s.next, 0.0)
             s
         }
         _ => {
             let (sung, next) = a.fits()
-            let s = Shares { names: NAMES, sound: if a.watches() { FOLD_ROW + a.card_room() } else { 0.0 }, sung: if sung { FOLD_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
+            let s = Shares { names: NAMES, sound: if a.watches() { FOLD_ROW + a.card_room() } else { 0.0 }, sung: if sung { LYRICS_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
             s.cover = std.num.max<f32>(all - s.names - s.sound - s.sung - s.next, 0.0)
             s
         }
@@ -153,8 +153,8 @@ fn player_page(a: App, mut v: ui.View<Msg>, look: Look) {
         if s.cover > 0.0 { cover_of(a, mut v, t, s.cover, 1.0 - small, look) }
         if s.names > 0.0 { v.stack("who", ui.Box { h: .Fixed(s.names), style: clip }) { mut v => names_row(a, mut v, t, small, look) } }
         if s.sound > 0.0 { audio_only(a, mut v, look) }
-        if s.sung > 0.0 { v.stack("sung", ui.Box { h: .Fixed(s.sung), style: clip }) { mut v => lyrics_row(a, mut v, words, look) } }
-        if s.words > 0.0 {
+        if s.sung > 0.0 && a.rows_two() { v.stack("sung", ui.Box { h: .Fixed(s.sung), style: clip }) { mut v => lyrics_row(a, mut v, words, look) } }
+        if s.words > 0.0 && a.words_on() {
             // Laid out for all its room, and seen as far as it is open. A gap over the row of what comes next, as between the two.
             let h = std.num.max<f32>(a.shares(.Words).words - TOOLS - if s.next > 0.0 { 2.0 } else { 0.0 }, 0.0)
             v.stack("words", ui.Box { h: .Fixed(s.words), style: clip }) { mut v =>
@@ -277,18 +277,19 @@ fn audio_only(a: App, mut v: ui.View<Msg>, look: Look) {
 
 /// What the row of the lyrics says, and whether there are any to open. Words without times are there to be read.
 fn App.sung_says(a: App) -> (str, bool) {
+    if !a.words_on() { return ("", false) }
     if a.words_now() is .Some(k) {
         let known = a.words.known.view_of()[k]
         if !known.timed { return ("show them all", true) }
         return (if a.words.line is .Some(l) && l < known.lines.len() { known.lines[l].text.clone() } else { "" }, true)
     }
-    (if a.words.known.any({ x => x.id == a.words.id && !x.waits }) { "none for this song" } else { "" }, false)
+    (if a.words.asking.is_some() { "fetching…" } else if a.words.known.any({ x => x.id == a.words.id }) { "none for this song" } else { "" }, false)
 }
 
 /// Lyrics, and beside the word the line being sung.
 fn lyrics_row(a: App, mut v: ui.View<Msg>, open: f32, look: Look) {
     let (says, some) = a.sung_says()
-    let shown = a.unfold.to.words > 0.0
+    let shown = a.top_place() is .Words
     fold_row(a, mut v, "Lyrics", .Words, if shown { "" } else { says }, open, some || shown, .Words, look)
 }
 
@@ -300,33 +301,58 @@ fn next_row(a: App, mut v: ui.View<Msg>, open: f32, look: Look) {
     fold_row(a, mut v, "Up next", .Queue, says, open, true, .Queue, look)
 }
 
+/// The switch reaches to the edge; its ink is inset on both sides.
+fn App.lyrics_thumb(a: App) -> ui.Rect {
+    let wide = SW_W + 2.0 * SIDES
+    ui.Rect.new(if a.kept.left { 0.0 } else { a.width - wide }, 0.0, wide, LYRICS_ROW)
+}
+
 /// A row of the player that opens; its arrow points where it will go. `open`: how far it is.
 fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open: f32, on: bool, msg: Msg, look: Look) {
-    let shown = (if msg == .Words { a.unfold.to.words } else { a.unfold.to.queue }) > 0.0
+    let lyrics = msg == .Words
+    let tall = if lyrics { LYRICS_ROW } else { FOLD_ROW }
+    let mark = tall - 2.0
+    let toggle = lyrics && !a.kept.all_lyrics
+    let thumb = if toggle { a.lyrics_thumb() } else { ui.Rect.zero() }
+    let enabled = lyrics && a.words_on()
+    let shown = if lyrics { a.top_place() is .Words } else { a.unfold.to.queue > 0.0 }
     let ground = v.style(ui.Style { bg: fill(look.ink.fold) })
-    v.col(name, ui.Box { h: .Fixed(FOLD_ROW) }) { mut v =>
-        // The gap under it, except where what is open goes on from it.
-        v.stack("row", ui.Box { h: .Fixed(if open > 0.0 { FOLD_ROW } else { FOLD_ROW - 2.0 }), style: ground }) { mut v =>
-            v.row("mark", ui.Box { h: .Fixed(FOLD_ROW - 2.0), gap: PAD + 2.0, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
-                // In the left hand the arrow leads the row.
-                if a.kept.left { if on { arrow_in(mut v, 1.0 - open, ICON_ROW, WHITE) } else { v.spacer("arrow", .Fixed(ICON_ROW), .Fixed(1.0)) } }
-                sign_in(mut v, sign, ICON_ROW, if on { WHITE } else { look.ink.faint })
-                let font = ui.Font.sized(T_NAME, ui.FACE_SEMIBOLD)
-                let word = v.measure_text(name, font) + 1.0
-                line(mut v, "name", name, word, L_NAME, if on { WHITE } else { look.ink.faint }, T_NAME, ui.FACE_SEMIBOLD)
-                let room = std.num.max<f32>(a.width - 2.0 * SIDES - 2.0 * ICON_ROW - 3.0 * (PAD + 2.0) - word, 0.0)
-                let mixed = msg == .Queue && a.order is .Some(_)
-                if mixed { room = std.num.max<f32>(room - shuffled_mark(mut v, look) - PAD - 2.0, 0.0) }
-                line(mut v, "says", says, room, L_NAME, look.ink.soft, T_NAME, ui.FACE_REGULAR)
-                v.spacer("between", .Fill, .Fixed(1.0))
-                if on && !a.kept.left { arrow_in(mut v, 1.0 - open, ICON_ROW, WHITE) }
+    let color = if on || toggle { WHITE } else { look.ink.faint }
+    v.stack(name, ui.Box { h: .Fixed(tall) }) { mut v =>
+        v.rect("bed", ui.Box { h: .Fixed(if open > 0.0 { tall } else { mark }), style: ground })
+        v.row("mark", ui.Box { h: .Fixed(mark), gap: PAD + 2.0, align: .Center, pad: a.sided(SIDES, 0.0, if toggle { thumb.w } else { SIDES }, 0.0) }) { mut v =>
+            // In the left hand the arrow leads the row.
+            if a.kept.left { if on { arrow_in(mut v, 1.0 - open, ICON_ROW, WHITE) } else { v.spacer("arrow", .Fixed(ICON_ROW), .Fixed(1.0)) } }
+            sign_in(mut v, sign, ICON_ROW, color)
+            let font = ui.Font.sized(T_NAME, ui.FACE_SEMIBOLD)
+            let word = v.measure_text(name, font) + 1.0
+            line(mut v, "name", name, word, L_NAME, color, T_NAME, ui.FACE_SEMIBOLD)
+            let room = std.num.max<f32>(a.width - SIDES - (if toggle { thumb.w } else { SIDES }) - 2.0 * ICON_ROW - 3.0 * (PAD + 2.0) - word, 0.0)
+            if msg == .Queue && a.order.is_some() { room = std.num.max<f32>(room - shuffled_mark(mut v, look) - PAD - 2.0, 0.0) }
+            line(mut v, "says", says, room, L_NAME, look.ink.soft, T_NAME, ui.FACE_REGULAR)
+            v.spacer("between", .Fill, .Fixed(1.0))
+            if on && !a.kept.left { arrow_in(mut v, 1.0 - open, ICON_ROW, WHITE) }
+        }
+        v.decorative()
+        if toggle {
+            v.row("thumb", ui.Box { h: .Fixed(mark), align: .Center, pad: ui.Insets { left: thumb.x + SIDES, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                setting_switch(mut v, enabled, look)
             }
             v.decorative()
-            if on {
-                let how = if shown { "open" } else { "folded" }
-                let told = if msg == .Queue && a.order is .Some(_) { "Shuffled, $says" } else { says.clone() }
-                v.button_box("press", if told.is_empty() { "$name, $how" } else { "$name, $told, $how" }, .Fill, .Fixed(FOLD_ROW - 2.0), look.press, msg)
-                if shown { v.describe(ui.EXPANDED, "") }
+        }
+        let hit = if lyrics { tall } else { mark }
+        let parts: u64 = if toggle && on { 2 } else { 1 }
+        v.row("presses", ui.Box { h: .Fixed(hit) }) { mut v =>
+            for k in 0..parts {
+                if toggle && (!on || a.nth(k, parts) == 1) {
+                    v.button_box("toggle", "Lyrics for this song", if on { .Fixed(thumb.w) } else { .Fill }, .Fixed(hit), look.press, .LyricsToggle)
+                    v.describe_switch(enabled)
+                } else if on {
+                    let how = if shown { "open" } else { "folded" }
+                    let told = if msg == .Queue && a.order.is_some() { "Shuffled, $says" } else { says.clone() }
+                    v.button_box("press", if told.is_empty() { "$name, $how" } else { "$name, $told, $how" }, .Fill, .Fixed(hit), look.press, msg)
+                    if shown { v.describe(ui.EXPANDED, "") }
+                }
             }
         }
     }

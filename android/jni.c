@@ -147,7 +147,7 @@ int32_t bloodbeat_load(uint64_t vm) {
     METHOD(erase, "([B)V");
     METHOD(spare, "([B)V");
     METHOD(keep, "([B)V");
-    METHOD(find, "(J[B)V");
+    METHOD(find, "(J[BZ)V");
     METHOD(command, "(IJ)V");
 #undef METHOD
     (*env)->DeleteLocalRef(env, found);
@@ -182,11 +182,11 @@ void bloodbeat_erase(const uint8_t *id, size_t count) { hand(erase, id, count); 
 
 void bloodbeat_spare(const uint8_t *id, size_t count) { hand(spare, id, count); }
 
-void bloodbeat_find(uint64_t n, const uint8_t *question, size_t count) {
+void bloodbeat_find(uint64_t n, const uint8_t *question, size_t count, bool lyrics) {
     JNIEnv *env = here();
     jbyteArray all = array(env, question, count);
     if (!all) return;
-    (*env)->CallStaticVoidMethod(env, phone, find, (jlong)n, all);
+    (*env)->CallStaticVoidMethod(env, phone, find, (jlong)n, all, (jboolean)lyrics);
     settle(env);
     (*env)->DeleteLocalRef(env, all);
 }
