@@ -7,7 +7,7 @@ A calm music player for Android, held in one hand. No account and no ads.
 - Songs, albums and artists from elsewhere can be saved, and put in playlists beside the phone's
 - [TorBox](https://torbox.app), if you have it, is asked before YouTube Music
 - It always says where a song's sound comes from
-- The queue: see it, move and remove songs, shuffle, repeat, and similar songs at its end if you want them
+- The queue survives restarts: see it, move and remove songs, shuffle, repeat, and add similar songs at its end if you want them
 - Lyrics that follow the song, line by line
 - Podcasts from a folder of their own, in the order you keep them on the phone. Each goes on where you left it, and one press deletes it when you are done
 - Everything to press is within the thumb's reach. The places at the bottom slide away and come back
@@ -24,7 +24,7 @@ You need Android 11 or newer on a 64-bit ARM phone.
 1. On the phone, download the APK from the [latest release](https://github.com/alarivan/bloodbeat/releases/latest).
 2. Open it. Android asks once whether your browser may install apps.
 
-A newer version installs over the old one and keeps your playlists.
+Bloodbeat 0.7 installs over the previous release or beta and keeps your library and playlists.
 
 Test versions stand among the releases as pre-releases. [Obtainium](https://github.com/ImranR98/Obtainium) installs and updates them from this repository's address with 'Include prereleases' on.
 
