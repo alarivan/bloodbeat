@@ -10,6 +10,8 @@
         <item name="android:windowSplashScreenBackground">@color/black</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- No shade of Android's own behind its three buttons: the places have their one strength down to the edge. -->
+        <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
     </style>
 </resources>

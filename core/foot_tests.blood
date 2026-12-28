@@ -36,3 +36,44 @@ test "what is seen through the foot is not pressed, held or carried" {
     let _ = a.down(y)
     assert !(a.finger is .On { .. }) && !(a.finger is .Holds { .. })
 }
+
+/// What is pressed of a part's name is 44, up from the lower edge of its row: what reaches out of it must take no press.
+fn pressed_within(a: App) -> bool {
+    let p = a.pages.view_of()[top(a)]
+    for r in 0..p.rows.len() {
+        if p.rows[r] is .Sect(_) && p.talls[r] < KEY && !(p.rows[r - 1] is .Title | .Head | .Apart) { return false }
+    }
+    true
+}
+
+test "a part's name takes no press from the song, the setting or the name over it" {
+    let a = holding(made(2, 3))?
+    does(mut a, .Do(.Settings))
+    assert pressed_within(a)
+    folds(mut a, "Music from")
+    assert pressed_within(a)
+    a.go(.Album("al0"))
+    let p = a.pages.view_of()[top(a)]
+    // Right under a head the name keeps its one padding.
+    assert pressed_within(a) && p.rows[1] is .Sect(_) && p.talls[1] == SECT
+}
+
+test "a page that ends in a folded part stops a full gap over the foot" {
+    let a = holding(made(2, 3))?
+    a.go(.Album("al0"))
+    folds(mut a, "Songs")
+    let p = a.pages.view_of()[top(a)]
+    let last = p.rows.len() - 1
+    // Its row holds half the gap under its name; the other half is added.
+    assert p.rows[last] is .Sect(_) && p.talls[last] == SECT + GAP / 2.0
+}
+
+test "Library's first thing stands a gap under the status bar, and the room scrolls away with it" {
+    let a = holding(made(2, 1))?
+    let p = a.pages.view_of()[top(a)]
+    assert a.above(.Library) == a.top && p.rows[0] == Row.Over(6) && p.rows[1] is .Item(_)
+    a.kept.covers = true
+    a.lay()
+    let q = a.pages.view_of()[top(a)]
+    assert q.rows[0] == Row.Over(12) && q.rows[1] is .Tiles { .. }
+}

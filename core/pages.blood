@@ -20,6 +20,8 @@ pub enum Part { All, Lists, Albums, Artists, Songs, Podcasts }
 enum Row {
     /// The page's name.
     Title
+    /// Room this high over Library's first thing, so that the padding is seen under the status bar.
+    Over(u64)
     /// Of Library as a list: one thing, at this place in `Page.tiles`.
     Item(u64)
     /// Of Home's grid: two cards from this place in `Page.tiles`.
@@ -297,6 +299,7 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
     match r {
         // The status bar is over it, too.
         .Title => a.top + TITLE
+        .Over(h) => h.to_f32()
         .Head => a.head_tall(p.place)
         .About(tall) => tall.to_f32()
         .Song(_) | .Recent { .. } | .Hit(_) => ROW
@@ -305,7 +308,8 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Cards(_) => CARD_H + GAP
         .Make => KEY + PAD
         .Apart => 2.0 * PAD
-        .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else { SECT }
+        // Pressed upward from its lower edge: low where what is over it takes no press, else high enough for a finger.
+        .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else if p.sects[i].at > 0 && p.rows[p.sects[i].at - 1] is .Title | .Head | .Apart { SECT } else { KEY }
         .Rail(i) => p.sects[i].wide + RAIL
         .Word => if p.place is .Search { WORD } else { SECT }
         .More(_) | .Longer(_) => KEY
@@ -358,8 +362,7 @@ fn App.head_open(a: App, place: Place) -> f32 { a.openness(a.head_id(place), tru
 /// Where a page's rows begin. Most go under the status bar.
 fn App.above(a: App, place: Place) -> f32 {
     // Library's list has no name over it that would keep it from under the clock.
-    // Its first row holds only half the padding over its cover.
-    if a.filtered(place) && a.part != .Podcasts { return a.top + GAP / 2.0 }
+    if a.filtered(place) && a.part != .Podcasts { return a.top }
     match place { .Player | .Search => a.top, .Queue | .Words => a.top + a.over_open(place), _ => 0.0 }
 }
 

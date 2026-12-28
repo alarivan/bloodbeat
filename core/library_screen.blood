@@ -197,7 +197,8 @@ fn filters_row(a: App, mut v: ui.View<Msg>, look: Look) {
             let bed = v.style(ui.Style { bg: fill(if on { look.ink.key } else { mixed(look.ink.ground, WHITE, 0.1) }), radius: CORNER })
             v.row(name, ui.Box { w: .Fixed(w), h: .Fixed(BOX), gap: 3.0, align: .Center, justify: .Center, style: bed }) { mut v =>
                 let rgb = if on { look.ink.on_key } else { WHITE }
-                if on { sign_in(mut v, .Wipe, 10.0, rgb) }
+                // On a narrow screen the word is more than the cross.
+                if on && v.measure_text(name, ui.Font.sized(T_SMALL, ui.FACE_SEMIBOLD)) + 13.0 <= w { sign_in(mut v, .Wipe, 10.0, rgb) }
                 let word = ink(mut v, rgb, T_SMALL, ui.FACE_SEMIBOLD, .Left)
                 v.text_box("says", name, .Hug, .Fixed(L_SUB), word)
             }

@@ -165,11 +165,19 @@ fn rows_of(a: App, mut v: ui.View<Msg>, p: Page, room: f32, look: Look) {
         v.col("still", ui.Box { pad: ui.Insets { left: 0.0, top: gap, right: 0.0, bottom: 0.0 } }) { mut v =>
             let at = a.drawn(p)
             v.list("rows", ui.Box { h: .Fixed(room - gap) }, at) { mut v =>
+                // Where each row from the anchor on begins: one under the page's room is hidden behind the foot.
+                let y = at.top
+                let seen = a.room(p.place) - gap
                 for r in at.first..at.end {
                     // A row on its way is cut at what is out of it.
                     if p.talls[r] < a.tall(p, p.rows[r]) {
                         v.stack_at("cut", r, ui.Box { h: .Fixed(p.talls[r]), style: clip }) { mut v => row_of(a, mut v, p, r, phones, look) }
                     } else { row_of(a, mut v, p, r, phones, look) }
+                    if r >= at.anchor {
+                        // A screen reader presses by name, not by place: what it cannot be shown it is not told of.
+                        if y >= seen && !of_song(p.place) { v.decorative() }
+                        y += p.talls[r]
+                    }
                 }
             }
         }
@@ -227,7 +235,7 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Recent { at, song } => recent_row(a, mut v, r, at, song, look)
         .Item(k) => item_row(a, mut v, p, r, k, look)
         .Cards(at) => cards_row(a, mut v, p, r, at, look)
-        .Apart => v.row_ix(r, ui.Box { h: .Fixed(p.talls[r]), style: look.row }) { _v => }
+        .Apart | .Over(_) => v.row_ix(r, ui.Box { h: .Fixed(p.talls[r]), style: look.row }) { _v => }
         .Make => button_row(a, mut v, p, r, "New playlist", .Plus, .Do(.New), false, look)
         .Pick(_) => {}
     }
@@ -286,7 +294,8 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
             // Under the status bar and over its names `GAP` is seen: the name's capitals begin 15 under where the
             // picture's room ends.
             let side = art + 15.0 - 2.0 * GAP
-            v.col("art", ui.Box { h: .Fixed((a.top + art) * open), align: .Center, pad: ui.Insets { left: 0.0, top: a.top + GAP, right: 0.0, bottom: 0.0 }, style: fades }) { mut v =>
+            // The box clips: it is as high as where the picture ends, `GAP` under the status bar and `side` under that.
+            v.col("art", ui.Box { h: .Fixed((a.top + GAP + side) * open), align: .Center, pad: ui.Insets { left: 0.0, top: a.top + GAP, right: 0.0, bottom: 0.0 }, style: fades }) { mut v =>
                 v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v =>
                     if p.place is .List(_) { covers(a, mut v, .Tile, all, side, look) } else {
                         // One whose cover has not come yet is blank, not a playlist.
@@ -301,8 +310,8 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
         let mid = std.num.max<f32>(names, SMALL_ART)
         v.col("words", ui.Box { h: .Fill, justify: .End, pad: a.sided(SIDES, 0.0, 0.0, GAP - 7.0) }) { mut v =>
             v.row("line", ui.Box { h: .Fixed(mid), align: .Center }) { mut v =>
-                for k in 0..5 {
-                    match a.nth(k, 5) {
+                for k in 0..4 {
+                    match a.nth(k, 4) {
                         0 => if lead > 0.0 {
                             let comes = v.style(ui.Style { opacity: 1.0 - open, clip_children: true })
                             v.row("small", ui.Box { w: .Fixed(lead), h: .Fixed(SMALL_ART), justify: a.near(), style: comes }) { mut v =>
@@ -322,13 +331,14 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                             line(mut v, "facts", a.head_facts(p), wide, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR)
                         }
                         2 => v.spacer("between", .Fill, .Fixed(1.0))
-                        3 => v.stack("fold", ui.Box { w: .Fixed(END_KEY), h: .Fixed(END_KEY) }) { mut v =>
+                        _ => v.stack("fold", ui.Box { w: .Fixed(END_KEY), h: .Fixed(END_KEY) }) { mut v =>
                             let side = (END_KEY - ICON_ROW) / 2.0
                             let nudge = edge_nudge(.Down, ICON_ROW, END_KEY, !a.kept.left)
                             v.col("mark", ui.Box { pad: ui.Insets { left: side + nudge, top: side, right: side - nudge, bottom: side } }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
-                            v.button_box("press", if opens { "Fold the picture" } else { "Open the picture" }, .Fixed(END_KEY), .Fixed(END_KEY), look.press, .Picture)
+                            // A part's name under the head is pressed up into it: what is pressed here ends above that.
+                            let lift = std.num.max<f32>(KEY - SECT + END_KEY / 2.0 - (GAP - 7.0) - mid / 2.0, 0.0)
+                            v.col("over", ui.Box { h: .Fixed(END_KEY), justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: lift } }) { mut v => v.button_box("press", if opens { "Fold the picture" } else { "Open the picture" }, .Fixed(END_KEY), .Fixed(END_KEY), look.press, .Picture) }
                         }
-                        _ => v.spacer("edge", .Fixed(2.0), .Fixed(1.0))
                     }
                 }
             }
@@ -337,7 +347,7 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
         if !by.is_empty() {
             let who = who_width(mut v, by, T_NAME, wide)
             let left = if a.kept.left { a.width - SIDES - lead - wide } else { SIDES + lead }
-            v.col("who", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 11.0 } }) { mut v =>
+            v.col("who", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: KEY - SECT } }) { mut v =>
                 v.button_box("press", "Artist, $by", .Fixed(who), .Fixed(KEY), look.press, .Who(.Head))
             }
         }

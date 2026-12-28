@@ -244,7 +244,6 @@ fn App.library_rows(a: App, mut p: Page) {
     let all = a.part == .All
     // Said over what was read last: none of it plays.
     let gone = all && a.reading == .Gone
-    if gone { a.nothing(mut p) }
     let them: Vec<Tile> = []
     if all || a.part == .Lists { for t in a.own_lists() { them.push(t) } }
     if all || a.part == .Albums { for t in a.own_albums(mut p) { them.push(t) } }
@@ -256,6 +255,10 @@ fn App.library_rows(a: App, mut p: Page) {
     let ordered: Vec<Tile> = []
     if (all || a.part == .Lists) && !a.kept.songs.is_empty() { ordered.push(.Saved) }
     for t in a.ordered(p, them) { ordered.push(t) }
+    // A list's first row holds half the padding over its cover; a cover reaches the top of its row. A page with nothing
+    // stands on the foot.
+    if !ordered.is_empty() { p.rows.push(.Over((if a.kept.covers { GAP } else { GAP - (ROW - COVER) / 2.0 }).to_u64())) }
+    if gone { a.nothing(mut p) }
     if ordered.is_empty() {
         if !gone { a.nothing(mut p) }
         p.rows.push(.Make)
@@ -566,7 +569,12 @@ fn App.talls(a: App, p: Page) -> Vec<f32> {
     let out = a.unrolled(p)
     let n = out.len()
     // A page at its end stands a whole `GAP` clear of what is under it. A row still on its way is left as it is.
-    if n > 0 && !of_song(p.place) && out[n - 1] == a.tall(p, p.rows[n - 1]) { out[n - 1] += std.num.max<f32>(GAP - under(p.rows[n - 1]), 0.0) }
+    if n > 0 && !of_song(p.place) && out[n - 1] == a.tall(p, p.rows[n - 1]) {
+        let r = p.rows[n - 1]
+        // A part's low row holds half the gap under its name, a higher one more than the whole.
+        let kept = if r is .Sect(_) && out[n - 1] == SECT { (ROW - COVER) / 2.0 } else { under(r) }
+        out[n - 1] += std.num.max<f32>(GAP - kept, 0.0)
+    }
     out
 }
 
@@ -699,15 +707,15 @@ fn sect_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
         }
         v.decorative()
         let how = if to { "open" } else { "folded" }
-        // What is pressed is never under 44: it reaches out of a lower row, over what takes no press there.
+        // What is pressed is never under 44: out of a low row it reaches up, over what takes no press there.
         let pressed = std.num.max<f32>(h, KEY)
-        v.col("over", ui.Box { h: .Fixed(h), justify: .Center }) { mut v =>
+        v.col("over", ui.Box { h: .Fixed(h), justify: .End }) { mut v =>
             v.button_box("press", if s.many.is_empty() { "${s.name}, $how" } else if s.dir { "${s.name}, ${s.many} episode${if s.many == "1" { "" } else { "s" }}, $how" } else { "${s.name}, ${s.many}, $how" }, .Fill, .Fixed(pressed), look.press, .Sect(i))
             if to { v.describe(ui.EXPANDED, "") }
         }
         if to && s.to is .Some(msg) {
             let after = if hand { end + left - SIDES + sign + name + many + 8.0 } else { 0.0 }
-            v.row("all", ui.Box { h: .Fixed(h), align: .Center, justify: a.far(), pad: ui.Insets { left: after, top: 0.0, right: if hand { 0.0 } else { end + 4.0 }, bottom: 0.0 } }) { mut v =>
+            v.row("all", ui.Box { h: .Fixed(h), align: .End, justify: a.far(), pad: ui.Insets { left: after, top: 0.0, right: if hand { 0.0 } else { end + 4.0 }, bottom: 0.0 } }) { mut v =>
                 v.stack("all", ui.Box { w: .Fixed(END_KEY), h: .Fixed(KEY) }) { mut v =>
                     linked(mut v, "All", END_KEY, KEY, !hand, look)
                     v.button_box("press", "All of ${s.name}", .Fixed(END_KEY), .Fixed(KEY), look.press, msg)
