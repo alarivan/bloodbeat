@@ -53,7 +53,7 @@ final class Resume {
         } catch (FileNotFoundException e) {
             return null;
         } catch (IOException | JSONException e) {
-            Log.w("bloodbeat", "queue not read", e);
+            Log.w("bloodbeat", "queue not read");
             return null;
         }
     }

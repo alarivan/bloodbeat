@@ -8,6 +8,7 @@ extern int32_t blood_thread_enter(void);
 extern int32_t blood_last_trap_code(void);
 extern uint64_t bloodbeat_talk_open(const uint8_t *, size_t);
 extern uint64_t bloodbeat_talk_orders(const uint8_t *, size_t, const uint8_t *, size_t);
+extern uint64_t bloodbeat_library_parts(const uint8_t *, size_t, int32_t);
 extern uint64_t bloodbeat_talk_says(uint64_t, uint8_t *, size_t);
 extern void bloodbeat_talk_hear(uint64_t, uint32_t, const uint8_t *, size_t);
 extern void bloodbeat_talk_close(uint64_t);
@@ -38,7 +39,7 @@ static jbyteArray array(JNIEnv *env, const uint8_t *from, size_t count) {
     return NULL;
 }
 
-// Only the talk executor uses these entry points; it owns every handle it opens.
+// Each calling thread enters Blood once and owns any handles it opens.
 static bool enter(void) {
     static _Thread_local bool entered;
     if (!entered) entered = blood_thread_enter() == 0;
@@ -98,12 +99,25 @@ static void talk_close(JNIEnv *env, jclass type, jlong handle) {
     bloodbeat_talk_close((uint64_t)handle);
 }
 
+static jbyteArray library_parts(JNIEnv *env, jclass type, jbyteArray json, jboolean check_schema) {
+    if (!enter()) return NULL;
+    jbyte *bytes = (*env)->GetByteArrayElements(env, json, NULL);
+    if (!bytes) return NULL;
+    uint64_t handle = bloodbeat_library_parts((const uint8_t *)bytes, (size_t)(*env)->GetArrayLength(env, json), check_schema);
+    (*env)->ReleaseByteArrayElements(env, json, bytes, JNI_ABORT);
+    if (!handle) return NULL;
+    jbyteArray parts = talk_says(env, type, (jlong)handle);
+    bloodbeat_talk_close(handle);
+    return parts;
+}
+
 static bool register_talks(JNIEnv *env) {
     jclass type = (*env)->FindClass(env, "app/bloodbeat/Talks");
     if (settle(env) || !type) return false;
     const JNINativeMethod methods[] = {
         {"open", "([B)J", (void *)talk_open},
         {"orders", "([B[B)J", (void *)talk_orders},
+        {"libraryParts", "([BZ)[B", (void *)library_parts},
         {"says", "(J)[B", (void *)talk_says},
         {"hear", "(JI[B)Z", (void *)talk_hear},
         {"close", "(J)V", (void *)talk_close},

@@ -290,6 +290,8 @@ is 488 dp wide they stand in one row.
 One page of rows in two parts, This phone folded; each with its sign, no pages behind it; a tap anywhere on a row changes it.
 - Music from: Music folder, YouTube Music, TorBox (asks for its key), then addons, each on or off; Add an addon takes an
   address. A held one can be removed, with Undo. The separate Podcast folder needs write access for episode deletion.
+- The TorBox key and addon settings are encrypted on this device. If they cannot be opened, the app says so; the library
+  and queue still load. Going back to 0.7 after migration means entering the key and addon addresses again.
 - **The app never looks for music on the phone.** It has none until a folder is chosen, in Android's own list of folders,
   and sees nothing outside it. A part of the library with nothing in it has a button for it.
 - **A folder that is gone or cannot be read says so** (27 December 2026): Songs and Library say "Cannot read …" with "Choose

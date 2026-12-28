@@ -154,6 +154,44 @@ pub fn App.nothing_kept(mut a: App) { a.recalled = true }
 
 pub fn App.written(a: App) -> str { std.json.encode<Kept>(a.kept) }
 
+@derive(std.Json)
+priv struct Credentials {
+    torbox: str = ""
+    addons: Vec<Source> = []
+}
+
+/// Public library and credentials. The second part is empty if the fields were absent, or `{}` if both were empty.
+/// Keep the raw public values, including fields this version does not understand.
+pub fn storage_parts(data: str, check_schema: bool) -> Option<(str, str)> fails { std.json.Bad, std.Malformed } {
+    if check_schema { let _ = std.json.decode<Kept>(data)? }
+    let fields = std.json.Cursor.new(data)
+    let clean = std.bytes.Bytes.with_capacity(data.len())
+    clean.push_byte(123)
+    let credentials = Credentials {}
+    let found = false
+    while (fields.next_field()? is .Some(f)) {
+        let name = f.key_str()?
+        if name == "torbox" {
+            credentials.torbox = f.value.as_str()?
+            found = true
+        } else if name == "addons" {
+            credentials.addons = f.value.decode<Vec<Source>>()?
+            found = true
+        } else {
+            if clean.len() > 1 { clean.push_byte(44) }
+            clean.push_byte(34)
+            clean.push_bytes(f.key_raw)
+            clean.push_str("\":")
+            clean.push_bytes(f.value.raw()?)
+        }
+    }
+    if !fields.at_end() { return .None }
+    clean.push_byte(125)
+    let secret = if !found { "" } else if credentials.torbox.is_empty() && credentials.addons.is_empty() { "{}" }
+        else { std.json.encode(credentials) }
+    .Some((clean.to_str()?, move secret))
+}
+
 /// A track's place stays put until the phone's music is read anew.
 fn App.meet(mut a: App, t: bloodbeat.sources.Song) -> u64 {
     if t.id.is_empty() { return GONE }

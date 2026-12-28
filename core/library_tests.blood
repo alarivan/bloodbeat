@@ -1,5 +1,34 @@
 namespace bloodbeat.core
 
+test "storage moves legacy source settings without changing the public library" {
+    let old = "{\"next\":8,\"lists\":[{\"id\":7,\"name\":\"Keep me\",\"songs\":[]}],\"youtube\":false,\"torbo\\u0078\":\"fixture-key\",\"addons\":[{\"addon\":{\"name\":\"Fixture\",\"base\":\"https://addon.example/private-path\",\"query\":\"ticket=fixture-query\",\"settings\":\"setting=fixture-value\"},\"on\":false}],\"future\":{\"wide\":18446744073709551615}}"
+    let a = App.new()
+    assert a.recall(old)
+    let (library, secret) = storage_parts(old, true)? ?? ("", "")
+    assert library == "{\"next\":8,\"lists\":[{\"id\":7,\"name\":\"Keep me\",\"songs\":[]}],\"youtube\":false,\"future\":{\"wide\":18446744073709551615}}"
+    let sources = std.json.decode<Credentials>(secret)?
+    assert sources.torbox == a.kept.torbox && sources.torbox == "fixture-key"
+    assert sources.addons.len() == 1 && !sources.addons[0].on
+    assert sources.addons[0].addon.base == "https://addon.example/private-path"
+    assert sources.addons[0].addon.query == "ticket=fixture-query" && sources.addons[0].addon.settings == "setting=fixture-value"
+    // This is what can be read if the encrypted file cannot be opened, or by the previous release.
+    assert a.recall(library) && !a.kept.youtube && a.kept.lists[0].name == "Keep me"
+    assert a.kept.torbox.is_empty() && a.kept.addons.is_empty()
+    let (again, absent) = storage_parts(library, true)? ?? ("", "unexpected")
+    assert again == library && absent.is_empty()
+    let (written, empty) = storage_parts(a.written(), false)? ?? ("", "")
+    assert empty == "{}" && a.recall(written) && a.kept.lists[0].name == "Keep me"
+    assert (storage_parts("$library {}", false)?).is_none()
+    let rejected = try {
+        let _ = storage_parts("{\"lists\":true,\"torbox\":\"fixture-key\"}", true)?
+        false
+    } catch {
+        std.json.Bad { .. } => true
+        std.Malformed { .. } => false
+    }
+    assert rejected
+}
+
 /// The ids of the songs in the playlist at `at`.
 fn ids(a: App, at: u64) -> Vec<str> { [e.id.clone() for e in a.kept.lists[at].songs] }
 

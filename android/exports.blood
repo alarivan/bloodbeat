@@ -488,6 +488,18 @@ pub fn talk_orders(kept: [u8], songs: [u8]) -> u64 {
     std.hot.box_new<Talking>(Talking { talk: .None, says: std.bytes.of_str(lines) })
 }
 
+/// A compact credentials line followed by the library with those fields removed.
+@export("bloodbeat_library_parts")
+pub fn library_parts(data: [u8], check_schema: i32) -> u64 {
+    try {
+        let .Some((library, credentials)) = bloodbeat.core.storage_parts(std.text.from_utf8_slice(data)?, check_schema != 0)? else { return 0 }
+        std.hot.box_new<Talking>(Talking { talk: .None, says: std.bytes.of_str("$credentials\n$library") })
+    } catch {
+        std.Malformed { .. } => 0
+        std.json.Bad { .. } => 0
+    }
+}
+
 @export("bloodbeat_talk_says")
 pub fn talk_says(handle: u64, mut out: [u8]) -> u64 {
     std.hot.try_with_box<Talking, u64>(handle) { t =>

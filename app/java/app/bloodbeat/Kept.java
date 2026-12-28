@@ -1,8 +1,10 @@
 package app.bloodbeat;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.AtomicFile;
-import android.util.Log;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -16,22 +18,49 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.StandardCopyOption;
+import java.security.GeneralSecurityException;
+import java.security.ProviderException;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** The playlists, as Blood writes them down. All on one thread, so a write is finished before the next read. */
+/** Library snapshots on one writer; the player can also load the current snapshot without a screen. */
 final class Kept {
     /** The music's reading starts from here, so that it is told after what was kept. */
     static final ExecutorService thread = Executors.newSingleThreadExecutor();
-    private static final String NAME = "library.json";
+    private static final byte[] EMPTY = new byte[0];
+    private static final String NO_SOURCES = "{}";
+    private static final String UNREADABLE = "The library could not be read. Its file was left unchanged.";
+    private static byte[] current;
+    private static String stored = NO_SOURCES, lastNotice;
+    private static boolean legacy, unreadable;
+
+    private record Parts(String library, String sources) {
+        static Parts of(byte[] json, boolean checkSchema) throws IOException {
+            byte[] parts = Talks.libraryParts(json, checkSchema);
+            if (parts == null) throw new IOException();
+            String text = new String(parts, StandardCharsets.UTF_8);
+            int line = text.indexOf('\n');
+            return new Parts(text.substring(line + 1), text.substring(0, line));
+        }
+
+        byte[] joined(String sources) {
+            if (sources.equals(NO_SOURCES)) return bytes(library);
+            String start = library.substring(0, library.length() - 1);
+            return bytes(start + (start.length() == 1 ? "" : ",") + sources.substring(1));
+        }
+    }
 
     private Kept() {}
 
-    private static AtomicFile file(Context app) {
-        return new AtomicFile(new File(app.getFilesDir(), NAME));
+    private static File file(Context app) {
+        return new File(app.getFilesDir(), "library.json");
     }
+
+    private static byte[] bytes(String text) { return text.getBytes(StandardCharsets.UTF_8); }
 
     /** The addons in what is read or written are handed to {@link Http}, which asks them also where they are at home. */
     private static void addons(Context app, byte[] json) {
@@ -49,64 +78,119 @@ final class Kept {
         Http.addons = all;
     }
 
-    /**
-     * What is there now, read at once from any thread; nothing when that cannot be. Not through {@link AtomicFile}, whose
-     * reading throws away a write that another thread is in the middle of. The file is replaced whole, so it reads whole.
-     */
-    static byte[] now(Context app) {
-        byte[] found;
+    static synchronized byte[] now(Context app) {
+        if (current != null) return current;
+        current = EMPTY;
         try {
-            found = Files.readAllBytes(new File(app.getFilesDir(), NAME).toPath());
+            // Recover any interrupted write from 0.7 before making a replacement.
+            byte[] json = new AtomicFile(file(app)).readFully();
+            Parts parts = Parts.of(json, true);
+            legacy = !parts.sources.isEmpty();
+            if (legacy) {
+                current = json;
+                try {
+                    save(app, parts);
+                } catch (IOException | GeneralSecurityException | ProviderException | SecurityException e) {
+                    notice(app, "Could not secure the source settings. The original library was kept; try restarting Bloodbeat.");
+                }
+            } else {
+                readSources(app);
+                current = parts.joined(stored);
+            }
+        } catch (FileNotFoundException e) {
+            if (file(app).exists()) {
+                unreadable = true;
+                notice(app, UNREADABLE);
+            } else {
+                readSources(app);
+                if (!stored.equals(NO_SOURCES)) current = new Parts("{}", "").joined(stored);
+            }
         } catch (IOException e) {
-            found = new byte[0];
+            unreadable = true;
+            notice(app, UNREADABLE);
         }
-        addons(app, found);
-        return found;
+        addons(app, current);
+        return current;
     }
 
-    /** Tells Blood what is there; nothing when there is nothing yet. */
+    private static void readSources(Context app) {
+        try {
+            stored = SourceSecrets.read(app);
+        } catch (NoSuchFileException e) {
+            // No source settings have been kept yet.
+        } catch (IOException | GeneralSecurityException | ProviderException | SecurityException e) {
+            notice(app, "Could not open the saved source settings. Restart Bloodbeat or re-enter the TorBox key and addon addresses in Settings.");
+        }
+    }
+
     static void read(Context app) {
-        thread.execute(() -> {
-            byte[] found = new byte[0];
-            try {
-                found = file(app).readFully();
-            } catch (FileNotFoundException e) {
-                // Nothing was written yet.
-            } catch (IOException e) {
-                // What cannot be read must not be written over.
-                Log.e("bloodbeat", "library not read", e);
-                moveAside(app);
-            }
-            addons(app, found);
-            Phone.tell(Phone.KEPT, found);
-        });
+        thread.execute(() -> Phone.tell(Phone.KEPT, now(app)));
     }
 
     static void write(Context app, byte[] json) {
+        thread.execute(() -> keep(app, json));
+    }
+
+    private static synchronized void keep(Context app, byte[] json) {
+        now(app);
+        if (unreadable) return;
+        try {
+            Parts parts = Parts.of(json, false);
+            boolean savedSources = save(app, parts);
+            current = savedSources ? json : parts.joined(stored);
+            addons(app, current);
+            if (savedSources) lastNotice = null;
+            else notice(app, "The library was saved, but the source settings were not. Try re-entering them after restarting Bloodbeat.");
+        } catch (IOException | GeneralSecurityException | ProviderException | SecurityException e) {
+            notice(app, "Could not save the library or source settings. Try again after restarting Bloodbeat.");
+        }
+    }
+
+    private static boolean save(Context app, Parts parts) throws IOException, GeneralSecurityException {
+        // Until the encrypted settings are committed, never strip the original plaintext.
+        String sources = parts.sources.isEmpty() ? NO_SOURCES : parts.sources;
+        boolean savedSources = true;
+        try {
+            if (!stored.equals(sources) || legacy && SourceSecrets.file(app).exists()) {
+                SourceSecrets.write(app, sources, legacy || stored.equals(NO_SOURCES));
+                stored = sources;
+            }
+        } catch (IOException | GeneralSecurityException | ProviderException | SecurityException e) {
+            if (legacy) throw e;
+            savedSources = false;
+        }
+        replace(file(app), bytes(parts.library));
+        legacy = false;
+        return savedSources;
+    }
+
+    /** Blood could not read the schema: do not make another plaintext copy or write over the original. */
+    static void aside(Context app) {
         thread.execute(() -> {
-            addons(app, json);
-            AtomicFile file = file(app);
-            FileOutputStream out = null;
-            try {
-                out = file.startWrite();
-                out.write(json);
-                file.finishWrite(out);
-            } catch (IOException e) {
-                Log.e("bloodbeat", "library not written", e);
-                file.failWrite(out);
+            synchronized (Kept.class) {
+                unreadable = true;
+                notice(app, UNREADABLE);
             }
         });
     }
 
-    /** Blood cannot read it: it is put where nothing writes, under a name not taken. */
-    static void aside(Context app) {
-        thread.execute(() -> moveAside(app));
+    private static void notice(Context app, String message) {
+        if (message.equals(lastNotice)) return;
+        lastNotice = message;
+        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, message, Toast.LENGTH_LONG).show());
     }
 
-    private static void moveAside(Context app) {
-        File dir = app.getFilesDir();
-        File to = new File(dir, "library.unreadable.json");
-        for (int n = 2; to.exists(); n++) to = new File(dir, "library.unreadable." + n + ".json");
-        if (!new File(dir, NAME).renameTo(to)) Log.e("bloodbeat", "library not set aside");
+    /** Same-directory rename, with an observable failure before the original is touched. */
+    static void replace(File file, byte[] data) throws IOException {
+        File pending = new File(file.getPath() + ".pending");
+        try {
+            try (FileOutputStream out = new FileOutputStream(pending)) {
+                out.write(data);
+                out.getFD().sync();
+            }
+            Files.move(pending.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            pending.delete();
+        }
     }
 }
