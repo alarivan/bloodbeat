@@ -800,14 +800,20 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     if a.finger is .On { song, since } && a.clock.saturating_sub(since) >= HOLD_NS {
         a.finger = .Holds { moved: false }
         a.wishes.push(.Thud)
-        a.shuffles = false
         if a.top_place() is .Home && a.is_card(song) {
             // A card of the grid asks first; a catalog's covers play.
             a.moved_on()
             let p = a.pages.view_of()[a.pages.len() - 1]
             a.chosen = a.tile_late(p, p.tiles[song])
             a.fold.go(1.0, a.clock)
-        } else if a.top_place() is .Home || (a.top_place() is .Library && a.part != .Songs) { a.play_tile(song) } else if a.top_place() is .Search { a.play_row(song) } else {
+        } else if a.top_place() is .Home || (a.top_place() is .Library && a.part != .Songs) {
+            // What is held now is not to be shuffled, whatever was chosen before.
+            a.shuffles = false
+            a.play_tile(song)
+        } else if a.top_place() is .Search {
+            a.shuffles = false
+            a.play_row(song)
+        } else {
             a.held = .Some(song)
             a.grabbed(song)
             // A song is held to be carried; its menu has a button.

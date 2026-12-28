@@ -448,7 +448,16 @@ fn App.tile_at(a: App, y: f32) -> Option<u64> {
         .Rail(i) => i
         .Item(k) => return .Some(k)
         .Cards(at) => {
-            let k = at + if a.x >= a.width / 2.0 { 1 } else { 0 }
+            // As pressed: a card and `CARD_REACH` over and under it, nothing between two or beside them.
+            let top = a.above(p.place) + a.page_gap(p) - ui.engine.points(p.list.offset())
+            for k in 0..r { top += p.talls[k] }
+            let down = y - top - GAP / 2.0
+            let wide = (a.width - 2.0 * SIDES - GAP) / 2.0
+            let x = a.x - SIDES
+            let second = x >= wide + GAP
+            let in_it = if second { x - wide - GAP } else { x }
+            if down < -CARD_REACH || down >= CARD_H + CARD_REACH || in_it < 0.0 || in_it >= wide { return .None }
+            let k = at + if second { 1 } else { 0 }
             return if p.tiles[k] == .Gap { .None } else { .Some(k) }
         }
         .Tiles { at, across } => {

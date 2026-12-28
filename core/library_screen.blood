@@ -108,13 +108,14 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
     let font = ui.Font.sized(T_CARD, ui.FACE_SEMIBOLD)
     let cuts: Vec<Vec<str>> = []
     for i in 0..2 { cuts.push(broken(a.thing_name(p, p.tiles[at + i]), words, { piece => v.measure_text(piece, font) })) }
-    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), gap: GAP, pad: ui.Insets.xy(SIDES, GAP / 2.0) }) { mut v =>
+    let pressed = CARD_H + 2.0 * CARD_REACH
+    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), gap: GAP, pad: ui.Insets.xy(SIDES, GAP / 2.0 - CARD_REACH) }) { mut v =>
         for i in 0..2 {
             // The order stays as it is in the other hand; only the picture changes sides.
             let k = at + i
             let t = p.tiles[k]
             if t == .Gap {
-                v.spacer("none", .Fixed(wide), .Fixed(CARD_H))
+                v.spacer("none", .Fixed(wide), .Fixed(pressed))
                 continue
             }
             let name = a.thing_name(p, t)
@@ -124,36 +125,40 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
             let (_sort, sign) = said_sort(match t { .Album(_) | .FarAlbum(_) => .Album, .Artist(_) | .FarArtist(_) => .Artist, _ => .List })
             let lit = a.tile_plays(p, t)
             let cut = cuts.view_of()[i]
-            v.stack_ix(k, ui.Box { w: .Fixed(wide), h: .Fixed(CARD_H), style: bed }) { mut v =>
-                v.row("mark", ui.Box { h: .Fixed(CARD_H), gap: PAD + 2.0, align: .Center, justify: a.near() }) { mut v =>
-                    for j in 0..2 {
-                        if a.nth(j, 2) == 0 {
-                            v.stack("held", ui.Box { w: .Fixed(CARD_H), h: .Fixed(CARD_H) }) { mut v =>
-                                thing_art(a, mut v, p, t, .Row, CARD_H, look)
-                                // Under the picture that was held, the line Search has while the rest is fetched.
-                                if p.place is .Home && a.fetching() && a.tile_key(p, t) == a.holds {
-                                    v.col("comes", ui.Box { h: .Fill, justify: .End }) { mut v => lit_line(mut v, CARD_H, 2.0, !a.reduced, look.ink.lit) }
-                                    v.decorative()
+            v.stack_ix(k, ui.Box { w: .Fixed(wide), h: .Fixed(pressed) }) { mut v =>
+                v.col("seen", ui.Box { w: .Fixed(wide), h: .Fixed(pressed), pad: ui.Insets.xy(0.0, CARD_REACH) }) { mut v =>
+                    v.stack("bed", ui.Box { w: .Fixed(wide), h: .Fixed(CARD_H), style: bed }) { mut v =>
+                        v.row("mark", ui.Box { h: .Fixed(CARD_H), gap: PAD + 2.0, align: .Center, justify: a.near() }) { mut v =>
+                            for j in 0..2 {
+                                if a.nth(j, 2) == 0 {
+                                    v.stack("held", ui.Box { w: .Fixed(CARD_H), h: .Fixed(CARD_H) }) { mut v =>
+                                        thing_art(a, mut v, p, t, .Row, CARD_H, look)
+                                        // Under the picture that was held, the line Search has while the rest is fetched.
+                                        if p.place is .Home && a.fetching() && a.tile_key(p, t) == a.holds {
+                                            v.col("comes", ui.Box { h: .Fill, justify: .End }) { mut v => lit_line(mut v, CARD_H, 2.0, !a.reduced, look.ink.lit) }
+                                            v.decorative()
+                                        }
+                                    }
+                                    continue
                                 }
-                            }
-                            continue
-                        }
-                        v.col("words", ui.Box { w: .Fixed(words) }) { mut v =>
-                            let ink = if lit { look.ink.lit } else { WHITE }
-                            if cut.len() > 0 { line(mut v, "name", cut[0], words, L_SUB, ink, T_CARD, ui.FACE_SEMIBOLD) }
-                            // The sign of its kind begins the second line: before the rest of a long name, else the kind.
-                            v.row("kind", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
-                                sign_in(mut v, sign, T_SUB, look.ink.soft)
-                                if phone { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
-                                let room = std.num.max<f32>(words - if phone { 2.0 } else { 1.0 } * (T_SUB + 4.0), 0.0)
-                                if cut.len() > 1 { line(mut v, "rest", std.text.join(cut.slice(1, cut.len()), " "), room, L_SUB, ink, T_CARD, ui.FACE_SEMIBOLD) }
-                                else { line(mut v, "rest", kind, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
+                                v.col("words", ui.Box { w: .Fixed(words) }) { mut v =>
+                                    let ink = if lit { look.ink.lit } else { WHITE }
+                                    if cut.len() > 0 { line(mut v, "name", cut[0], words, L_SUB, ink, T_CARD, ui.FACE_SEMIBOLD) }
+                                    // The sign of its kind begins the second line: before the rest of a long name, else the kind.
+                                    v.row("kind", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
+                                        sign_in(mut v, sign, T_SUB, look.ink.soft)
+                                        if phone { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
+                                        let room = std.num.max<f32>(words - if phone { 2.0 } else { 1.0 } * (T_SUB + 4.0), 0.0)
+                                        if cut.len() > 1 { line(mut v, "rest", std.text.join(cut.slice(1, cut.len()), " "), room, L_SUB, ink, T_CARD, ui.FACE_SEMIBOLD) }
+                                        else { line(mut v, "rest", kind, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 v.decorative()
-                v.button_box("press", "$name, $kind${if phone { ", on this phone" } else { "" }}${if lit { if a.paused { ", paused" } else { ", playing" } } else { "" }}", .Fill, .Fixed(CARD_H), look.press, .Tile(k))
+                v.button_box("press", "$name, $kind${if phone { ", on this phone" } else { "" }}${if lit { if a.paused { ", paused" } else { ", playing" } } else { "" }}", .Fill, .Fixed(pressed), look.press, .Tile(k))
             }
         }
     }
