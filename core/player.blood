@@ -506,18 +506,38 @@ fn sleep_button(a: App, mut v: ui.View<Msg>, w: f32, h: f32, look: Look) {
     }
 }
 
-fn sleep_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
+const SLEEP_ROWS: u64 = 8
+
+fn App.sleep_room(a: App) -> f32 {
+    std.num.clamp<f32>(a.height - a.top - a.bottom - SHEET_TOP - SHEET_END, ITEM, SLEEP_ROWS.to_f32() * ITEM)
+}
+
+fn App.layout_sleep(mut a: App) {
+    let offset = if a.sleep_menu is .Some(list) { list.offset() } else { 0 }
+    let list = ui.VList.from(SLEEP_ROWS, 0, [ui.engine.height_units(ITEM) for _ in 0..SLEEP_ROWS], [false for _ in 0..SLEEP_ROWS], a.sleep_room(), ITEM)
+    let _ = list.scroll_to(offset)
+    a.sleep_menu = .Some(move list)
+}
+
+fn App.scroll_sleep(mut a: App, dy: f32) -> bool {
+    let .Some(list) = std.mem.replace<Option<ui.VList>>(mut a.sleep_menu, .None) else { return false }
+    let moved = list.scroll_by(dy)
+    a.sleep_menu = .Some(move list)
+    moved
+}
+
+fn sleep_sheet(a: App, mut v: ui.View<Msg>, list: ui.VList, look: Look) {
     let status = match a.sleep { .Off => "Counts while paused", .End => a.sleep_end(), .Timed(ms) => sleep_left(ms) }
     sheet_head(a, mut v, "Sleep timer", status, "", look) { mut v => sign_in(mut v, .Clock, CARD_ICON, look.ink.soft) }
     let minutes: [u64; 6] = [5, 10, 15, 30, 45, 60]
-    for row in 0..4 {
-        v.row_ix(row, ui.Box { h: .Fixed(ITEM) }) { mut v =>
-            for k in 0..2 {
-                let i = row * 2 + a.nth(k, 2)
-                let (label, timer): (str, SleepTimer) = if i < 6 { ("${minutes[i]} min", .Timed(minutes[i] * 60_000)) }
-                    else if i == 6 { (a.sleep_end(), .End) } else { (if a.sleep == .Off { "Off" } else { "Cancel timer" }, .Off) }
-                let selected = a.sleep == timer && i >= 6
-                sheet_row(mut v, a.kept.left, label.clone(), label, "", a.width / 2.0, .Sleep(timer), selected, look) { mut v =>
+    let at = list.shown()
+    v.list("timers", ui.Box { h: .Fixed(a.sleep_room()) }, at) { mut v =>
+        for i in at.first..at.end {
+            let (label, timer): (str, SleepTimer) = if i < 6 { ("${minutes[i]} min", .Timed(minutes[i] * 60_000)) }
+                else if i == 6 { (a.sleep_end(), .End) } else { (if a.sleep == .Off { "Off" } else { "Cancel timer" }, .Off) }
+            let selected = a.sleep == timer && i >= 6
+            v.stack_ix(i, ui.Box { h: .Fixed(ITEM) }) { mut v =>
+                sheet_row(mut v, a.kept.left, "timer", label, "", a.width, .Sleep(timer), selected, look) { mut v =>
                     sign_in(mut v, if selected { .Tick } else if i == 7 { .Wipe } else { .Clock }, ICON_ROW, if selected { look.ink.lit } else { look.ink.soft })
                 }
             }

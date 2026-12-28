@@ -401,7 +401,7 @@ pub struct App {
     /// As `Now.ended`.
     ended: bool = false
     sleep: SleepTimer = .Off
-    sleep_menu: bool = false
+    sleep_menu: Option<ui.VList> = .None
     /// Counts the queues that took another's place: what `App.queue_matches` found no longer holds then. Songs put into
     /// the queue or taken out show in its length.
     renewed: u64 = 1
@@ -550,7 +550,9 @@ pub fn App.fit(mut a: App, width: f32, height: f32, top: f32, bottom: f32) {
     a.top = top
     a.bottom = bottom
     if width <= height { a.video_controls = false }
-    if a.sleep_menu && a.landscape_video() { a.shut_now() }
+    if a.sleep_menu is .Some(_) {
+        if a.landscape_video() { a.shut_now() } else { a.layout_sleep() }
+    }
     // The keyboard covers the page; it need not move.
     if a.naming is .Some(_) && !first { return }
     a.lay()
@@ -879,6 +881,7 @@ pub fn App.scroll(mut a: App, dy: f32) -> bool {
         .Slides { .. } => return false
         _ => {}
     }
+    if a.sleep_menu is .Some(_) { return a.scroll_sleep(-dy) }
     // The song they are for is still held while the playlists stand there.
     if a.picking is .Some(_) { return a.scroll_picks(-dy) }
     if a.naming is .Some(_) || a.held is .Some(_) || a.open() { return false }
@@ -902,6 +905,7 @@ fn App.scroll_picks(mut a: App, dy: f32) -> bool {
 
 /// A screen reader turns the page by what is in view.
 pub fn App.turn(mut a: App, on: bool) -> bool {
+    if a.sleep_menu is .Some(_) { return a.scroll_sleep(if on { a.sleep_room() } else { -a.sleep_room() }) }
     let room = a.room(a.pages[a.pages.len() - 1].place)
     a.scroll_page(if on { room } else { -room })
 }
@@ -1646,10 +1650,10 @@ impl ui.App<Msg> for App {
             }
             .Speaker => a.wishes.push(.Speaker)
             .SleepMenu => if a.open() { a.shut() } else if a.playing.is_some() && !a.landscape_video() {
-                a.sleep_menu = true
+                a.layout_sleep()
                 a.rise()
             }
-            .Sleep(timer) => if a.open() && a.sleep_menu {
+            .Sleep(timer) => if a.open() && a.sleep_menu is .Some(_) {
                 a.shut()
                 a.wishes.push(.Sleep(timer))
             }

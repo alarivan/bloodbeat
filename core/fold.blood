@@ -151,7 +151,7 @@ fn App.shut_now(mut a: App) {
 fn App.let_go(mut a: App) {
     a.unfolds.clear()
     a.sorting = false
-    a.sleep_menu = false
+    a.sleep_menu = .None
     a.chosen = .None
     a.held = .None
     a.picking = .None
@@ -192,7 +192,8 @@ fn App.zone(a: App, y: f32) -> Option<Zone> {
     let edge = a.height - a.bottom
     if a.open() && a.sheeted() {
         // Longer than its room, the list in it takes the finger.
-        let scrolls = a.picking is .Some(p) && a.filled(p) > a.picks_room(p) + 1.0
+        let scrolls = (a.picking is .Some(p) && a.filled(p) > a.picks_room(p) + 1.0)
+            || (a.sleep_menu is .Some(_) && a.sleep_room() < SLEEP_ROWS.to_f32() * ITEM)
         return if y >= a.height - a.out() && !scrolls { .Some(.Sheet) } else { .None }
     }
     // A sheet on its way down is not caught again.

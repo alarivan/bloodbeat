@@ -18,6 +18,8 @@ test "sleep timer changes without moving paused playback and stays visible after
     assert a.sleep == .Timed(299_100) && sleep_left(299_100) == "5:00 left" && sleep_left(1) == "0:01 left"
     a.wishes.clear()
     does(mut a, .SleepMenu)
+    assert a.sleep_room() < SLEEP_ROWS.to_f32() * ITEM && a.scroll(-100.0)
+    assert a.sleep_menu is .Some(list) && list.offset() > 0
     does(mut a, .Sleep(.Off))
     assert a.wishes == [Wish.Sleep(.Off)] && a.paused && a.at == 1 && a.ms_now() == 30_000
     assert a.queue == ["phone:0", "phone:1", "phone:2"]

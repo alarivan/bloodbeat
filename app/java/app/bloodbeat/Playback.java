@@ -5,12 +5,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 
+import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.common.util.Util;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -309,6 +311,7 @@ final class Playback {
     }
 
     /** Media3 holds the current window until Play, even when it could repeat or advance. Episodes already do this. */
+    @OptIn(markerClass = UnstableApi.class)
     private static void stopAtEnd(boolean on) {
         sleepAtEnd = on;
         MediaItem item = player.getCurrentMediaItem();
