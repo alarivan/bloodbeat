@@ -166,11 +166,8 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
         if (found || !catalogue_id(x.id)) && (a.opens("album", x.id) || a.kept.albums.any({ y => y.id == x.id })) && seen.insert("${if x.kind == .Single { "s" } else { "a" }}${title_key(x.title)}") { p.albums.push(x.clone()) }
     }
     p.albums.sort_by({ x, y => y.year.cmp(x.year) })
-    let who = sound_word(name)
     let own: Vec<u64> = []
-    for x in a.artists {
-        if sound_word(x.name) == who { for i in x.albums { if !a.albums[i].id.is_empty() { own.push(i) } } }
-    }
+    if a.artist_at(name) is .Some(n) { for i in a.artists[n].albums { if !a.albums[i].id.is_empty() { own.push(i) } } }
     let used: Set<u64> = Set.new()
     let albums: Vec<Tile> = []
     let singles: Vec<Tile> = []
@@ -179,14 +176,21 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
         for i in own {
             // An edition is its own album, and a single is not the album of four files or more of its name.
             if !used.contains(i) && title_key(a.albums[i].title) == title_key(p.albums[k].title) && (p.albums[k].kind != .Single || a.albums[i].songs.len() < 4) {
-                tile = .Album(i)
+                // Where a saved album stands for the phone's, it stands here too.
+                if a.covered.lookup(a.albums[i].id) is .Some(s) { p.albums[k] = a.kept.albums.view_of()[s].clone() } else { tile = .Album(i) }
                 let _ = used.insert(i)
                 break
             }
         }
         if p.albums[k].kind == .Single { singles.push(tile) } else { albums.push(tile) }
     }
-    for i in own { if !used.contains(i) { albums.push(.Album(i)) } }
+    for i in own {
+        if used.contains(i) { continue }
+        if a.covered.lookup(a.albums[i].id) is .Some(s) {
+            albums.push(.FarAlbum(p.albums.len()))
+            p.albums.push(a.kept.albums.view_of()[s].clone())
+        } else { albums.push(.Album(i)) }
+    }
     (move albums, move singles, move own)
 }
 

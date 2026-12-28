@@ -139,3 +139,71 @@ test "a song without a length joins none where songs of its name have different 
     does(mut a, .Part(.Songs))
     assert a.pages[top(a)].songs.len() == 3
 }
+
+/// How many rows of each kind Search shows.
+fn found_rows(a: App, sort: Sort) -> u64 {
+    let n: u64 = 0
+    for h in a.ranked { if h.sort == sort { n += 1 } }
+    n
+}
+
+test "where a source has two of one name, each of that name has its row" {
+    let a = holding([own(1, "Lithium", "Nirvana", 250_000)])?
+    settled(mut a, true, "", [Source { addon: addon("shop") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "nirvana")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UC1", name: "Nirvana" }, bloodbeat.sources.Artist { id: "youtube:UC2", name: "Nirvana" }] })
+    answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "eclipse:shop:n", name: "Nirvana" }] })
+    later(mut a, 2_000)
+    assert found_rows(a, .Artist) == 4
+}
+
+fn saved_album(id: str, title: str, artist: str) -> bloodbeat.sources.Album { bloodbeat.sources.Album { id: id.clone(), title: title.clone(), artist: artist.clone() } }
+
+test "a saved album with a track on the phone stays in Library and Search, with the file in its place" {
+    let song = own(1, "Teardrop", "Massive Attack", 330_000)
+    song.record = "Mezzanine"
+    let a = holding([song])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [saved_album("youtube:M", "Mezzanine", "Massive Attack")] }))
+    does(mut a, .Part(.Albums))
+    let p = a.pages.view_of()[top(a)]
+    assert p.albums.len() == 1 && p.tiles.any({ t => t is .FarAlbum(_) }) && !p.tiles.any({ t => t is .Album(_) })
+    does(mut a, .Do(.Search))
+    seek(mut a, "mezzanine")
+    assert found_rows(a, .Album) == 1 && a.hits.albums[0].id == "youtube:M"
+}
+
+test "a saved single keeps its kind, and stands beside the phone's album of its name" {
+    let tracks: Vec<bloodbeat.sources.Song> = []
+    for n in 1..5 {
+        let song = own(n, "Track $n", "Massive Attack", 200_000)
+        song.record = "Teardrop"
+        song.album = "phone:al"
+        tracks.push(move song)
+    }
+    let a = holding(tracks)?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true }))
+    a.open_shelf(album_shelf(bloodbeat.sources.Album { id: "youtube:S", title: "Teardrop", artist: "Massive Attack", kind: .Single }))
+    a.save(.Album("youtube:S"))
+    assert a.kept.albums.len() == 1 && a.kept.albums[0].kind == .Single
+    a.open_shelf(album_shelf(saved_album("youtube:A", "Teardrop", "Massive Attack")))
+    assert !a.is_saved(.Album("youtube:A"))
+}
+
+test "a record of the phone stands once in Search though a song of it is saved too" {
+    let song = own(1, "Teardrop", "Massive Attack", 330_000)
+    song.record = "Mezzanine"
+    let a = holding([song])?
+    let other = far("youtube:angel", "Angel", "Massive Attack", 380_000)
+    other.record = "Mezzanine"
+    other.album = "youtube:M"
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [other] }))
+    does(mut a, .Do(.Search))
+    seek(mut a, "mezzanine")
+    assert found_rows(a, .Album) == 1
+}
+
+test "an artist's page under another writing of his name has his songs" {
+    let a = holding([own(1, "Nightswimming", "R.E.M.", 250_000)])?
+    assert a.songs_by("REM").len() == 1
+}

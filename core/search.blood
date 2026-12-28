@@ -69,15 +69,9 @@ fn App.rank(mut a: App, folded: Vec<(str, str)>, old: Vec<str>, keep: bool) {
     let all: Vec<(u64, Hit)> = []
     // How many of each kind came before, apart for one's own and others.
     let count: Vec<u64> = [0, 0, 0, 0, 0, 0, 0, 0]
-    // One's own artist has no id, and is the one of that name at a source too.
-    let named: Set<str> = Set.new()
-    let bare: Set<str> = Set.new()
     for i in 0..found.artists.len() {
         let x = found.artists.view_of()[i]
-        let again = !named.insert(x.name.clone())
-        let twice = again && (x.id.is_empty() || bare.contains(x.name))
-        if x.id.is_empty() { let _ = bare.insert(x.name.clone()) }
-        if !twice { weigh(mut all, mut count, fit_of(sound_word(x.name), "", query, words), x.id.is_empty() || a.kept.artists.any({ y => y.id == x.id }), 0, Hit { sort: .Artist, at: i }) }
+        weigh(mut all, mut count, fit_of(sound_word(x.name), "", query, words), x.id.is_empty() || a.kept.artists.any({ y => y.id == x.id }), 0, Hit { sort: .Artist, at: i })
     }
     for i in 0..found.albums.len() {
         let x = found.albums.view_of()[i]

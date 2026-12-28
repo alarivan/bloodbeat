@@ -216,6 +216,8 @@ struct Shelf {
     by_id: str = ""
     cover: str = ""
     year: u64 = 0
+    /// Of an album: it is a single.
+    single: bool = false
     /// The songs' ids.
     songs: Vec<str> = []
     /// An album's, as its own source said it.
@@ -291,6 +293,8 @@ pub struct App {
     /// The copies each of those stands for besides itself; and the names that songs of different lengths go by.
     copies: Map<u64, Vec<u64>> = Map.new()
     split: Set<str> = Set.new()
+    /// Of a record of the phone, by its id, the saved album that stands for it: its place in `Kept.albums`.
+    covered: Map<str, u64> = Map.new()
     search_words: Vec<str> = []
     /// Each track's `song_key`, made once.
     song_keys: Vec<str> = []

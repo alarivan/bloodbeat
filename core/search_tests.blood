@@ -199,8 +199,8 @@ test "what the phone and a source both have stands once, the phone's" {
     })
     // The same recording once; the live one beside it.
     assert [s.id.clone() for s in a.hits.songs] == ["phone:1", "youtube:l"]
-    // The phone's record stands for the saved one and the source's; the deluxe one is another.
-    assert [x.id.clone() for x in a.hits.albums] == ["phone:1", "youtube:d"]
+    // The saved record stands for the phone's, whose files its page has, and for the source's; the deluxe one is another.
+    assert [x.id.clone() for x in a.hits.albums] == ["youtube:kept", "youtube:d"]
     // One artist at the source under this name: the phone's row stands for it, saved or not.
     assert [x.id.clone() for x in a.hits.artists] == [""]
 }
