@@ -296,6 +296,9 @@ is 488 dp wide they stand in one row.
   sound by itself. Play on a headset, a car or in the controls goes on from there, also with the app not running; only Android's
   own "Force stop" keeps it silent until the app is opened. A song from a source is asked for only when Play is pressed, of the
   sources that are on by then. Songs that have gone from the phone meanwhile leave the queue, the rest stays.
+- On Android 13 and later, Bloodbeat asks once for notifications. Saying no does not stop playback. Removing Bloodbeat
+  from Recents does not cut short Android's media controls during the pause window. After that, Android decides where
+  to show the saved controls; they are not pinned to the lock screen.
 - Previous goes to the start of the song, or to the song before within its first three seconds. A slide always changes song.
 - Shuffle mixes what comes after the song that plays. With Repeat All every other song comes again, so it mixes all of them,
   the played ones too (27 December 2026): the one playing goes to the top of Up next and all that come are under it. Repeat All
