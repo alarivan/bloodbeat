@@ -1,0 +1,264 @@
+namespace bloodbeat.core
+
+fn download_song(id: str) -> bloodbeat.sources.Song { bloodbeat.sources.Song { id: id.clone(), title: "Fixture tone", artist: "Fixture artist" } }
+
+test "a downloaded song has an offline page with its source switched off" {
+    let a = App.new()
+    let id = "youtube:fixture001"
+    // A library written before Downloads has no download fields and still opens unchanged.
+    assert a.recall("{\"youtube\":false,\"next\":8,\"lists\":[{\"id\":7,\"name\":\"Old playlist\",\"songs\":[]}]}")
+    assert a.offline.wifi && a.kept.lists[0].name == "Old playlist"
+    let key = "song:$id"
+    let job = DownloadJob { key: key.clone(), name: "Fixture tone", songs: [download_song(id)], state: "done", total: 1, done: 1, size: 32_000 }
+    assert a.downloads(std.json.encode(Offline { jobs: [job], copies: [id.clone()] }))
+    a.go(.Downloads)
+    let id_in_view = a.job_ids[0]
+    does(mut a, .DownloadItem(id_in_view))
+    let i = a.places.lookup(id) ?? GONE
+    assert i != GONE && a.playable(i) && a.download_mark(id) == .Some(.Phone)
+    assert a.top_place() == .OfflineGroup(move key)
+    does(mut a, .Do(.Play))
+    assert a.queue == [id.clone()] && a.wishes.contains(.Start(0))
+    assert std.json.decode<bloodbeat.sources.Order>(a.line_for(id))?.ask.is_empty()
+    assert a.kept.songs.is_empty()
+    assert a.downloads(std.json.encode(Offline {}))
+    assert !a.playable(i) && a.download_mark(id).is_none()
+    assert a.top_place() == .Downloads && a.card_words().0 == "Download removed"
+    assert !a.card_failed() && !a.undoable()
+}
+
+test "download rows leave room over the foot with and without saved songs" {
+    let a = App.new()
+    a.fit(320.0, 400.0, 0.0, 20.0)
+    let id = "youtube:fixture001"
+    let key = "album:fixture"
+    let job = DownloadJob { key: key.clone(), name: "Fixture album", songs: [download_song(id)], state: "truncated", at: id.clone(), total: 1 }
+    a.go(.Downloads)
+    assert a.downloads(std.json.encode(Offline { jobs: [job.clone()] }))
+    let p = a.pages.view_of()[top(a)]
+    let r = p.rows.len() - 1
+    assert p.rows[r] is .DownloadItem(_) && p.talls[r] == DOWNLOAD_ROW + GAP / 2.0
+    assert row_top(a, r) + p.talls[r] == a.room(p.place)
+    a.go(.OfflineGroup(key))
+    let blank = a.pages.view_of()[top(a)]
+    assert blank.rows == [.Title, .DownloadStatus]
+    let card = a.tall(blank, .DownloadStatus)
+    assert row_top(a, 1) + card + GAP == a.room(blank.place)
+    assert a.downloads(std.json.encode(Offline { jobs: [job], copies: [id] }))
+    let partial = a.pages.view_of()[top(a)]
+    assert partial.rows == [.Title, .DownloadStatus, .Over(6), .Song(0)]
+    assert row_top(a, 3) + partial.talls[3] == a.room(partial.place)
+}
+
+test "a partial group only offers verified copies and retains exact retry and delete targets" {
+    let a = App.new()
+    let ready = "youtube:fixture001"
+    let broken = "youtube:fixture002"
+    let key = "album:youtube:fixture"
+    let job = DownloadJob { key: key.clone(), name: "Two tones", songs: [download_song(ready), download_song(broken)], state: "failed", at: broken.clone(), total: 2, done: 1, size: 15_000 }
+    assert a.downloads(std.json.encode(Offline { jobs: [job], copies: [ready.clone()] }))
+    assert a.download_mark(ready) == .Some(.Phone) && a.download_mark(broken) == .Some(.Wipe)
+    a.go(.OfflineGroup(key.clone()))
+    assert a.meant() == [a.places.lookup(ready) ?? GONE]
+    let p = a.pages[a.pages.len() - 1]
+    assert a.page_download_ops(p) == [Act.RetryDownload, .DeleteDownload]
+    does(mut a, .Do(.RetryDownload))
+    does(mut a, .Do(.DeleteDownload))
+    let requests: Vec<DownloadRequest> = []
+    for wish in a.wishes { if wish is .Download(text) { requests.push(std.json.decode<DownloadRequest>(text)?) } }
+    assert requests.len() == 2 && requests[0].op == "retry" && requests[1].op == "delete"
+    assert requests[0].key == key && requests[1].key == key
+}
+
+test "a playlist download follows added tracks without copying the phone files or repeating files" {
+    let a = App.new()
+    assert a.recall(std.json.encode(Kept { lists: [Playlist { id: 4, name: "Tones", songs: [
+        Entry { id: "phone:1", title: "Local", artist: "Fixture" }, Entry { id: "youtube:fixture001", title: "One", artist: "Fixture" },
+        Entry { id: "youtube:fixture002", title: "Two", artist: "Fixture" }, Entry { id: "youtube:fixture002", title: "Two again", artist: "Fixture" }
+    ] }] }))
+    assert a.downloads(std.json.encode(Offline { jobs: [DownloadJob { key: "mix:4", name: "Tones", songs: [download_song("youtube:fixture001")], state: "done", total: 1, done: 1 }], copies: ["youtube:fixture001"] }))
+    let updates = a.download_updates()
+    assert updates.len() == 1
+    let update = std.json.decode<DownloadRequest>(updates[0])?
+    assert update.op == "update" && update.key == "mix:4"
+    assert [t.id.clone() for t in update.songs] == ["youtube:fixture001", "youtube:fixture002"]
+}
+
+test "an open playlist download reflects edited membership even when every file is shared" {
+    let a = App.new()
+    let one = "youtube:fixture001"
+    let two = "youtube:fixture002"
+    let all: Vec<bloodbeat.sources.Song> = [download_song(one), download_song(two)]
+    let group = DownloadJob { key: "album:fixture", name: "All tones", songs: all.clone(), state: "done", total: 2, done: 2 }
+    let list = DownloadJob { key: "mix:7", name: "Chosen tones", songs: [download_song(one)], state: "done", total: 1, done: 1 }
+    assert a.downloads(std.json.encode(Offline { jobs: [group.clone(), list.clone()], copies: [one.clone(), two.clone()] }))
+    a.go(.OfflineGroup(list.key.clone()))
+    assert a.meant() == [a.places.lookup(one) ?? GONE]
+    list.songs = move all
+    list.total = 2
+    list.done = 2
+    assert a.downloads(std.json.encode(Offline { jobs: [group, list], copies: [one.clone(), two.clone()] }))
+    assert a.meant() == [a.places.lookup(one) ?? GONE, a.places.lookup(two) ?? GONE]
+}
+
+test "changing sources requests a pause even when a download is waiting for Wi-Fi" {
+    let a = App.new()
+    let j = DownloadJob { key: "mix:5", name: "Tones", songs: [download_song("youtube:fixture001")], state: "wifi", total: 1 }
+    assert a.downloads(std.json.encode(Offline { jobs: [j] }))
+    a.go(.Settings)
+    does(mut a, .Set(.YouTube))
+    assert !a.kept.youtube
+    let .Download(json) = a.wishes[a.wishes.len() - 1] else { return assert false }
+    assert std.json.decode<DownloadRequest>(json)?.op == "sources"
+}
+
+test "a failed album fetch cannot turn the saved subset into a full album download" {
+    let a = App.new()
+    let album = "youtube:fixturealbum"
+    let t = download_song("youtube:fixture001")
+    t.album = album.clone()
+    t.record = "Fixture Album"
+    assert a.recall(std.json.encode(Kept { songs: [t] }))
+    a.shelves.insert(album.clone(), Shelf { id: album.clone(), kind: "album", name: "Fixture Album", by: "Fixture artist", waits: false, trouble: "offline" })
+    let .Some(p) = a.page(.Far(album.clone())) else { return assert false }
+    assert p.songs.len() == 1 && a.page_download_ops(p).is_empty()
+}
+
+test "a saved album offers a download only after the rest has arrived" {
+    let a = App.new()
+    let t = download_song("youtube:fixture001")
+    t.album = "youtube:fixturealbum"
+    t.record = "Fixture Album"
+    assert a.recall(std.json.encode(Kept { songs: [t] }))
+    let place = Place.Album(a.albums[0].id.clone())
+    let key = a.whole_key(place)
+    assert !key.is_empty()
+    a.go(place)
+    assert a.page_download_ops(a.pages[a.pages.len() - 1]).is_empty()
+    let _ = a.wholes.remove(key)
+    let .Some(failed) = a.page(place) else { return assert false }
+    assert a.page_download_ops(failed).is_empty()
+    a.wholes.insert(move key, Whole { n: 0, songs: ["youtube:fixture001"] })
+    let .Some(ready) = a.page(place) else { return assert false }
+    assert a.page_download_ops(ready) == [Act.Download]
+}
+
+test "downloads find known artwork without storing cover URLs in the ledger" {
+    let a = App.new()
+    let song = download_song("youtube:fixture001")
+    let job = DownloadJob { key: "song:youtube:fixture001", name: song.title.clone(), songs: [song.clone()], state: "done" }
+    song.cover = "https://fixture.invalid/tone.jpg"
+    let _ = a.meet(song)
+    assert a.downloads(std.json.encode(Offline { jobs: [job] }))
+    assert a.download_cover(a.offline.jobs[0]) == "https://fixture.invalid/tone.jpg"
+}
+test "downloads regroup when the same jobs change state" {
+    let a = App.new()
+    let done = DownloadJob { key: "mix:1", name: "Ready", state: "done" }
+    let failed = DownloadJob { key: "mix:2", name: "Failed", state: "http:503" }
+    let waiting = DownloadJob { key: "mix:3", name: "Waiting", state: "wifi" }
+    assert a.downloads(std.json.encode(Offline { jobs: [done.clone(), failed.clone(), waiting.clone()] }))
+    a.go(.Downloads)
+    let p = a.pages.view_of()[top(a)]
+    assert p.rows == [Row.Title, .DownloadSection(.Active), .DownloadItem(2),
+        .DownloadSection(.Attention), .DownloadItem(1), .DownloadSection(.Downloaded), .DownloadItem(0)]
+    // After a transfer row, the heading leaves more space than after a short error row.
+    assert p.talls[3] > p.talls[5]
+    failed.state = "running"
+    waiting.state = "paused"
+    assert a.downloads(std.json.encode(Offline { jobs: [done, failed, waiting] }))
+    assert a.pages[a.pages.len() - 1].rows == [Row.Title, .DownloadSection(.Active), .DownloadItem(1),
+        .DownloadSection(.Attention), .DownloadItem(2), .DownloadSection(.Downloaded), .DownloadItem(0)]
+}
+
+test "downloads controls keep their targets through reorder and expire when jobs disappear" {
+    let a = App.new()
+    let paused = DownloadJob { key: "mix:1", name: "Paused", state: "paused" }
+    let waiting = DownloadJob { key: "mix:2", name: "Waiting", state: "offline" }
+    assert a.downloads(std.json.encode(Offline { jobs: [paused.clone(), waiting.clone()] }))
+    a.go(.Downloads)
+    let p = a.job_ids[0]
+    let w = a.job_ids[1]
+    assert a.downloads(std.json.encode(Offline { jobs: [waiting.clone(), paused.clone()] }))
+    does(mut a, .DownloadControl { id: p, act: .RetryDownload })
+    does(mut a, .DownloadControl { id: w, act: .CancelDownload })
+    does(mut a, .DownloadControl { id: w, act: .DeleteDownload })
+    waiting.state = "running"
+    assert a.downloads(std.json.encode(Offline { jobs: [waiting.clone()] }))
+    does(mut a, .DownloadControl { id: w, act: .DeleteDownload })
+    does(mut a, .DownloadItem(p))
+    assert a.top_place() is .Downloads
+    assert a.downloads(std.json.encode(Offline { jobs: [waiting, paused.clone()] }))
+    does(mut a, .DownloadControl { id: p, act: .DeleteDownload })
+    let requests: Vec<(str, str)> = []
+    for wish in a.wishes {
+        if wish is .Download(text) {
+            let request = std.json.decode<DownloadRequest>(text)?
+            requests.push((request.op.clone(), request.key.clone()))
+        }
+    }
+    assert requests == [("retry", "mix:1"), ("cancel", "mix:2"), ("delete", "mix:2")]
+    does(mut a, .DownloadItem(w))
+    assert a.top_place() == .OfflineGroup("mix:2")
+}
+
+test "downloads explain transfer failures without exposing endpoints and mark the affected song" {
+    let a = App.new()
+    let id = "youtube:fixture001"
+    let job = DownloadJob { key: "album:fixture", name: "Fixture album", state: "failed", songs: [download_song(id)], at: id.clone(), total: 1 }
+    for state in ["timeout", "truncated", "range", "changed", "encoding", "manifest", "invalid_audio", "network", "blocked", "storage",
+        "source_offline", "source_refused", "source_unreadable", "source_key", "source_address", "service_limit", "service_start", "internal",
+        "dns", "tls", "redirect", "http:100", "http:599"] {
+        job.state = state.clone()
+        assert a.downloads(std.json.encode(Offline { jobs: [job.clone()] }))
+        let (reason, track, sign) = a.download_words(job)
+        assert reason != "Could not download" && track == "Fixture tone" && sign == .Wipe && a.download_mark(id) == .Some(.Wipe)
+    }
+    job.state = "http:403"
+    assert a.download_words(job).0 == "HTTP 403"
+    let single = job.clone()
+    single.key = "song:$id"
+    assert a.download_words(single) == ("HTTP 403", "", .Wipe) && single.saved_words().is_empty()
+    for state in ["failed", "http:600", "http:403 https://source.invalid/secret"] {
+        job.state = state.clone()
+        assert a.download_words(job).0 == "Could not download"
+    }
+}
+
+test "downloads progress distinguishes saved songs from the current transfer" {
+    let a = App.new()
+    let job = DownloadJob { key: "mix:1", name: "Fixture playlist", state: "running", total: 4, done: 1, size: 30_000 }
+    assert a.downloads(std.json.encode(Offline { jobs: [job.clone()] }))
+    assert a.download_progress(std.json.encode(DownloadProgress { key: job.key.clone(), bytes: 10_000, expected: 20_000 }))
+    assert a.download_words(job).1 == "10 KB of 20 KB" && job.saved_words() == "1/4 songs · 30 KB"
+    assert a.download_fraction(job) == 0.375
+    job.done = 2
+    job.size = 50_000
+    assert a.downloads(std.json.encode(Offline { jobs: [job.clone()] }))
+    assert a.download_words(job).1.is_empty() && a.download_fraction(job) == 0.5
+    assert a.download_progress(std.json.encode(DownloadProgress { key: job.key.clone(), bytes: 3_000 }))
+    assert a.download_words(job).1 == "3 KB received" && a.download_fraction(job) == 0.5
+}
+
+test "downloads notification wins over saved restore and reopens from Library only once" {
+    let a = App.new()
+    a.stand(std.json.encode(Stood { part: .Songs, pages: [Stop { place: .Library }, Stop { place: .Settings }] }))
+    assert !a.go_back() && a.back.is_some()
+    a.open_downloads()
+    a.fit(412.0, 900.0, 40.0, 20.0)
+    a.nothing_kept()
+    a.folder_is("Music", false)
+    assert !a.go_back() && a.top_place() is .Downloads
+    let _ = a.meet(download_song("youtube:fixture001"))
+    a.playing = .Some(0)
+    a.nav.put(0.0)
+    a.go(.Player)
+    a.aim()
+    assert a.swing.to == 1.0
+    a.open_downloads()
+    assert a.swing.to == 0.0 && a.nav.to == 1.0
+    a.open_downloads()
+    assert a.part == .All && [p.place.clone() for p in a.pages] == [Place.Library, .Downloads]
+    does(mut a, .Back)
+    assert a.top_place() is .Library
+}

@@ -8,14 +8,14 @@ test "backup from a legacy snapshot keeps library and preferences but not creden
     assert backup_summary(file) == .Some("1 playlist · 1 saved song · 1 album · 1 artist")
 
     let a = App.new()
-    assert a.recall(r#"{"torbox":"device-key","addons":[{"addon":{"id":"device","name":"Device","base":"https://device.example/private","query":"ticket=device-query"}}],"lists":[{"id":1,"name":"Before","songs":[]}],"going_songs":["youtube:queue"]}"#)
+    assert a.recall(r#"{"next":2,"torbox":"device-key","addons":[{"addon":{"id":"device","name":"Device","base":"https://device.example/private","query":"ticket=device-query"}}],"lists":[{"id":1,"name":"Before","songs":[]}],"going_songs":["youtube:queue"]}"#)
     a.folder_is("Device music", false)
     let .Some(candidate) = a.backup_candidate(file) else { assert false; return }
     assert a.kept.lists[0].name == "Before" && !a.kept.left
     a.backup_restored(move candidate)
-    assert a.kept.next == 8 && a.kept.lists[0].name == "Mix ♫" && a.kept.lists[0].songs[0].id == "eclipse:fixture:one"
+    assert a.kept.next == 3 && a.kept.lists[0].id == 2 && a.kept.lists[0].name == "Mix ♫" && a.kept.lists[0].songs[0].id == "eclipse:fixture:one"
     assert a.kept.songs[0].artists[0].name == "Band" && a.kept.albums[0].title == "Album" && a.kept.artists[0].name == "Band"
-    assert a.kept.lately[0].id == "eclipse:fixture:one" && a.kept.played[0].name == "Mix ♫"
+    assert a.kept.lately[0].id == "eclipse:fixture:one" && a.kept.played[0].id == "2" && a.kept.played[0].name == "Mix ♫"
     assert a.kept.left && !a.kept.youtube && a.kept.similar && a.kept.all_lyrics && a.kept.sound_only && a.kept.covers && a.kept.order == .Name
     assert a.folder == "Device music" && a.kept.going_songs[0] == "youtube:queue"
     assert a.kept.torbox == "device-key" && a.kept.addons[0].addon.query == "ticket=device-query"
@@ -23,6 +23,27 @@ test "backup from a legacy snapshot keeps library and preferences but not creden
     let (public, _) = storage_parts(a.written(), true)? ?? ("", "")
     let older = std.json.decode<Kept>(public)?
     assert older.lists[0].name == "Mix ♫" && older.torbox.is_empty() && older.addons.is_empty()
+}
+
+test "restoring another device's playlist does not take over a download with the same ID" {
+    let a = App.new()
+    assert a.recall(r#"{"lists":[{"id":1,"name":"Device playlist","songs":[{"id":"youtube:fixture001","title":"One","artist":"Fixture"}]}]}"#)
+    let song = bloodbeat.sources.Song { id: "youtube:fixture001", title: "One", artist: "Fixture" }
+    let offline = std.json.encode(Offline { wifi: false, jobs: [
+        DownloadJob { key: "mix:1", name: "Device playlist", songs: [song.clone()], state: "done", total: 1, done: 1 },
+        DownloadJob { key: "mix:8", name: "Deleted on this phone", songs: [song.clone()], state: "done", total: 1, done: 1 },
+    ], copies: [song.id.clone()] })
+    assert a.downloads(offline)
+    let .Some(file) = backup_export(r#"{"next":3,"lists":[{"id":1,"name":"Imported playlist","songs":[]}],"played":[{"kind":"mix","id":"1","name":"Imported playlist"},{"kind":"mix","id":"2","name":"Deleted playlist"},{"kind":"mix","id":"cast:fixture","name":"Podcasts"}]}"#) else { assert false; return }
+    let .Some(candidate) = a.backup_candidate(file) else { assert false; return }
+    a.backup_restored(move candidate)
+    assert a.kept.lists[0].id == 9 && a.kept.lists[0].name == "Imported playlist"
+    assert a.kept.played.len() == 2 && a.kept.played[0].id == "9" && a.kept.played[1].id == "cast:fixture"
+    assert !a.wishes.any({ wish => wish is .Download(_) })
+    a.wishes.clear()
+    assert a.downloads(offline)
+    assert !a.offline.wifi && a.download_mark(song.id) == .Some(.Phone) && a.download_updates().is_empty()
+    assert !a.wishes.any({ wish => wish is .Download(_) })
 }
 
 test "backup rejects incomplete, ambiguous, incompatible and address-bearing documents" {

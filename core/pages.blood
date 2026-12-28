@@ -7,6 +7,7 @@ pub enum Place {
     Home, Library, Album(str), Artist(str), List(u64), Player, Queue, Words, Search, Settings
     /// The songs saved from elsewhere.
     Saved
+    Downloads, OfflineGroup(str)
     /// An album, artist or playlist at a source, by its id: a `Shelf`.
     Far(str)
     /// A directory of the podcasts, by its id, gone to from an episode; the chosen folder's page is the Library's.
@@ -55,6 +56,10 @@ enum Row {
     Press
     Set(Setting)
     BackupNote
+    DownloadLink
+    DownloadSection(DownloadSection)
+    DownloadItem(u64)
+    DownloadStatus
     /// Of Recent: its place in `Kept.lately`, and of a song where it is among the tracks.
     Recent { at: u64, song: u64 }
     /// Of a catalog of Home, by its place in `Page.catalogs`: Show more, what is said when it did not come, and Try again.
@@ -73,7 +78,7 @@ enum Row {
 
 /// The rows of Settings.
 @derive(Copy, Eq)
-pub enum Setting { Folder, Podcasts, YouTube, TorBox, NewAddon, Similar, Lyrics, LeftHand, Export, Restore, Addon(u64) }
+pub enum Setting { Folder, Podcasts, YouTube, TorBox, NewAddon, Similar, Lyrics, LeftHand, WifiDownloads, Export, Restore, Addon(u64) }
 
 /// Places in the app's lists; the far ones in the page's own.
 @derive(Copy, Eq)
@@ -87,6 +92,9 @@ struct Page {
     tiles: Vec<Tile> = []
     /// Places in `App.tracks`.
     songs: Vec<u64> = []
+    /// The full source order when songs that cannot play now were filtered out of the page.
+    download_tracks: Vec<u64> = []
+    loading_download: bool = false
     /// What a source has.
     albums: Vec<bloodbeat.sources.Album> = []
     artists: Vec<bloodbeat.sources.Artist> = []
@@ -152,8 +160,10 @@ fn App.shelf_rows(a: App, mut p: Page, s: Shelf) {
     p.rows.push(.Head)
     p.songs = if s.waits || missed { move own } else if s.kind == "album" { a.placed(move theirs, move own) } else { move theirs }
     let had = !p.songs.is_empty()
-    a.offered(mut p.songs)
+    p.loading_download = s.waits || missed
+    a.download_filter(mut p)
     p.unplayable = had && p.songs.is_empty()
+    a.download_line(mut p)
     a.songs_part(mut p, if s.kind == "album" { "album:songs" } else { "list:songs" }, s.waits)
     if missed || p.unplayable { a.nothing(mut p) }
     if s.kind == "album" { a.album_parts(mut p) }
@@ -257,7 +267,7 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
             a.closes(mut p, 0)
             let i = p.sects.len()
             if a.begins(mut p, Sect { id: "settings:phone", name: "This phone", peek: .Says(if a.kept.similar { "Similar songs, on" } else { "Similar songs, off" }), open: false }) {
-                for s in [Setting.Similar, .Lyrics, .LeftHand] { p.rows.push(.Set(s)) }
+                for s in [Setting.WifiDownloads, .Similar, .Lyrics, .LeftHand] { p.rows.push(.Set(s)) }
             }
             a.closes(mut p, i)
             p.rows.push(.Apart)
@@ -278,6 +288,20 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
                 if p.songs.is_empty() && a.reading != .Gone { a.nothing(mut p) }
             } else { a.library_rows(mut p) }
         }
+        .Downloads => a.download_rows(mut p)
+        .OfflineGroup(key) => {
+            let .Some(k) = a.job_at.lookup(key) else { return .None }
+            p.rows.push(.Title)
+            a.download_line(mut p)
+            for t in a.offline.jobs[k].songs {
+                if a.downloaded.contains(t.id) && a.places.lookup(t.id) is .Some(i) {
+                    // The first song already leaves half the gap above its cover.
+                    if p.songs.is_empty() { p.rows.push(.Over((GAP / 2.0).to_u64())) }
+                    p.rows.push(.Song(p.songs.len()))
+                    p.songs.push(i)
+                }
+            }
+        }
         .Saved => {
             p.rows.push(.Title)
             p.songs = a.saved_once.clone()
@@ -295,9 +319,13 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
             if p.songs.is_empty() { return .None }
             let key = a.whole_key(place)
             p.songs = a.placed(a.whole_songs(key), std.mem.take(mut p.songs))
-            a.offered(mut p.songs)
+            a.download_filter(mut p)
             p.rows.push(.Head)
-            a.songs_part(mut p, "album:songs", a.wholes.get_view(key) is .Some(w) && w.n != 0)
+            a.download_line(mut p)
+            let album = a.wholes.get_view(key)
+            let waiting = album is .Some(w) && w.n != 0
+            p.loading_download = waiting || (!key.is_empty() && album.is_none())
+            a.songs_part(mut p, "album:songs", waiting)
             a.album_parts(mut p)
         }
         .Artist(name) => {
@@ -321,6 +349,7 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
             let .Some(at) = a.list_at(id) else { return .None }
             p.songs = [a.find(e) for e in a.kept.lists[at].songs]
             p.rows.push(.Head)
+            a.download_line(mut p)
             if a.orders && !p.songs.is_empty() { p.rows.push(.Order) }
             a.songs_part(mut p, "list:songs", false)
             if p.songs.is_empty() { p.rows.push(.Says) }
@@ -365,9 +394,16 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Rail(i) => p.sects[i].wide + RAIL
         .Word => if p.place is .Search { WORD } else { SECT }
         .More(_) | .Longer(_) => KEY
-        .Order => ROW
+        .Order | .DownloadLink => ROW
+        .DownloadSection(_) => T_PART + 4.0 + GAP / 2.0
+        .DownloadItem(_) => DOWNLOAD_ROW
+        .DownloadStatus => if a.job_at.lookup(a.download_key(p.place)) is .Some(k) {
+            download_status_top(p.place) + a.offline.jobs[k].status_height()
+        } else { 0.0 }
         // Home's words take up to three lines.
-        .Says | .Unreached(_) => if p.place is .Home { 60.0 } else { ROW }
+        .Says | .Unreached(_) => if p.place is .Home { 60.0 } else if p.place is .Downloads {
+            2.0 * GAP + L_NAME * if a.offline.error.is_empty() { 1.0 } else { 2.0 }
+        } else { ROW }
         .Wait | .Empty => ROW
         .Press | .Find | .Again(_) => KEY + PAD
         .Set(_) | .Pick(_) | .BackupNote => ITEM
@@ -434,7 +470,7 @@ fn App.foot_height(a: App, place: Place) -> f32 {
 fn App.aside(a: App, place: Place) -> bool { place is .Search && a.bottom >= 96.0 }
 
 /// Whether the page has a row of its own over what plays: every page that was gone into.
-fn acted(place: Place) -> bool { place is .Album(_) | .Artist(_) | .List(_) | .Far(_) | .Cast(_) | .Saved }
+fn acted(place: Place) -> bool { place is .Album(_) | .Artist(_) | .List(_) | .Far(_) | .Cast(_) | .Saved | .Downloads | .OfflineGroup(_) }
 
 /// How far what is pressed on the foot reaches up over the page, which stands clear of it.
 fn App.reach(a: App, place: Place) -> f32 {
@@ -638,6 +674,8 @@ fn App.titled(a: App, p: Page) -> str {
         .Home => "Home"
         .Library => a.part.name()
         .Saved => "Saved songs"
+        .Downloads => "Downloads"
+        .OfflineGroup(key) => if a.job_at.lookup(key) is .Some(k) { a.offline.jobs[k].name.clone() } else { "Downloads" }
         .Settings => "Settings"
         .Search => "Search"
         .Cast(dir) => {

@@ -156,12 +156,38 @@ pub fn backup_summary(file: str) -> Option<str> {
     .Some("${count(b.lists.len(), "playlist")} · ${count(b.songs.len(), "saved song")} · ${count(b.albums.len(), "album")} · ${count(b.artists.len(), "artist")}")
 }
 
+fn backup_mix_ids(mut history: Vec<Late>, ids: Map<str, u64>) {
+    // Podcast folders use the same kind, but carry a cast: ID.
+    history.retain({ item => item.kind != "mix" || item.id.starts_with("cast:") || ids.contains(item.id) })
+    for item in mut history {
+        if item.kind == "mix" && ids.lookup(item.id) is .Some(local) { item.id = "$local" }
+    }
+}
+
 /// Only called with the same file bytes that passed inspection and were confirmed.
 pub fn App.backup_candidate(a: App, file: str) -> Option<Kept> {
     if !a.recalled { return .None }
     let b = try { std.json.decode<Backup>(file)? } catch { std.json.Bad { .. } => return .None }
+    // A portable playlist ID can belong to a different playlist's download on this phone.
+    let next = std.num.max<u64>(a.kept.next, 1)
+    for list in a.kept.lists { next = std.num.max(next, list.id.saturating_add(1)) }
+    for job in a.offline.jobs {
+        if !job.key.starts_with("mix:") { continue }
+        let id = std.num.parse_u64(job.key[4..job.key.len()]) ?? 0
+        next = std.num.max(next, id.saturating_add(1))
+    }
+    if b.lists.len() >= std.u64.MAX - next { return .None }
+    let ids: Map<str, u64> = Map.with_capacity(b.lists.len())
+    let local = next
+    for list in mut b.lists {
+        ids.insert("${list.id}", local)
+        list.id = local
+        local += 1
+    }
+    backup_mix_ids(mut b.lately, ids)
+    backup_mix_ids(mut b.played, ids)
     let k = a.kept.clone()
-    k.next = b.next
+    k.next = local
     k.lists = move b.lists
     k.songs = move b.songs
     k.albums = move b.albums

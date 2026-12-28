@@ -32,7 +32,15 @@ fn App.thing_under(a: App, p: Page, t: Tile, short: bool) -> (str, bool, str) {
         .Gap | .New => ("", "", false)
     }
     let said = if more.is_empty() { kind.clone() } else if short || t == .Saved { more } else { "$kind · $more" }
-    (move said, phone, move kind)
+    let key = match t {
+        .List(x) => "mix:${a.kept.lists[x].id}"
+        .Album(x) => "album:${a.albums[x].id}"
+        .FarAlbum(x) => "album:${p.albums[x].id}"
+        .FarList(x) => "list:${p.lists[x].id}"
+        _ => ""
+    }
+    let offline = !key.is_empty() && a.job_at.lookup(key) is .Some(k) && a.offline.jobs[k].state == "done"
+    (move said, phone || offline, move kind)
 }
 
 /// Its picture, `side` a side: a playlist's four, a circle for an artist, a sign where there is none.

@@ -136,6 +136,10 @@ final class Http {
         return r.status >= 200 && r.status < 300 ? r.body : EMPTY;
     }
 
+    static final class Redirects extends IOException {
+        Redirects() { super("Too many redirects"); }
+    }
+
     /** A request that may not go where it was sent. */
     static final class Refused extends IOException {
         Refused() {
@@ -250,7 +254,7 @@ final class Http {
                     stays = true;
                     return conn;
                 }
-                if (hop == 10) throw new IOException("Too many redirects");
+                if (hop == 10) throw new Redirects();
                 URL to = address(new URL(url, next).toExternalForm());
                 if (!sameOrigin(url, to)) {
                     // An addon's redirect must not hand its credentials to another origin.

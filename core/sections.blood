@@ -265,6 +265,7 @@ fn App.library_rows(a: App, mut p: Page) {
     // stands on the foot.
     if !ordered.is_empty() { p.rows.push(.Over((if a.kept.covers { GAP } else { GAP - (ROW - COVER) / 2.0 }).to_u64())) }
     if gone { a.nothing(mut p) }
+    if all { p.rows.push(.DownloadLink) }
     if ordered.is_empty() {
         if !gone { a.nothing(mut p) }
         p.rows.push(.Make)
@@ -574,11 +575,25 @@ fn App.unrolling(mut a: App, still: bool) -> bool {
 fn App.talls(a: App, p: Page) -> Vec<f32> {
     let out = a.unrolled(p)
     let n = out.len()
+    if p.place is .Downloads {
+        for i in 1..n {
+            if !(p.rows[i] is .DownloadSection(_)) { continue }
+            // The heading only needs what its ink and the previous row have not already left clear.
+            let kept = match p.rows[i - 1] {
+                .DownloadItem(k) => a.offline.jobs[k].item_under()
+                .Title => TITLE_LOW + PAD / 2.0
+                _ => GAP
+            }
+            out[i] += std.num.max<f32>(GAP - kept - PAD / 2.0, 0.0)
+        }
+    }
     // A page at its end stands a whole `GAP` clear of what is under it. A row still on its way is left as it is.
     if n > 0 && !of_song(p.place) && out[n - 1] == a.tall(p, p.rows[n - 1]) {
         let r = p.rows[n - 1]
         // A part's low row holds half the gap under its name, a higher one more than the whole.
-        let kept = if r is .Sect(_) && out[n - 1] == SECT { (ROW - COVER) / 2.0 } else { under(r) }
+        let kept = if r is .Sect(_) && out[n - 1] == SECT { (ROW - COVER) / 2.0 }
+            else if r is .DownloadItem(k) { a.offline.jobs[k].item_under() }
+            else { under(r) }
         out[n - 1] += std.num.max<f32>(GAP - kept, 0.0)
     }
     out
@@ -588,6 +603,7 @@ fn App.talls(a: App, p: Page) -> Vec<f32> {
 fn under(r: Row) -> f32 {
     match r {
         .Song(_) | .Recent { .. } | .Hit(_) | .Item(_) | .Cards(_) | .More(_) | .Longer(_) => (ROW - COVER) / 2.0
+        .DownloadStatus => 0.0
         _ => GAP
     }
 }

@@ -280,6 +280,11 @@ A song's own sheet also has Remove; held and moved, it changes place, and Order 
 - A name is typed in a sheet, just above the keyboard.
 - Nothing asks "are you sure": what was done stands on the card of Undo for ten seconds.
 
+### Downloads
+- A song's menu and More on an album or playlist offer **Download**. Library → Downloads groups transfers under **Active** (downloading, queued, or waiting for Wi-Fi or a connection), **Needs attention** (failed, paused, or cancelled), and **Downloaded**. Empty sections are left out. Each row shows the kind and a cover when known, plus progress, size, or a short reason and the affected song where known. Tap the row to open the songs even with the source off. Only completed files appear as playable there; downloading does not save songs to the music library.
+- The same status and **Try again** stay under the album or playlist name. The Downloads rows put **Retry**, **Cancel**, and **Remove** at the thumb's side when available, mirrored with **Left hand**. **Cancel** stops the queue for that item and keeps what finished. **Remove** is available without cancelling first when an item is waiting, paused, or failed; it removes the offline copy immediately, keeping any file shared by another download. The usual card says **Download removed**; if its Downloads detail was open, it goes back to the list. Neither action deletes the song or playlist from the library. A downloaded local playlist follows edits to its songs; deleting the playlist itself leaves its download in Downloads.
+- Already-local files are not copied. Downloads use the same source order as playback, but a source or transfer error stops the item rather than trying another source for it. The first complete copy is used without asking a source; an explicit **Play from** still uses the pressed source. Changing source settings stops pending downloads until **Try again** is pressed. After interruption, completed songs stay and an unfinished song starts over; no partial file is played. Space is checked before writing and during transfers.
+
 ## 7 Now playing
 Over the whole screen, without the foot of the other pages. The cover, the song and artist under it, then where its sound comes from
 ("From" the folder's name, YouTube Music, TorBox or the addon's name: the one that gave it, not the one it was found at), with Add to
@@ -331,12 +336,13 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
   it again" over what was read last, Podcasts in place of its episodes, Settings in the folder's row. Nothing kept is thrown
   away, and it all works again once the folder can be read. A folder that is only slow is not gone.
 - This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), Lyrics
-  for all songs (off by default), and Left hand (off: the right hand). Not built: Computer (when the library last synced; a tap
-  syncs), Download on Wi-Fi only (on).
+  for all songs (off by default), Download on Wi-Fi only (on by default), and Left hand (off: the right hand). Not built:
+  Computer (when the library last synced; a tap syncs).
 - Below This phone, Export backup and Restore backup use Android's file picker. The JSON file holds playlists, saved songs,
   albums and artists, Recent and listening history, and portable settings. It leaves out cover and stream addresses,
-  the playing queue, keys, addon addresses and folder permissions. Existing keys, addons and grants stay on this phone;
-  set them up again on a new one. Restore checks the file before asking to replace the backed-up parts of the library and settings.
+  the playing queue, offline downloads and their Wi-Fi setting, keys, addon addresses and folder permissions.
+  Existing downloads, keys, addons and grants stay on this phone. On a new device, download music again and set up sources
+  and folders. Restore checks the file before asking to replace the backed-up parts of the library and settings.
 - **Left hand** mirrors the screen at once, for every page, and stays so: the page's actions, what plays, the places and More, the
   player's buttons, the sheets, the dots, crosses of Recent and handles with covers on the other side of the names, settings' switches, and the card
   of Undo, which then comes from the left edge and is flicked off over it. Words stay left-aligned. What means a way keeps it:

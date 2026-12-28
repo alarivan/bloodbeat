@@ -149,7 +149,7 @@ fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources
 /// Whether anything that is on can be asked for this song's sound. What nothing can is not offered.
 fn App.playable(a: App, i: u64) -> bool {
     let song = a.tracks.view_of()[i]
-    phone_id(song.id) || is_cast(song.id) || !a.sound_asks(song).is_empty()
+    phone_id(song.id) || is_cast(song.id) || a.downloaded.contains(song.id) || !a.sound_asks(song).is_empty()
 }
 
 /// A source's answer brought a source: all pages are laid anew, and a song's open menu stays with its song.
@@ -348,6 +348,7 @@ fn App.ask_search(mut a: App) {
 /// A source was switched on or off, added or taken out. What only it could play goes at once, from Search and from the
 /// open pages; one newly there is asked for the words in Search, and for the pages that found it off.
 fn App.sources_changed(mut a: App) {
+    a.download_request(DownloadRequest { op: "sources" })
     if !a.search_text.is_empty() {
         // While the words are still being typed, all that are on will be asked.
         if a.type_at is .None { a.ask_search() }
@@ -1135,6 +1136,7 @@ fn App.trouble_on(a: App, p: Page) -> str {
 }
 
 fn App.says(a: App, p: Page) -> str {
+    if p.place is .Downloads | .OfflineGroup(_) { return p.says.clone() }
     if p.unplayable { return "No source that is on can play these." }
     if p.place is .Cast(_) || (p.place is .Library && a.part == .Podcasts) { return a.cast_says() }
     if p.place is .List(_) { return "Add songs from the dots beside them." }
@@ -1201,6 +1203,7 @@ fn App.set_option(mut a: App, value: Setting) {
         .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep); a.sources_changed() }
         .Similar => a.act(.Continue)
         .Lyrics => a.words_all()
+        .WifiDownloads => a.download_request(DownloadRequest { op: "wifi" })
         .LeftHand => { a.kept.left = !a.kept.left; a.wishes.push(.Keep) }
         .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep); a.sources_changed() }
         .TorBox | .NewAddon => {

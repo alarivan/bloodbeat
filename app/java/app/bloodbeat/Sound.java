@@ -4,6 +4,8 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Uri;
 
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
@@ -12,6 +14,7 @@ import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSourceException;
 import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.datasource.HttpUtil;
@@ -45,6 +48,7 @@ import java.util.concurrent.TimeUnit;
  * Opens online songs by asking for the address they have now, not the one they had when queued. No error from here
  * carries an address or a header: the player logs what it is thrown, and some addresses hold a key.
  */
+@OptIn(markerClass = UnstableApi.class)
 final class Sound {
     private static final long CACHE_BYTES = 512L * 1024 * 1024;
     private static final String SOURCE = "source";
@@ -95,9 +99,19 @@ final class Sound {
         return item != null && item.localConfiguration != null && "bloodbeat".equals(item.localConfiguration.uri.getScheme());
     }
 
+    private static final class Playing {
+        final JSONObject song;
+        volatile boolean local;
+
+        Playing(JSONObject song) { this.song = song; }
+    }
+
+    static JSONObject song(MediaItem item) { return ((Playing) item.localConfiguration.tag).song; }
+
     /** The source that gave the song's sound; it is kept with the sound, as a song may play without asking again. */
     static String from(MediaItem item) {
         if (item.mediaId.startsWith("cast:")) return Podcasts.folder();
+        if (downloaded(item)) return "Downloaded";
         SimpleCache kept = cache;
         if (!online(item) || kept == null) return "";
         String key = item.localConfiguration.customCacheKey;
@@ -114,7 +128,7 @@ final class Sound {
      * with what was kept of that file dropped.
      */
     static boolean passTorbox(Context app, MediaItem item) {
-        if (!online(item)) return false;
+        if (!online(item) || downloaded(item)) return false;
         String key = item.localConfiguration.customCacheKey;
         if (!"torbox".equals(tried.get(key)) && !"TorBox".equals(from(item)) || !passed.add(key)) return false;
         synchronized (addresses) {
@@ -150,6 +164,18 @@ final class Sound {
         return app.getSystemService(ConnectivityManager.class).getActiveNetwork() == null;
     }
 
+    private static boolean downloaded(MediaItem item) {
+        return online(item) && ((Playing) item.localConfiguration.tag).local;
+    }
+
+    static Order.Stream forDownload(Order order) throws IOException {
+        try {
+            return order.resolveDownload(Sound::ask).stream();
+        } catch (Failure e) {
+            throw new DownloadBody.Fault("source_unreadable");
+        }
+    }
+
     static MediaSource source(Context app, Order order) {
         JSONObject song = order.song();
         String id = song.optString("id");
@@ -162,15 +188,31 @@ final class Sound {
         if (!record.isEmpty()) metadata.setAlbumTitle(record);
         // What is kept of one source's sound is never played as another's.
         String key = order.by().isEmpty() ? id : id + "\n" + order.by();
-        MediaItem item = new MediaItem.Builder().setUri(uri).setMediaId(id).setCustomCacheKey(key).setTag(song)
+        Playing playing = new Playing(song);
+        MediaItem item = new MediaItem.Builder().setUri(uri).setMediaId(id).setCustomCacheKey(key).setTag(playing)
                 .setMediaMetadata(metadata.build()).build();
-        DataSource.Factory cached = () -> new ResolvingDataSource(new CacheDataSource.Factory().setCache(cache(app))
+        DataSource.Factory cached = () -> new CacheDataSource.Factory().setCache(cache(app))
                 .setUpstreamDataSourceFactory(() -> new Opening(app, order, key, uri))
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource(), spec -> {
-                    label(app, order, key);
-                    return spec;
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource();
+        DataSource.Factory localFirst = () -> new ResolvingDataSource(new DefaultDataSource.Factory(app, cached).createDataSource(),
+                new ResolvingDataSource.Resolver() {
+                    private boolean opened;
+                    private File local;
+
+                    @Override public DataSpec resolveDataSpec(DataSpec spec) throws IOException {
+                        // Stay on the chosen file across seeks/ranges; never splice together two sources' bytes.
+                        if (!opened) {
+                            local = order.by().isEmpty() ? Downloads.copy(app, id) : null;
+                            opened = true;
+                            playing.local = local != null;
+                            if (playing.local) Playback.tellSoon();
+                        }
+                        if (local != null) return spec.withUri(Uri.fromFile(local));
+                        label(app, order, key);
+                        return spec;
+                    }
                 });
-        return new ProgressiveMediaSource.Factory(cached).setLoadErrorHandlingPolicy(policy).createMediaSource(item);
+        return new ProgressiveMediaSource.Factory(localFirst).setLoadErrorHandlingPolicy(policy).createMediaSource(item);
     }
 
     /** Before the kept sound is read, on the loader's thread: its source is told, and one kept without is fetched anew. */
