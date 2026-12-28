@@ -151,6 +151,7 @@ fn App.shut_now(mut a: App) {
 fn App.let_go(mut a: App) {
     a.unfolds.clear()
     a.sorting = false
+    a.sleep_menu = false
     a.chosen = .None
     a.held = .None
     a.picking = .None

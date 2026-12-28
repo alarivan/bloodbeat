@@ -412,7 +412,9 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
             let h: f32 = if low { LOW_KEYS } else { KEYS }
             let one = a.one_row()
             // On a very narrow screen the buttons stand closer.
-            let w = std.num.min<f32>((a.player_width() - PLAY_W) / 4.0, 60.0)
+            let timer = 88.0
+            let ends = if one { 3.0 * PLAYER_BTN + timer } else { 0.0 }
+            let w = std.num.min<f32>((a.player_width() - PLAY_W - ends) / 4.0, 60.0)
             // What is at an end is seen `GAP` from the screen's edge.
             let (close, shuffle, repeat) = (
                 edge_nudge(.Down, PLAYER_ICON, PLAYER_BTN, a.kept.left),
@@ -421,7 +423,7 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
             )
             v.row("keys", ui.Box { h: .Fixed(h), align: .Center, justify: .SpaceBetween }) { mut v =>
                 // The ends change sides with the hand; previous and next are ways, and keep theirs.
-                let order: Vec<u64> = if a.kept.left { [7u64, 6, 5, 2, 3, 4, 1, 0] } else { [0u64, 1, 2, 3, 4, 5, 6, 7] }
+                let order: Vec<u64> = if a.kept.left { [8u64, 7, 6, 5, 2, 3, 4, 1, 0] } else { [0u64, 1, 2, 3, 4, 5, 6, 7, 8] }
                 for slot in order {
                     match slot {
                         0 => if one { nudged(mut v, "close", .Down, PLAYER_BTN, h, PLAYER_ICON, WHITE, close, .Close, "Close the player", look) }
@@ -444,26 +446,79 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
                             switched(mut v, "repeat", sign, a.repeat != .Off, w, h, repeat, .Do(.Repeat), name, look)
                         }
                         6 => if one { sign_button(mut v, "speakers", .Speaker, PLAYER_BTN, h, ICON_ROW + 2.0, WHITE, .Speaker, "Speakers", look) }
+                        7 => if one { sleep_button(a, mut v, timer, h, look) }
                         _ => if one { more_button(a, mut v, h, look) }
                     }
                 }
             }
             if one { return }
             v.row("last", ui.Box { h: .Fixed(LAST_ROW), align: .Center, justify: .SpaceBetween }) { mut v =>
-                for k in 0..3 {
-                    match a.nth(k, 3) {
+                let speakers = std.num.clamp<f32>(a.player_width() - 2.0 * PLAYER_BTN - timer, PLAYER_BTN, 120.0)
+                for k in 0..4 {
+                    match a.nth(k, 4) {
                         0 => nudged(mut v, "close", .Down, PLAYER_BTN, PLAYER_BTN, PLAYER_ICON, WHITE, close, .Close, "Close the player", look)
-                        1 => v.stack("speakers", ui.Box { w: .Fixed(120.0), h: .Fixed(LAST_ROW) }) { mut v =>
-                            v.row("mark", ui.Box { h: .Fixed(LAST_ROW), gap: PAD, align: .Center, justify: .Center }) { mut v =>
-                                sign_in(mut v, .Speaker, ICON_BTN, look.ink.soft)
-                                let word = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_MEDIUM, .Left)
-                                v.text_box("says", "Speakers", .Hug, .Fixed(L_SUB), word)
+                        1 => if speakers < 80.0 {
+                            sign_button(mut v, "speakers", .Speaker, speakers, LAST_ROW, ICON_ROW + 2.0, WHITE, .Speaker, "Speakers", look)
+                        } else {
+                            v.stack("speakers", ui.Box { w: .Fixed(speakers), h: .Fixed(LAST_ROW) }) { mut v =>
+                                v.row("mark", ui.Box { h: .Fixed(LAST_ROW), gap: PAD, align: .Center, justify: .Center }) { mut v =>
+                                    sign_in(mut v, .Speaker, ICON_BTN, look.ink.soft)
+                                    let word = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_MEDIUM, .Left)
+                                    v.text_box("says", "Speakers", .Hug, .Fixed(L_SUB), word)
+                                }
+                                v.decorative()
+                                v.button_box("press", "Speakers", .Fixed(speakers), .Fixed(LAST_ROW), look.press, .Speaker)
                             }
-                            v.decorative()
-                            v.button_box("press", "Speakers", .Fixed(120.0), .Fixed(LAST_ROW), look.press, .Speaker)
                         }
+                        2 => sleep_button(a, mut v, timer, LAST_ROW, look)
                         _ => more_button(a, mut v, LAST_ROW, look)
                     }
+                }
+            }
+        }
+    }
+}
+
+fn App.sleep_end(a: App) -> str {
+    if a.mixes() { "End of song" } else { "End of episode" }
+}
+
+fn sleep_left(ms: u64) -> str { "${clock((ms + 999) / 1_000 * 1_000)} left" }
+
+fn sleep_button(a: App, mut v: ui.View<Msg>, w: f32, h: f32, look: Look) {
+    let (label, name): (str, str) = match a.sleep {
+        .Off => ("Sleep timer", "Sleep timer")
+        .End => ("At end", "Sleep timer, ${a.sleep_end()}")
+        .Timed(ms) => { let left = sleep_left(ms); (left.clone(), "Sleep timer, $left") }
+    }
+    let rgb = if a.sleep == .Off { look.ink.soft } else { look.ink.lit }
+    v.stack("sleep", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(h), gap: 4.0, align: .Center, justify: .Center }) { mut v =>
+            for k in 0..2 {
+                if a.nth(k, 2) == 0 { sign_in(mut v, .Clock, 16.0, rgb) } else {
+                    let word = ink(mut v, rgb, T_SMALL, ui.FACE_MEDIUM, .Left)
+                    v.text_box("says", label, .Hug, .Fixed(L_SUB), word)
+                }
+            }
+        }
+        v.decorative()
+        v.button_box("press", name, .Fixed(w), .Fixed(h), look.press, .SleepMenu)
+    }
+}
+
+fn sleep_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
+    let status = match a.sleep { .Off => "Counts while paused", .End => a.sleep_end(), .Timed(ms) => sleep_left(ms) }
+    sheet_head(a, mut v, "Sleep timer", status, "", look) { mut v => sign_in(mut v, .Clock, CARD_ICON, look.ink.soft) }
+    let minutes: [u64; 6] = [5, 10, 15, 30, 45, 60]
+    for row in 0..4 {
+        v.row_ix(row, ui.Box { h: .Fixed(ITEM) }) { mut v =>
+            for k in 0..2 {
+                let i = row * 2 + a.nth(k, 2)
+                let (label, timer): (str, SleepTimer) = if i < 6 { ("${minutes[i]} min", .Timed(minutes[i] * 60_000)) }
+                    else if i == 6 { (a.sleep_end(), .End) } else { (if a.sleep == .Off { "Off" } else { "Cancel timer" }, .Off) }
+                let selected = a.sleep == timer && i >= 6
+                sheet_row(mut v, a.kept.left, label.clone(), label, "", a.width / 2.0, .Sleep(timer), selected, look) { mut v =>
+                    sign_in(mut v, if selected { .Tick } else if i == 7 { .Wipe } else { .Clock }, ICON_ROW, if selected { look.ink.lit } else { look.ink.soft })
                 }
             }
         }

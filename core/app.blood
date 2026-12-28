@@ -98,6 +98,8 @@ pub enum Msg {
     EraseNow
     /// Where the sound comes out: Android's own choice of speakers.
     Speaker
+    SleepMenu
+    Sleep(SleepTimer)
     /// A video episode heard only, or watched again.
     AudioOnly
     VideoControls
@@ -157,6 +159,7 @@ pub enum Wish {
     Tint(u32)
     /// Show Android's choice of speakers.
     Speaker
+    Sleep(SleepTimer)
     Toggle
     Next
     Previous
@@ -206,7 +209,11 @@ pub struct Now {
     pub stamp: u64 = 0
     /// The queue has played to its end.
     pub ended: bool = false
+    pub sleep: SleepTimer = .Off
 }
+
+@derive(Copy, Eq, Show)
+pub enum SleepTimer { Off, End, Timed(u64) }
 
 @derive(Copy, Eq)
 pub enum Typing { Name, Key, Address }
@@ -393,6 +400,8 @@ pub struct App {
     commanded: u64 = 0
     /// As `Now.ended`.
     ended: bool = false
+    sleep: SleepTimer = .Off
+    sleep_menu: bool = false
     /// Counts the queues that took another's place: what `App.queue_matches` found no longer holds then. Songs put into
     /// the queue or taken out show in its length.
     renewed: u64 = 1
@@ -541,6 +550,7 @@ pub fn App.fit(mut a: App, width: f32, height: f32, top: f32, bottom: f32) {
     a.top = top
     a.bottom = bottom
     if width <= height { a.video_controls = false }
+    if a.sleep_menu && a.landscape_video() { a.shut_now() }
     // The keyboard covers the page; it need not move.
     if a.naming is .Some(_) && !first { return }
     a.lay()
@@ -671,6 +681,7 @@ pub fn App.now(mut a: App, now: Now) {
     a.waits = now.waits
     a.advances = now.advances
     a.ended = now.ended
+    a.sleep = now.sleep
     a.speed = now.speed
     a.source = now.source.clone()
     // Shuffle's row is not there for an episode, and this takes its place: the pages make room.
@@ -1634,6 +1645,14 @@ impl ui.App<Msg> for App {
                 a.rise()
             }
             .Speaker => a.wishes.push(.Speaker)
+            .SleepMenu => if a.open() { a.shut() } else if a.playing.is_some() && !a.landscape_video() {
+                a.sleep_menu = true
+                a.rise()
+            }
+            .Sleep(timer) => if a.open() && a.sleep_menu {
+                a.shut()
+                a.wishes.push(.Sleep(timer))
+            }
             .Who(who) => if a.open() { a.shut() } else {
                 if a.settling() || (who is .Recent(at) && !a.settled(at)) { return }
                 a.to_who(who)

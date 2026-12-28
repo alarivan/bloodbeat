@@ -290,6 +290,10 @@ before the names, the row grows in its place, and nothing else moves. One is ope
 out, the speakers (Android's own choice of them) and three dots: to the artist, to the album. An episode has neither the two rows nor
 Shuffle and Repeat, and no dots; nor has a song that leads nowhere. On a screen lower than 512 dp the buttons are lower, and where it
 is 488 dp wide they stand in one row.
+- **Sleep timer** stands beside Speakers for songs and episodes, with time left or “At end” in the row while it is on.
+  Tap it to pick 5, 10, 15, 30, 45 or 60 minutes, stop at the end of this song or episode, or cancel. Minutes keep counting
+  while paused and across songs. The end choice stays through a pause or seek within the item and goes away if it is skipped
+  or replaced. When the timer fires it pauses without clearing the queue. Landscape video keeps its own controls.
 - The player comes up from the bottom edge and goes back down, over the page it was opened from, in a third of a second,
   however it is opened or shut. A slide up on what plays brings it with the finger, and a slide down on the cover, the names
   or the rows takes it; let go, it goes on or back. The cover goes with the finger sideways, to the song before or after.

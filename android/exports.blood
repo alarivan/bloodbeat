@@ -52,8 +52,8 @@ const COVER: i32 = 1
 /// The chosen folder's music, as JSON.
 const MUSIC: i32 = 2
 /// How the player is: the place in its queue, ms and length, whether it is to play (1), has a picture (2), its place
-/// moves (4) and the queue is at its end (8), is the last and waits, the length of its source's name, its speed, the stamp it was told last, that name, the
-/// song.
+/// moves (4) and the queue is at its end (8), is the last and waits, the length of its source's name, its speed, the stamp it was told last,
+/// the sleep timer (0 off, 1 at the end, otherwise remaining ms plus one), the source's name and the song.
 const NOW: i32 = 3
 /// What was written down; nothing when there is nothing yet.
 const KEPT: i32 = 4
@@ -101,6 +101,7 @@ const ASKED: i32 = 15
 const WAIT: i32 = 16
 const STOP_LYRICS: i32 = 17
 const FULLSCREEN: i32 = 18
+const SLEEP_TIMER: i32 = 19
 
 /// Added to `REQ_WANTS_FRAME`: the frame may wait, at most 30 a second. The host's `BLOOD_ANDROID_REQ_SLOW`.
 const REQ_SLOW: u32 = 128
@@ -309,6 +310,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 .Awake(on) => Bridge.command(AWAKE, if on { 1 } else { 0 })
                 .Tint(rgb) => Bridge.command(TINT, rgb.to_u64())
                 .Speaker => Bridge.command(SPEAKER, 0)
+                .Sleep(timer) => Bridge.command(SLEEP_TIMER, match timer { .Off => 0, .End => 1, .Timed(ms) => ms + 1 })
                 .AskPodcasts => Bridge.command(ASK_PODCASTS, 0)
                 .Erase(id) => Bridge.erase(std.bytes.of_str(id))
                 .Spare(id) => Bridge.spare(std.bytes.of_str(id))
@@ -432,18 +434,19 @@ fn music(mut p: Phone, data: [u8]) {
 }
 
 fn playing(mut p: Phone, data: [u8]) {
-    if data.len() < 40 || data.len() < 40 + data[27].to_u64() { return }
+    if data.len() < 48 || data.len() < 48 + data[27].to_u64() { return }
     let at = std.bytes.load_u64_le(data, 0)
     let ms = std.bytes.load_u64_le(data, 8)
     let length = std.bytes.load_u64_le(data, 16)
     let speed = std.f32.from_bits(std.bytes.load_u32_le(data, 28))
     let stamp = std.bytes.load_u64_le(data, 32)
-    let named = 40 + data[27].to_u64()
-    let source = std.text.from_utf8_slice(data[40..named]) ?? ""
+    let sleep: bloodbeat.core.SleepTimer = match std.bytes.load_u64_le(data, 40) { 0 => .Off, 1 => .End, ms => .Timed(ms - 1) }
+    let named = 48 + data[27].to_u64()
+    let source = std.text.from_utf8_slice(data[48..named]) ?? ""
     let id = try { std.text.from_utf8_slice(data[named..data.len()])? } catch { std.Malformed { .. } => return }
     // A screen drawn anew does not know what an older player holds, but has to count the places up to its song.
     while !id.is_empty() && p.app.queue.len() <= at { p.app.queue.push("") }
-    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] & 1 != 0, picture: data[24] & 2 != 0, last: data[25] != 0, waits: data[26] != 0, source, advances: data[24] & 4 != 0, ended: data[24] & 8 != 0, speed, stamp })
+    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] & 1 != 0, picture: data[24] & 2 != 0, last: data[25] != 0, waits: data[26] != 0, source, advances: data[24] & 4 != 0, ended: data[24] & 8 != 0, speed, stamp, sleep })
     p.surface.inner.window.invalidate()
 }
 

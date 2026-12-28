@@ -24,7 +24,7 @@ final class Phone {
     /** What it asks. */
     private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7, JUMP = 8, REPEAT = 9,
             AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14, ASKED = 15, WAIT = 16, STOP_LYRICS = 17;
-    private static final int FULLSCREEN = 18;
+    private static final int FULLSCREEN = 18, SLEEP_TIMER = 19;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final ConcurrentHashMap<Long, CompletableFuture<JSONObject>> lyrics = new ConcurrentHashMap<>();
     private static volatile BloodView view;
@@ -199,6 +199,7 @@ final class Phone {
             else if (what == VIDEO) Video.at(value);
             else if (what == FULLSCREEN && screen != null) screen.videoFullscreen(value != 0);
             else if (what == ASKED) Playback.asked(value);
+            else if (what == SLEEP_TIMER) Playback.sleepTimer(value);
         });
     }
 }
