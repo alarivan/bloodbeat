@@ -219,6 +219,8 @@ test "under a video the card is under Audio only, not on it" {
 
 test "a failure has its mark and six seconds; a note has none" {
     let a = two_lists()?
+    // With no other way to offer.
+    a.kept.youtube = false
     a.silent("phone:3")
     assert shown(a) == "Could not play / Song 3" && a.card_failed() && !a.undoable()
     later(mut a, 5_999)

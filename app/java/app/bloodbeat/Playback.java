@@ -130,6 +130,7 @@ final class Playback {
     static void start(Context context, String[] songs, int at, String[] order) {
         if (player == null) make(context);
         unshuffled = order;
+        Sound.forgetPassed();
         player.setMediaSources(items(songs), at, 0);
         repeatFor(player.getCurrentMediaItem().mediaId);
         player.prepare();
@@ -270,10 +271,18 @@ final class Playback {
      * tries it again.
      */
     private static void failed(PlaybackException error) {
-        Throwable cause = error.getCause();
-        while (cause != null && !(cause instanceof Sound.Changed)) cause = cause.getCause();
-        // Only the address was old: the same song again.
-        if (cause != null) {
+        boolean changed = false;
+        for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause()) changed |= cause instanceof Sound.Changed;
+        int code = error.errorCode;
+        // A lost connection or audio output failure says nothing about the file.
+        boolean file = code == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                || code == PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE
+                || code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                || code == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE
+                || code >= PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED && code < PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED;
+        // Only the address was old: the same song again. Or TorBox's file would not play: the song's own source is next,
+        // by itself, which is the order he gave.
+        if (changed || file && !Sound.disconnected(app) && Sound.passTorbox(app, player.getCurrentMediaItem())) {
             player.prepare();
             return;
         }

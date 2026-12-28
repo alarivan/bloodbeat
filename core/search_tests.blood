@@ -186,3 +186,29 @@ test "one's own song that stays where it was on the screen is pressed at once, w
         assert a.queue == ["phone:1"]
     }
 }
+
+test "what the phone and a source both have stands once, the phone's" {
+    let a = holding([own(1, "Teardrop - 2011 Remaster", "massive attack", 330000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { albums: [bloodbeat.sources.Album { id: "youtube:kept", title: "Record 1", artist: "Massive Attack" }], artists: [bloodbeat.sources.Artist { id: "youtube:UCm", name: "Massive Attack" }] }))
+    does(mut a, .Do(.Search))
+    seek(mut a, "massive")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found {
+        songs: [far("youtube:t", "Teardrop", "Massive Attack", 331000), far("youtube:l", "Teardrop (Live)", "Massive Attack", 331000)]
+        albums: [bloodbeat.sources.Album { id: "youtube:r", title: "Record 1 (Remastered)", artist: "Massive Attack" }, bloodbeat.sources.Album { id: "youtube:d", title: "Record 1 (Deluxe)", artist: "Massive Attack" }]
+        artists: [bloodbeat.sources.Artist { id: "youtube:UCm", name: "MASSIVE ATTACK" }]
+    })
+    // The same recording once; the live one beside it.
+    assert [s.id.clone() for s in a.hits.songs] == ["phone:1", "youtube:l"]
+    // The saved record stands for the phone's, whose files its page has, and for the source's; the deluxe one is another.
+    assert [x.id.clone() for x in a.hits.albums] == ["youtube:kept", "youtube:d"]
+    // One artist at the source under this name: the phone's row stands for it, saved or not.
+    assert [x.id.clone() for x in a.hits.artists] == [""]
+}
+
+test "two of one name at a source stay two beside the phone's" {
+    let a = holding([own(1, "Lithium", "Nirvana", 250000)])?
+    does(mut a, .Do(.Search))
+    seek(mut a, "nirvana")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:a", name: "Nirvana" }, bloodbeat.sources.Artist { id: "youtube:b", name: "Nirvana" }] })
+    assert [x.id.clone() for x in a.hits.artists] == ["", "youtube:a", "youtube:b"]
+}

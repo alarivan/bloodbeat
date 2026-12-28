@@ -224,7 +224,7 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
                         if !t.artist.is_empty() { line(mut v, "artist", t.artist, wide, L_NAME, WHITE, T_BY, ui.FACE_REGULAR) }
                         let from = a.from()
                         v.row("from", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
-                            if cast { sign_in(mut v, .Podcast, T_SUB, look.ink.soft) } else if phone_id(t.id) { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
+                            if cast { sign_in(mut v, .Podcast, T_SUB, look.ink.soft) } else if a.from_phone() { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
                             if !from.is_empty() { line(mut v, "name", "From $from", std.num.max<f32>(wide - T_SUB - 4.0, 0.0), L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) }
                         }
                     }
@@ -521,5 +521,8 @@ fn App.mixes(a: App) -> bool { a.playing is .Some(i) && !is_cast(a.tracks[i].id)
 
 /// Whether what plays is saved; none when it cannot be, being on the phone.
 fn App.saves_playing(a: App) -> Option<bool> {
-    if a.playing is .Some(i) && !phone_id(a.tracks[i].id) && !is_cast(a.tracks[i].id) { .Some(a.is_saved(.Song(i))) } else { .None }
+    let .Some(i) = a.playing else { return .None }
+    if is_cast(a.tracks[i].id) { return .None }
+    let saved = a.is_saved(.Song(i))
+    if saved || !phone_id(a.tracks[i].id) { .Some(saved) } else { .None }
 }

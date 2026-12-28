@@ -101,6 +101,9 @@ struct Album {
     songs: Vec<u64>
 }
 
+/// A record the phone has: its album's id, and how many files of it.
+struct Record { id: str, files: u64 }
+
 struct Artist {
     name: str
     songs: Vec<u64>
@@ -123,6 +126,7 @@ pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
     let phone = a.phone_count
     a.places = Map.with_capacity(tracks.len() + old.len() - phone)
     a.search_words.clear()
+    a.song_keys.clear()
     a.isrcs = Map.new()
     a.names = Map.new()
     a.twins = Map.new()
@@ -196,7 +200,10 @@ pub fn storage_parts(data: str, check_schema: bool) -> Option<(str, str)> fails 
 fn App.meet(mut a: App, t: bloodbeat.sources.Song) -> u64 {
     if t.id.is_empty() { return GONE }
     if a.places.lookup(t.id) is .Some(i) {
-        if !phone_id(t.id) { enrich(mut a.tracks[i], t) }
+        if !phone_id(t.id) {
+            enrich(mut a.tracks[i], t)
+            a.song_keys[i] = song_key(a.tracks.view_of()[i])
+        }
         return i
     }
     let i = a.tracks.len()
@@ -212,6 +219,7 @@ fn App.meet(mut a: App, t: bloodbeat.sources.Song) -> u64 {
         }
     }
     a.search_words.push(sound_word("${t.title} ${t.artist} ${t.record}"))
+    a.song_keys.push(song_key(t))
     a.tracks.push(t.clone())
     i
 }
@@ -250,9 +258,40 @@ fn App.library_changed(mut a: App) {
 
 /// Finds the albums and artists among the phone's and saved songs, newest first.
 fn App.gather(mut a: App) {
-    a.in_library = [a.places.lookup(t.id) ?? GONE for t in a.kept.songs if !phone_id(t.id)]
-    a.in_library.retain({ i => i != GONE })
+    let saved: Vec<u64> = [a.places.lookup(t.id) ?? GONE for t in a.kept.songs]
+    saved.retain({ i => i != GONE })
+    let stood: Vec<u64> = [GONE for _ in 0..a.tracks.len()]
+    let names: Map<str, Vec<u64>> = Map.new()
+    let codes: Map<str, u64> = Map.new()
+    let copies: Map<u64, Vec<u64>> = Map.new()
+    let split = split_names(a.tracks.view_of(), a.song_keys.view_of())
+    // The phone's first: a saved copy of the same is not another song. Each either joins one that stands, or stands.
+    for k in 0..a.phone_count + saved.len() {
+        let i = if k < a.phone_count { k } else { saved[k - a.phone_count] }
+        if stood[i] != GONE { continue }
+        let one = standing(a.tracks.view_of(), a.song_keys.view_of(), names, codes, copies, split, i)
+        stood[i] = one
+        if one != i {
+            let them = copies.remove(one) ?? []
+            them.push(i)
+            copies.insert(one, move them)
+            continue
+        }
+        let them = names.remove(a.song_keys[i]) ?? []
+        them.push(i)
+        names.insert(a.song_keys[i].clone(), move them)
+        if !a.tracks[i].isrc.is_empty() { codes.insert(a.tracks[i].isrc.clone(), i) }
+    }
+    a.stood = move stood
+    a.once_names = move names
+    a.once_codes = move codes
+    a.copies = move copies
+    a.split = move split
+    // Every file of the phone, so that its albums are whole; of what was saved, only what no file and no other copy stands for.
+    a.in_library = [i for i in saved if i >= a.phone_count && a.stood[i] == i]
     for i in 0..a.phone_count { a.in_library.push(i) }
+    a.songs_once = [i for i in a.in_library if a.stood[i] == i]
+    a.saved_once = a.once_each(saved)
     let albums: Vec<Album> = []
     let which: Map<str, u64> = Map.new()
     for i in a.in_library {
@@ -270,8 +309,50 @@ fn App.gather(mut a: App) {
     let tracks = a.tracks.view_of()
     for album in mut albums { album.songs.sort_by({ x, y => tracks[x].number.cmp(tracks[y].number) }) }
     albums.sort_by({ x, y => y.added.cmp(x.added) })
+    a.records = Map.new()
+    // The phone's records of each name: their ids and their files.
+    let phones: Map<str, (Vec<str>, Vec<u64>)> = Map.new()
+    for x in albums {
+        if !phone_id(x.id) { continue }
+        let key = record_key(x.artist, x.title)
+        a.records.insert(key.clone(), Record { id: x.id.clone(), files: x.songs.len() })
+        let (ids, files) = phones.remove(key) ?? ([], [])
+        ids.push(x.id.clone())
+        for i in x.songs { files.push(i) }
+        phones.insert(move key, (move ids, move files))
+    }
+    let records: Map<str, Vec<(str, bool)>> = Map.new()
+    for x in a.kept.albums {
+        let .Some(key) = named_record_key(x.artist, x.title) else { continue }
+        let them = records.remove(key) ?? []
+        them.push((source_of(x.id), x.kind == .Single))
+        records.insert(move key, move them)
+    }
+    let by_name: Map<str, Vec<str>> = Map.new()
+    for x in a.kept.artists {
+        let word = name_word(x.name)
+        let them = by_name.remove(word) ?? []
+        them.push(source_of(x.id))
+        by_name.insert(move word, move them)
+    }
+    let kin: Map<str, Vec<u64>> = Map.new()
+    for i in 0..a.tracks.len() {
+        let them = kin.remove(a.song_keys[i]) ?? []
+        them.push(i)
+        kin.insert(a.song_keys[i].clone(), move them)
+        if !a.tracks[i].isrc.is_empty() {
+            let code = "isrc:${a.tracks[i].isrc}"
+            let them = kin.remove(code) ?? []
+            them.push(i)
+            kin.insert(move code, move them)
+        }
+    }
+    a.saved_records = move records
+    a.saved_names = move by_name
+    a.kin = move kin
+    a.kin_to = a.tracks.len()
     let artists: Vec<Artist> = []
-    let who: Map<str, u64> = Map.new()
+    a.named = Map.new()
     for i in 0..albums.len() {
         for song in albums[i].songs {
             let t = tracks[song]
@@ -279,12 +360,15 @@ fn App.gather(mut a: App) {
                 else if !t.artist_id.is_empty() { [t.artist.clone()] } else { surely(t.artist) }
             for name in names {
                 if name.is_empty() { continue }
-                if who.lookup(name) is .Some(at) {
+                // However it is spelled it is one artist; the phone's spelling stands.
+                let key = name_word(name)
+                if a.named.lookup(key) is .Some(at) {
+                    if song < a.phone_count && !artists[at].songs.any({ s => s < a.phone_count }) { artists[at].name = name.clone() }
                     // Songs and albums come in order, so only the last can be this one.
                     if artists[at].songs[artists[at].songs.len() - 1] != song { artists[at].songs.push(song) }
                     if artists[at].albums[artists[at].albums.len() - 1] != i { artists[at].albums.push(i) }
                 } else {
-                    who.insert(name.clone(), artists.len())
+                    a.named.insert(move key, artists.len())
                     artists.push(Artist { name: name.clone(), songs: [song], albums: [i] })
                 }
             }
@@ -292,7 +376,103 @@ fn App.gather(mut a: App) {
     }
     a.albums = move albums
     a.artists = move artists
+    a.covers(phones)
 }
+
+/// A saved album of a record's name stands for the phone's only where every file of that record is on its page, so that
+/// none is hidden from playing; it can be taken out there. Where its source has two of the name, which is the phone's
+/// cannot be told, and all of them stand. `phones`: the phone's records of each name.
+fn App.covers(mut a: App, phones: Map<str, (Vec<str>, Vec<u64>)>) {
+    a.covered = Map.new()
+    a.covering = Set.new()
+    let twice = twice_written(a.kept.albums)
+    for k in 0..a.kept.albums.len() {
+        let x = a.kept.albums.view_of()[k]
+        if !a.on_record(x) || nobody(artist_key(x.artist)) || twice.contains(written(x)) { continue }
+        let key = record_key(x.artist, x.title)
+        let .Some((ids, files)) = phones.get_cloned(key) else { continue }
+        let there: Set<u64> = Set.new()
+        for i in a.songs_on(x.title, x.artist) { let _ = there.insert(i) }
+        if files.any({ i => !there.contains(i) }) { continue }
+        for id in ids { if !a.covered.contains(id.clone()) { a.covered.insert(id.clone(), k) } }
+        let _ = a.covering.insert(x.id.clone())
+    }
+}
+
+/// A phone album or a saved album that stands for the phone's copy.
+fn App.album_on_phone(a: App, id: str) -> bool { phone_id(id) || a.covering.contains(id) }
+
+/// The song that stands for the one at `i`: itself where nothing else does.
+fn App.stands(a: App, i: u64) -> u64 {
+    // One's own songs were looked through as the library was gathered.
+    if i < a.stood.len() && a.stood[i] != GONE { return a.stood[i] }
+    standing(a.tracks.view_of(), a.song_keys.view_of(), a.once_names, a.once_codes, a.copies, a.split, i)
+}
+
+/// `stands` for a song looked for among those that stand.
+fn standing(tracks: [bloodbeat.sources.Song], keys: [str], names: Map<str, Vec<u64>>, codes: Map<str, u64>, copies: Map<u64, Vec<u64>>, split: Set<str>, i: u64) -> u64 {
+    let t = tracks[i]
+    let apart = split.contains(keys[i])
+    if !t.isrc.is_empty() && codes.lookup(t.isrc) is .Some(j) && joins(tracks, with_copies(j, copies), t, apart) { return j }
+    if names.get_view(keys[i]) is .Some(them) {
+        for k in 0..them.len() {
+            let j = them[k]
+            if j == i || joins(tracks, with_copies(j, copies), t, apart) { return j }
+        }
+    }
+    i
+}
+
+fn with_copies(i: u64, copies: Map<u64, Vec<u64>>) -> Vec<u64> {
+    let all = copies.lookup(i) ?? []
+    all.push(i)
+    all
+}
+
+/// What stands for each of `songs`, once, where the first of them stood.
+fn App.once_each(a: App, songs: [u64]) -> Vec<u64> {
+    let seen: Set<u64> = Set.new()
+    let out: Vec<u64> = []
+    for i in songs {
+        let one = a.stands(i)
+        if seen.insert(one) { out.push(one) }
+    }
+    out
+}
+
+/// Each song of `songs` once, in order: what stands for it, else the first of its copies here.
+fn App.each_once(a: App, songs: [u64]) -> Vec<u64> {
+    let them = [a.stands(i) for i in songs if i != GONE]
+    let ends: Map<str, (u64, u64)> = Map.new()
+    let split: Set<str> = Set.new()
+    for i in them { measure(mut ends, mut split, a.song_keys[i], a.tracks[i].ms) }
+    let names: Map<str, Vec<u64>> = Map.new()
+    let copies: Map<u64, Vec<u64>> = Map.new()
+    let out: Vec<u64> = []
+    for i in them {
+        let apart = split.contains(a.song_keys[i])
+        let like = names.remove(a.song_keys[i]) ?? []
+        let row: Option<u64> = .None
+        for k in 0..like.len() {
+            if like[k] == i || joins(a.tracks.view_of(), with_copies(like[k], copies), a.tracks.view_of()[i], apart) { row = .Some(like[k]); break }
+        }
+        if row is .Some(r) {
+            if r != i {
+                let more = copies.remove(r) ?? []
+                more.push(i)
+                copies.insert(r, move more)
+            }
+        } else {
+            like.push(i)
+            out.push(i)
+        }
+        names.insert(a.song_keys[i].clone(), move like)
+    }
+    out
+}
+
+/// The artist of this name among one's own, however it is spelled.
+fn App.artist_at(a: App, name: str) -> Option<u64> { a.named.lookup(name_word(name)) }
 
 /// Where a playlist's song is among the tracks, `GONE` when it is not.
 fn App.find(a: App, e: Entry) -> u64 {

@@ -1,0 +1,189 @@
+/// The other ways to a song's sound. None is taken by itself: the card of a song that would not play offers one at a press,
+/// and the song's sheet the sources that are known to have it.
+namespace bloodbeat.core
+
+/// Another way to a song than the one it has.
+struct Other {
+    /// The source's name.
+    says: str
+    /// The copy it is of; the song itself where the source is asked for it by its names.
+    copy: str
+    /// What to ask; none for a file of the phone, which takes the song's place.
+    ask: Option<bloodbeat.sources.Question> = .None
+    /// Not known to have it: asked by the song's names.
+    by_name: bool = false
+}
+
+/// What the source of `id` is called; nothing where that is not known.
+fn App.source_name(a: App, id: str) -> str {
+    if phone_id(id) { return "this phone" }
+    if id.starts_with("youtube:") { return "YouTube Music" }
+    if id.starts_with("torbox:") { return "TorBox" }
+    if bloodbeat.sources.eclipse.parts(id) is .Some((addon, _)) { for x in a.kept.addons { if x.addon.id == addon { return x.addon.name.clone() } } }
+    ""
+}
+
+/// The tracks that have song `i`'s name or its code: those gathered, and those met since.
+fn App.kin_of(a: App, i: u64) -> Vec<u64> {
+    let key = a.song_keys[i]
+    let code = a.tracks[i].isrc.clone()
+    let all = a.kin.lookup(key) ?? []
+    if !code.is_empty() && a.kin.get_view("isrc:$code") is .Some(them) {
+        for k in 0..them.len() { if !all.contains(them[k]) { all.push(them[k]) } }
+    }
+    for j in a.kin_to..a.tracks.len() { if a.song_keys[j] == key || (!code.is_empty() && a.tracks[j].isrc == code) { all.push(j) } }
+    all
+}
+
+/// Every other way there is to song `i`: a file of the phone, the other sources known to have it, and then those that can
+/// be asked for it by its names. One of each source.
+fn App.others(a: App, i: u64) -> Vec<Other> {
+    let song = a.tracks.view_of()[i]
+    let own = source_of(song.id)
+    let out: Vec<Other> = []
+    for j in a.kin_of(i) {
+        if j == i { continue }
+        let t = a.tracks.view_of()[j]
+        let says = a.source_name(t.id)
+        // A file that would not play may have a twin on the phone.
+        let twin = phone_id(t.id) && phone_id(song.id)
+        // One that would not play is not offered back.
+        if twin && a.broken.contains(t.id) { continue }
+        if twin { says = "another file" }
+        if says.is_empty() || (source_of(t.id) == own && !twin) || out.any({ o => o.says == says }) || !same_song(song, t) { continue }
+        if phone_id(t.id) {
+            to_front(mut out, Other { says: move says, copy: t.id.clone() })
+        } else if a.for_source("stream", t.id) is .Some(q) && !(q.addon is .Some(x) && !x.plays && t.url.is_empty()) {
+            q.song = .Some(t.clone())
+            out.push(Other { says: move says, copy: t.id.clone(), ask: .Some(move q) })
+        }
+    }
+    for q in a.named_asks(song) {
+        let says = if q.addon is .Some(x) { x.name.clone() } else { "YouTube Music" }
+        if !out.any({ o => o.says == says }) { out.push(Other { says: move says, copy: song.id.clone(), ask: .Some(q.clone()), by_name: true }) }
+    }
+    out
+}
+
+/// What the card of the song that would not play offers: the way after the one that was just tried.
+fn App.next_way(a: App, id: str) -> Option<Other> {
+    // An episode is in its file and nowhere else; what another source had under its name would pass for it.
+    if is_cast(id) { return .None }
+    let .Some(i) = a.places.lookup(id) else { return .None }
+    let all = a.others(i)
+    // A catalogue's song was asked for by its names already.
+    if catalogue_id(id) { all.retain({ o => !o.by_name }) }
+    let next: u64 = 0
+    if a.instead.get_view(id) is .Some(tried) { for k in 0..all.len() { if all[k].says == tried.says { next = k + 1 } } }
+    if next < all.len() { .Some(all[next].clone()) } else { .None }
+}
+
+/// An explicit choice, or the source the live player reports for a phone song after the screen was remade.
+fn App.chosen_source(a: App, song: u64) -> str {
+    let id = a.tracks[song].id
+    if a.instead.get_view(id) is .Some(o) { return o.says.clone() }
+    if phone_id(id) && a.playing == .Some(song) { a.source.clone() } else { "" }
+}
+
+/// The sources the sheet's song is known to have, but for the one it plays from: its rows of "Play from".
+fn App.ways(a: App) -> Vec<Other> {
+    let song = a.sheet_song()
+    if song == GONE || is_cast(a.tracks[song].id) { return [] }
+    let chosen = a.chosen_source(song)
+    let all = a.others(song)
+    all.retain({ o => !o.by_name && o.says != chosen })
+    // Where another was chosen, the way back to the song's own.
+    let id = a.tracks[song].id
+    let own = a.source_name(id)
+    if !chosen.is_empty() && !own.is_empty() && chosen != own {
+        all.retain({ o => o.says != own })
+        to_front(mut all, Other { says: move own, copy: id.clone() })
+    }
+    all
+}
+
+/// The song at this place in the queue starts again, by way of `other`, for this once.
+fn App.play_other(mut a: App, at: u64, move other: Other) {
+    if at >= a.queue.len() { return }
+    let id = a.queue[at].clone()
+    let asks = other.ask is .Some(_)
+    if asks { a.instead.insert(id, move other) } else {
+        let _ = a.instead.remove(id)
+        a.queue[at] = other.copy.clone()
+        if std.mem.replace<Option<Vec<str>>>(mut a.order, .None) is .Some(order) {
+            for k in 0..order.len() { if order[k] == id { order[k] = other.copy.clone() } }
+            a.order = .Some(move order)
+        }
+    }
+    a.jump(at)
+    if asks { a.waits = true }
+    a.renewed += 1
+    // The queue is told anew: what is asked for this song is other than it was.
+    a.wishes.retain({ w => !(w is .Start(_) | .Jump(_)) })
+    a.wishes.push(.Start(at))
+}
+
+/// A row of "Play from" was pressed: what a tap on that row would queue plays, this song from the source pressed.
+fn App.play_from(mut a: App, k: u64) {
+    let ways = a.ways()
+    if k >= ways.len() { return }
+    let other = ways[k].clone()
+    let held = a.held
+    let queued = a.top_place() is .Queue
+    let searched = a.top_place() is .Search
+    a.shut_now()
+    if held is .Some(h) && !queued { a.play_tap(h, searched) }
+    let at = if held is .Some(h) && queued { a.at + h } else { a.at }
+    a.play_other(at, move other)
+}
+
+/// The card's button: the song that would not play is tried the way it offers.
+fn App.play_offered(mut a: App) {
+    let .Some(u) = a.undo else { return }
+    let .Some(other) = u.other.clone() else { return }
+    let id = u.song.clone()
+    a.card.go(0.0, a.clock)
+    // Where the queue still has it, the one that stands first: the queue stays.
+    let at = a.at
+    if !(at < a.queue.len() && a.queue[at] == id) {
+        at = a.queue.len()
+        for k in 0..a.queue.len() { if a.queue[k] == id { at = k; break } }
+    }
+    if at == a.queue.len() {
+        let .Some(i) = a.places.lookup(id) else { return }
+        a.start([i], 0)
+        at = 0
+    }
+    a.play_other(at, move other)
+}
+
+/// Whether playlist `at` has one of `songs` already, as another source's copy of it. What he put there twice stays twice,
+/// so this is only said, once.
+fn App.has_copy(a: App, at: u64, songs: [u64]) -> bool {
+    // By name and by code: a long list is not compared song by song with all that is added.
+    let names: Map<str, Vec<u64>> = Map.new()
+    for e in a.kept.lists[at].songs {
+        let j = a.find(e)
+        if j == GONE { continue }
+        let keys: Vec<str> = [a.song_keys[j].clone()]
+        if !a.tracks[j].isrc.is_empty() { keys.push("isrc:${a.tracks[j].isrc}") }
+        for key in keys {
+            let them = names.remove(key) ?? []
+            them.push(j)
+            names.insert(key.clone(), move them)
+        }
+    }
+    for i in songs {
+        if i == GONE { continue }
+        let keys: Vec<str> = [a.song_keys[i].clone()]
+        if !a.tracks[i].isrc.is_empty() { keys.push("isrc:${a.tracks[i].isrc}") }
+        for key in keys {
+            let .Some(them) = names.get_view(key) else { continue }
+            for k in 0..them.len() {
+                let j = them[k]
+                if a.tracks[j].id != a.tracks[i].id && same_song(a.tracks.view_of()[i], a.tracks.view_of()[j]) { return true }
+            }
+        }
+    }
+    false
+}

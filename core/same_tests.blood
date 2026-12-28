@@ -1,0 +1,124 @@
+namespace bloodbeat.core
+
+fn song(title: str, artist: str, ms: u64) -> bloodbeat.sources.Song {
+    bloodbeat.sources.Song { id: "youtube:$title$artist$ms", title: title.clone(), artist: artist.clone(), ms }
+}
+
+fn coded(title: str, artist: str, ms: u64, isrc: str) -> bloodbeat.sources.Song {
+    let s = song(title, artist, ms)
+    s.isrc = isrc.clone()
+    s
+}
+
+test "which two songs are one" {
+    let plain = song("Teardrop", "Massive Attack", 330000)
+    for x in [song("Teardrop - 2011 Remaster", "Massive Attack", 330000), song("teardrop", "Massive Attack", 334000),
+        song("Teardrop (feat. Liz Fraser)", "Massive Attack", 330000), song("Teardrop", "Massive Attack feat. Liz Fraser", 330000),
+        song("Teardrop", "Massive Attack", 0)] {
+        assert same_song(plain, x) && same_song(x, plain)
+    }
+    for x in [song("Teardrop (Live)", "Massive Attack", 330000), song("Teardrop (Mazaruni Remix)", "Massive Attack", 330000),
+        song("Teardrop (Instrumental)", "Massive Attack", 330000), song("Teardrop - Acoustic", "Massive Attack", 330000),
+        song("Teardrop (Demo)", "Massive Attack", 330000), song("Teardrop", "José González", 330000),
+        song("Teardrop", "Massive Attack", 342000), song("Teardrop (Edit)", "Massive Attack", 0),
+        song("Teardrop", "", 330000)] {
+        assert !same_song(plain, x) && !same_song(x, plain)
+    }
+    // Without a length, a note on either side keeps two rows.
+    assert !same_song(song("Teardrop - 2011 Remaster", "Massive Attack", 0), plain)
+    // Accents, ё and `&` say the same; another alphabet does not.
+    assert same_song(song("Joga", "Bjork", 1000), song("Jóga", "Björk", 1000))
+    assert same_song(song("Ёлка", "Кино", 1000), song("Елка", "Кино", 1000))
+    assert same_song(song("Rock & Roll", "A & B", 1000), song("Rock and Roll", "A and B", 1000))
+    assert !same_song(song("Кукушка", "Кино", 1000), song("Кукушка", "Kino", 1000))
+    // The label's code decides alone where both have one.
+    assert same_song(coded("One name", "A", 1000, "GBAAA9800001"), coded("Another", "B", 90000, "GBAAA9800001"))
+    let ours = coded("Teardrop", "Massive Attack", 330000, "GBAAA9800001")
+    assert !same_song(ours, coded("Teardrop", "Massive Attack", 330000, "GBAAA9800002"))
+    assert same_song(ours, plain)
+}
+
+fn record(title: str, artist: str, kind: bloodbeat.sources.Kind) -> bloodbeat.sources.Album {
+    bloodbeat.sources.Album { id: "youtube:$title", title: title.clone(), artist: artist.clone(), kind }
+}
+
+test "which two albums are one" {
+    let plain = record("Mezzanine", "Massive Attack", .Album)
+    assert same_album(plain, record("Mezzanine (Remastered 2019)", "Massive Attack", .Album))
+    assert !same_album(plain, record("Mezzanine (Deluxe Edition)", "Massive Attack", .Album))
+    assert !same_album(plain, record("Mezzanine (Karaoke Version)", "Massive Attack", .Album))
+    assert !same_album(plain, record("Mezzanine", "Massive Attack", .Single))
+    assert !same_album(plain, record("Mezzanine", "Another", .Album))
+    for who in ["Various Artists", "Unknown Artist", ""] {
+        let other = record("Greatest Hits", who, .Album)
+        other.id = "eclipse:shop:hits"
+        assert !same_album(record("Greatest Hits", who, .Album), other)
+    }
+}
+
+fn act(id: str, name: str) -> bloodbeat.sources.Artist { bloodbeat.sources.Artist { id: id.clone(), name: name.clone() } }
+
+test "which two artists are one" {
+    assert same_act(act("", "Björk"), act("youtube:UC1", "bjork"))
+    assert same_act(act("", "Ёлка"), act("youtube:UC2", "Елка"))
+    assert same_act(act("youtube:UC1", "Nirvana"), act("eclipse:shop:ar1", "Nirvana"))
+    // Two of one name at one source are two.
+    assert !same_act(act("youtube:UC1", "Nirvana"), act("youtube:UC2", "Nirvana"))
+    assert !same_act(act("eclipse:shop:ar1", "Nirvana"), act("eclipse:shop:ar2", "Nirvana"))
+    assert !same_act(act("", "Кино"), act("", "Kino"))
+}
+
+test "a source's single is not the phone's album of its name" {
+    let a = holding([own(1, "Mezzanine", "Massive Attack", 1000)])?
+    assert a.on_record(record("Record 1", "Massive Attack", .Album))
+    assert a.on_record(record("Record 1", "Massive Attack", .Single))
+    a.records.insert(record_key("Massive Attack", "Record 1"), Record { id: "phone:1", files: 4 })
+    assert !a.on_record(record("Record 1", "Massive Attack", .Single))
+}
+
+fn numbered(title: str, record: str, number: u64, ms: u64) -> bloodbeat.sources.Song {
+    let s = song(title, "Massive Attack", ms)
+    s.id = "phone:$record$number$ms"
+    s.record = record.clone()
+    s.number = number
+    s
+}
+
+test "names of nothing but signs stay apart" {
+    assert !same_song(song("+", "Ed Sheeran", 200_000), song("÷", "Ed Sheeran", 200_000))
+    assert !same_album(record("=", "Ed Sheeran", .Album), record("-", "Ed Sheeran", .Album))
+    assert !same_name("!!!", "†††")
+    assert same_name("!!!", "!!!")
+}
+
+test "two numbers of one record are two songs, short songs need nearly one length, and nobody's songs never join" {
+    assert !same_song(numbered("Intro", "Mezzanine", 1, 200_000), numbered("Intro", "Mezzanine", 9, 200_000))
+    assert same_song(numbered("Intro", "Mezzanine", 1, 200_000), numbered("Intro", "Heligoland", 9, 200_000))
+    assert !same_song(song("Intro", "A", 45_000), song("Intro", "A", 48_000))
+    assert same_song(song("Intro", "A", 45_000), song("Intro", "A", 46_500))
+    for who in ["Unknown Artist", "Various Artists", "<unknown>"] {
+        assert !same_song(song("Track 01", who, 200_000), song("Track 01", who, 200_000))
+        assert !same_album(record("Hits", who, .Album), record("Hits", who, .Album))
+    }
+}
+
+test "two albums of one name at one source are two" {
+    let other = record("Seal", "Seal", .Album)
+    other.id = "youtube:Seal1994"
+    assert !same_album(record("Seal", "Seal", .Album), other)
+}
+
+test "only a note of a remaster and its year is dropped" {
+    for t in ["Teardrop (Instrumental Remastered)", "Teardrop - Demo; 2009 Remaster"] {
+        assert !same_song(song("Teardrop", "Massive Attack", 330000), song(t, "Massive Attack", 330000))
+    }
+    for t in ["Teardrop (Remastered 2019)", "Teardrop - 2011 Digital Remaster", "Teardrop [2009 Remastered Version]"] {
+        assert same_song(song("Teardrop", "Massive Attack", 330000), song(t, "Massive Attack", 330000))
+    }
+}
+
+test "titles that begin with nothing but signs keep them" {
+    assert !same_song(song("÷ (Deluxe)", "Ed Sheeran", 200_000), song("- (Deluxe)", "Ed Sheeran", 200_000))
+    assert !same_album(record("÷ (Deluxe)", "Ed Sheeran", .Album), record("- (Deluxe)", "Ed Sheeran", .Album))
+    assert same_song(song("+ (Remastered 2019)", "Ed Sheeran", 200_000), song("+", "Ed Sheeran", 200_000))
+}

@@ -37,7 +37,7 @@ fn App.picks(a: App, move songs: Vec<u64>) -> Page {
 fn App.choice(a: App, move artists: Vec<bloodbeat.sources.Artist>) -> Page {
     for x in mut artists {
         if !x.cover.is_empty() { continue }
-        for y in a.artists { if y.name == x.name { x.cover = a.albums[y.albums[0]].cover.clone() } }
+        if a.artist_at(x.name) is .Some(i) { x.cover = a.albums[a.artists[i].albums[0]].cover.clone() }
     }
     let p = Page { place: .Library, artists: move artists, list: empty_list() }
     for i in 0..p.artists.len() { p.tiles.push(.FarArtist(i)) }
@@ -63,6 +63,7 @@ fn App.sheet_acts(a: App) -> Vec<Act> {
     let playing = a.held is .None || (p.place is .Queue && a.held == .Some(0))
     if is_cast(a.tracks[of].id) { return if p.place is .Queue && !playing { [Act.Remove] } else { [] } }
     let all = a.leads(of)
+    for k in 0..a.ways().len() { all.push(.From(k)) }
     if playing { return all }
     if p.place is .List(_) | .Queue { all.push(.Remove) }
     if a.save_act() is .Some(save) { all.push(save) }
@@ -171,6 +172,19 @@ fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
     } else {
         let t = a.tracks.view_of()[song]
         let from = if a.playing == .Some(song) { a.from() } else { a.found_at(t.id) }
+        let others = a.ways()
+        let chosen = a.chosen_source(song)
+        // All that have it, including the one playing even though it is not a button.
+        if !others.is_empty() || !chosen.is_empty() {
+            let names: Vec<str> = [a.source_name(t.id)]
+            if !chosen.is_empty() && !names.contains(chosen) { names.push(move chosen) }
+            for o in others {
+                let name = a.source_name(o.copy)
+                if !names.contains(name) { names.push(move name) }
+            }
+            names.retain({ n => !n.is_empty() })
+            from = std.text.join(names, " · ")
+        }
         let said = if from.is_empty() { "" } else { "From $from" }
         if t.ms > 0 { said.push(if said.is_empty() { clock(t.ms) } else { " · ${clock(t.ms)}" }) }
         sheet_head(a, mut v, t.title, t.artist, said, look) { mut v => framed(a, mut v, "cover", .Row, t.cover, CARD_COVER, look.square, look) }
@@ -222,6 +236,7 @@ fn sheet_act(a: App, mut v: ui.View<Msg>, act: Act, song: u64, wide: f32, look: 
     let says: str = match act {
         .Artist => if a.artists_of(song).len() > 1 { "Artists" } else { "Go to ${a.tracks[song].artist}" }
         .Album => "Go to ${a.tracks[song].record}"
+        .From(k) => { let others = a.ways(); if k < others.len() { "Play from ${others[k].says}" } else { name.clone() } }
         .Remove => if p.place is .Queue { "Remove from the queue" } else if p.place is .List(_) { "Remove from this playlist" } else { "Remove" }
         _ => name.clone()
     }
@@ -263,7 +278,7 @@ fn picking(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
             v.stack_ix(r, ui.Box { h: .Fixed(ITEM) }) { mut v =>
                 match p.tiles[r] {
                     .New => sheet_row(mut v, a.kept.left, "row", "New playlist", "", a.width, .To(r), false, look) { mut v => sign_in(mut v, .Plus, ICON_ROW, WHITE) }
-                    .List(x) => sheet_row(mut v, a.kept.left, "row", a.kept.lists[x].name, count(a.kept.lists[x].songs.len(), "song"), a.width, .To(r), false, look) { mut v =>
+                    .List(x) => sheet_row(mut v, a.kept.left, "row", a.kept.lists[x].name, if a.warned == .Some(x) { "Already there · press again to add" } else { count(a.kept.lists[x].songs.len(), "song") }, a.width, .To(r), false, look) { mut v =>
                         v.stack("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v => covers(a, mut v, .Row, a.list_covers(x), COVER, look) }
                     }
                     .FarArtist(x) => sheet_row(mut v, a.kept.left, "row", p.artists[x].name, "", a.width, .To(r), false, look) { mut v => round_cover(a, mut v, p.artists[x].cover, COVER, look) }

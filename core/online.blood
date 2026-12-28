@@ -2,7 +2,6 @@
 namespace bloodbeat.core
 
 const TYPE_NS: u64 = 250_000_000
-const NEAR_MS: u64 = 5000
 
 /// One source's search results, in the order the sources were asked.
 struct SearchBatch {
@@ -27,7 +26,7 @@ enum ToSave { Song(u64), Album(str), Artist(str) }
 fn phone_id(id: str) -> bool { id.starts_with("phone:") }
 
 fn album_shelf(x: bloodbeat.sources.Album) -> Shelf {
-    Shelf { id: x.id.clone(), kind: "album", name: x.title.clone(), by: x.artist.clone(), by_id: x.artist_id.clone(), cover: x.cover.clone(), year: x.year }
+    Shelf { id: x.id.clone(), kind: "album", name: x.title.clone(), by: x.artist.clone(), by_id: x.artist_id.clone(), cover: x.cover.clone(), year: x.year, single: x.kind == .Single }
 }
 
 fn artist_shelf(x: bloodbeat.sources.Artist) -> Shelf { Shelf { id: x.id.clone(), kind: "artist", name: x.name.clone(), cover: x.cover.clone() } }
@@ -73,10 +72,23 @@ fn hears(a: App, q: bloodbeat.sources.Question) -> bool {
 }
 
 fn App.orders(a: App, id: str) -> str {
-    if phone_id(id) || is_cast(id) { return id.clone() }
+    // What he chose to play it from this once.
+    let chosen: Option<bloodbeat.sources.Question> = if a.instead.get_view(id) is .Some(o) { o.ask.clone() } else { .None }
+    if chosen is .None && (phone_id(id) || is_cast(id)) { return id.clone() }
     let song = if a.places.lookup(id) is .Some(i) { a.tracks.view_of()[i].clone() } else { bloodbeat.sources.Song { id: id.clone(), title: "", artist: "" } }
-    let ask = a.sound_asks(song)
-    std.json.encode(bloodbeat.sources.Order { song: move song, ask: move ask })
+    let ask: Vec<bloodbeat.sources.Question> = []
+    let by = ""
+    if chosen is .Some(q) {
+        let of = if q.song is .Some(s) { s.id.clone() } else { "" }
+        let addon = if q.addon is .Some(x) { x.id.clone() } else { "" }
+        by = "${q.source}:$addon:$of"
+        ask.push(move q)
+    } else {
+        for q in a.own_asks(song) { ask.push(q.clone()) }
+        // A catalogue's song has no source of its own: there the first that has it plays. Another is never taken by itself.
+        if catalogue_id(id) { for q in a.named_asks(song) { ask.push(q.clone()) } }
+    }
+    std.json.encode(bloodbeat.sources.Order { song: move song, ask: move ask, by: move by })
 }
 
 /// What the player is given for online songs of a queue it takes up again after the app ended, a line each. By what is
@@ -93,14 +105,12 @@ pub fn orders(kept: str, songs: str) -> str {
     std.text.join(lines, "\n")
 }
 
-/// Whom to ask for the sound of a song that is not on the phone, in that order.
-fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
+/// Whom the player asks by itself for the sound of a song that is not on the phone, in that order.
+fn App.own_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
     let id = song.id
     let all: Vec<bloodbeat.sources.Question> = []
-    // Elsewhere only a recording known by its names is looked for: never another one in its place.
-    let named = !song.title.is_empty() && !song.artist.is_empty()
-    // What the owner has at TorBox goes before what is found, wherever that was.
-    if !a.kept.torbox.is_empty() && (named || id.starts_with("torbox:")) {
+    // What the owner has at TorBox goes before the song's own source.
+    if !a.kept.torbox.is_empty() && ((!song.title.is_empty() && !song.artist.is_empty()) || id.starts_with("torbox:")) {
         all.push(bloodbeat.sources.Question { source: "torbox", what: "stream", song: .Some(song.clone()), key: a.kept.torbox.clone() })
     }
     if a.for_source("stream", id) is .Some(q) {
@@ -110,13 +120,29 @@ fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources
             all.push(move q)
         }
     }
-    if named && a.kept.youtube && !id.starts_with("youtube:") { all.push(bloodbeat.sources.Question { source: "youtube", what: "stream", song: .Some(song.clone()) }) }
+    all
+}
+
+/// Who else can be asked for it, by its names.
+fn App.named_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
+    let id = song.id
+    let all: Vec<bloodbeat.sources.Question> = []
+    // Elsewhere only a recording known by its names is looked for: never another one in its place.
+    if song.title.is_empty() || song.artist.is_empty() { return all }
+    if a.kept.youtube && !id.starts_with("youtube:") { all.push(bloodbeat.sources.Question { source: "youtube", what: "stream", song: .Some(song.clone()) }) }
     let own = if bloodbeat.sources.eclipse.parts(id) is .Some((of, _)) { of } else { "" }
     for x in a.kept.addons {
-        if named && x.on && x.addon.id != own && (x.addon.resolves || (x.addon.isrcs && x.addon.plays && !song.isrc.is_empty())) {
+        if x.on && x.addon.id != own && (x.addon.resolves || (x.addon.isrcs && x.addon.plays && !song.isrc.is_empty())) {
             all.push(bloodbeat.sources.Question { source: "eclipse", what: "stream", song: .Some(song.clone()), addon: .Some(x.addon.clone()) })
         }
     }
+    all
+}
+
+/// Everyone who could be asked for it, by himself or at a press.
+fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
+    let all = a.own_asks(song)
+    for q in a.named_asks(song) { all.push(q.clone()) }
     all
 }
 
@@ -205,26 +231,77 @@ fn name_fit(folded: str, query: str, words: [str]) -> u64 {
     2
 }
 
+/// What of one's own fits the words, the phone's first: what stands for a thing that is also saved from a source.
 fn App.own_hits(a: App, words: [str]) -> bloodbeat.sources.Found {
     let found = bloodbeat.sources.Found {}
-    for i in a.in_library {
-        if word_fit(a.search_words[i], words) { found.songs.push(a.tracks.view_of()[i].clone()) }
+    for phones in [true, false] {
+        for i in a.in_library {
+            if phone_id(a.tracks[i].id) == phones && word_fit(a.search_words[i], words) { found.songs.push(a.tracks.view_of()[i].clone()) }
+        }
     }
-    for x in a.kept.albums {
-        if word_fit(sound_word("${x.title} ${x.artist}"), words) { found.albums.push(x.clone()) }
-    }
+    let covered: Set<u64> = Set.new()
     for x in a.albums {
-        if x.id.is_empty() || a.kept.albums.any({ y => y.id == x.id }) || !word_fit(sound_word("${x.title} ${x.artist}"), words) { continue }
+        if x.id.is_empty() || !word_fit(sound_word("${x.title} ${x.artist}"), words) { continue }
+        // A saved song's album is not a second one beside the phone's.
+        if !phone_id(x.id) && a.records.contains(record_key(x.artist, x.title)) { continue }
+        if a.covered.lookup(x.id) is .Some(k) {
+            if covered.insert(k) { found.albums.push(a.kept.albums.view_of()[k].clone()) }
+            continue
+        }
         found.albums.push(bloodbeat.sources.Album { id: x.id.clone(), title: x.title.clone(), artist: x.artist.clone(), cover: x.cover.clone(), year: x.year })
     }
-    for x in a.kept.artists { if word_fit(sound_word(x.name), words) { found.artists.push(x.clone()) } }
+    for x in a.kept.albums {
+        // What is saved stands beside the phone's record where it does not stand for it.
+        if word_fit(sound_word("${x.title} ${x.artist}"), words) && !found.albums.any({ y => y.id == x.id || (!phone_id(y.id) && same_album(y, x)) }) { found.albums.push(x.clone()) }
+    }
     for x in a.artists {
         if word_fit(sound_word(x.name), words) {
             // Phone artists have no source id; their names open the local page.
             found.artists.push(bloodbeat.sources.Artist { id: "", name: x.name.clone(), cover: a.albums[x.albums[0]].cover.clone() })
         }
     }
+    for x in a.kept.artists { if word_fit(sound_word(x.name), words) { found.artists.push(x.clone()) } }
     found
+}
+
+/// Whether the phone has the record a source calls `x`.
+fn App.on_record(a: App, x: bloodbeat.sources.Album) -> bool {
+    a.records.get_view(record_key(x.artist, x.title)) is .Some(r) && !(x.kind == .Single && r.files >= 4)
+}
+
+/// Whether `x` stands among `them` already: by its id, as a record the phone has, or as another source's.
+fn App.has_record(a: App, them: [bloodbeat.sources.Album], x: bloodbeat.sources.Album) -> bool {
+    let own = if a.on_record(x) && a.records.get_view(record_key(x.artist, x.title)) is .Some(r) { r.id.clone() } else { "" }
+    them.any({ y => y.id == x.id || y.id == own || (!phone_id(y.id) && same_album(y, x)) })
+}
+
+/// The names that one source has two artists of: which of them another's is cannot be told.
+fn two_of_a_name(them: [bloodbeat.sources.Artist]) -> Set<str> {
+    let seen: Set<str> = Set.new()
+    let ids: Set<str> = Set.new()
+    let two: Set<str> = Set.new()
+    for x in them {
+        if x.id.is_empty() || !ids.insert(x.id.clone()) { continue }
+        let word = name_word(x.name)
+        if !seen.insert("${source_of(x.id)}\t$word") { let _ = two.insert(move word) }
+    }
+    two
+}
+
+/// One row for each artist. The phone's, whose id is empty, stand for a source's of the same name; where a source has two of
+/// the name, every one of that name has its row.
+fn one_of_each(them: [bloodbeat.sources.Artist]) -> Vec<bloodbeat.sources.Artist> {
+    let two = two_of_a_name(them)
+    let taken: Set<str> = Set.new()
+    let ids: Set<str> = Set.new()
+    let out: Vec<bloodbeat.sources.Artist> = []
+    for x in them {
+        if !x.id.is_empty() && !ids.insert(x.id.clone()) { continue }
+        let word = name_word(x.name)
+        let new = taken.insert(word.clone())
+        if x.id.is_empty() || new || two.contains(word) || nobody(word) { out.push(x.clone()) }
+    }
+    out
 }
 
 fn App.clear_search(mut a: App) {
@@ -335,31 +412,53 @@ fn append_hits(mut to: bloodbeat.sources.Found, from: bloodbeat.sources.Found) {
     for x in from.lists { to.lists.push(x.clone()) }
 }
 
-/// Equal recording numbers win; otherwise the names and length must agree.
-fn recordings(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {
-    if !a.isrc.is_empty() && !b.isrc.is_empty() { return a.isrc == b.isrc }
-    a.ms == 0 || b.ms == 0 || std.num.max<u64>(a.ms, b.ms) - std.num.min<u64>(a.ms, b.ms) <= NEAR_MS
+/// The found songs as they are put together: each once, however many copies of it there are.
+struct Merged {
+    /// Those that stand, and each one's title and artist as they are compared with the words.
+    songs: Vec<bloodbeat.sources.Song> = []
+    folded: Vec<(str, str)> = []
+    ids: Set<str> = Set.new()
+    codes: Set<str> = Set.new()
+    /// The places in `songs` of those of one `song_key`; the copies each has besides itself.
+    names: Map<str, Vec<u64>> = Map.new()
+    copies: Map<u64, Vec<bloodbeat.sources.Song>> = Map.new()
+    /// The names that songs of different lengths go by, among all there is to put together.
+    split: Set<str> = Set.new()
 }
 
-/// Adds what of `songs` is not there yet. `folded` has each one's title and artist as they are compared.
-fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut folded: Vec<(str, str)>, mut ids: Set<str>, mut codes: Set<str>, mut names: Map<str, Vec<u64>>, songs: Vec<bloodbeat.sources.Song>) {
-    for s in songs {
-        if s.id.is_empty() || !ids.insert(s.id.clone()) || (!s.isrc.is_empty() && codes.contains(s.isrc)) { continue }
-        let title = sound_word(s.title)
-        let artist = sound_word(s.artist)
-        let name = name_key(title, artist)
-        let same = false
-        if names.get_view(name) is .Some(at) {
-            for k in 0..at.len() { if recordings(s, out.view_of()[at[k]]) { same = true; break } }
+/// Adds what of `songs` is not there yet; `keys` are their `song_key`s.
+fn Merged.take(mut m: Merged, songs: [bloodbeat.sources.Song], keys: [str]) {
+    for i in 0..songs.len() {
+        let s = songs[i]
+        if s.id.is_empty() || !m.ids.insert(s.id.clone()) || (!s.isrc.is_empty() && m.codes.contains(s.isrc)) { continue }
+        if !s.isrc.is_empty() { let _ = m.codes.insert(s.isrc.clone()) }
+        let apart = m.split.contains(keys[i])
+        let row: Option<u64> = .None
+        if m.names.get_view(keys[i]) is .Some(at) {
+            for k in 0..at.len() {
+                if !fits(m.songs.view_of()[at[k]], s, apart) { continue }
+                if m.copies.get_view(at[k]) is .Some(more) && more.any({ x => !fits(x, s, apart) }) { continue }
+                row = .Some(at[k])
+                break
+            }
         }
-        if same { continue }
-        if !s.isrc.is_empty() { let _ = codes.insert(s.isrc.clone()) }
-        let at = names.remove(name) ?? []
-        at.push(out.len())
-        names.insert(move name, move at)
-        folded.push((move title, move artist))
-        out.push(s.clone())
+        if row is .Some(r) {
+            let more = m.copies.remove(r) ?? []
+            more.push(s.clone())
+            m.copies.insert(r, move more)
+            continue
+        }
+        let at = m.names.remove(keys[i]) ?? []
+        at.push(m.songs.len())
+        m.names.insert(keys[i].clone(), move at)
+        m.folded.push((sound_word(s.title), sound_word(s.artist)))
+        m.songs.push(s.clone())
     }
+}
+
+/// The `song_key`s of `songs`: of those met before, the ones made then.
+fn App.keys_of(a: App, songs: [bloodbeat.sources.Song]) -> Vec<str> {
+    [if a.places.lookup(s.id) is .Some(i) { a.song_keys[i].clone() } else { song_key(s) } for s in songs]
 }
 
 /// Puts together what is one's own and what the sources found, in order. `more`: only further songs of a source came.
@@ -370,24 +469,40 @@ fn App.merge_hits(mut a: App, more: bool) {
     // Signs alone would be in every name.
     let own = if query.is_empty() { bloodbeat.sources.Found {} } else { a.own_hits(words) }
     let out = bloodbeat.sources.Found {}
-    let ids: Set<str> = Set.new()
-    let codes: Set<str> = Set.new()
-    let names: Map<str, Vec<u64>> = Map.new()
-    let folded: Vec<(str, str)> = []
-    merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, own.songs)
+    // All the lists of songs, in the order they are put together: the group rule needs every length before any joins.
+    let lists: Vec<(Vec<bloodbeat.sources.Song>, Vec<str>)> = []
+    let keys = a.keys_of(own.songs)
+    lists.push((own.songs.clone(), move keys))
     // What stands already is not given up for another source's copy of it that comes later.
-    if more { merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, a.hits.songs) }
+    if more {
+        let keys = a.keys_of(a.hits.songs)
+        lists.push((a.hits.songs.clone(), move keys))
+    }
     out.albums = own.albums.clone()
-    out.artists = own.artists.clone()
+    let artists = own.artists.clone()
     for batch in a.batches {
         // Of one that is off, only what another that is on can play or open.
         let on = a.batch_on(batch)
         if on && !batch.more.is_empty() && out.more.is_empty() { out.more = batch.more.clone() }
-        merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, [s.clone() for s in batch.found.songs if on || (a.places.lookup(s.id) is .Some(i) && a.playable(i))])
-        for x in batch.found.albums { if (on || a.opens("album", x.id)) && !out.albums.any({ y => y.id == x.id }) { out.albums.push(x.clone()) } }
-        for x in batch.found.artists { if (on || (!x.id.is_empty() && a.opens("artist", x.id))) && !out.artists.any({ y => y.id == x.id }) { out.artists.push(x.clone()) } }
+        let songs = [s.clone() for s in batch.found.songs if on || (a.places.lookup(s.id) is .Some(i) && a.playable(i))]
+        let keys = a.keys_of(songs)
+        lists.push((move songs, move keys))
+        // Two that a source has under one name each have their row, whatever the phone has of that name.
+        let twice = twice_written(batch.found.albums)
+        for x in batch.found.albums {
+            let new = if twice.contains(written(x)) { !out.albums.any({ y => y.id == x.id }) } else { !a.has_record(out.albums, x) }
+            if (on || a.opens("album", x.id)) && new { out.albums.push(x.clone()) }
+        }
+        for x in batch.found.artists { if on || (!x.id.is_empty() && a.opens("artist", x.id)) { artists.push(x.clone()) } }
         for x in batch.found.lists { if (on || a.opens("list", x.id)) && !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
     }
+    let merged = Merged {}
+    let ends: Map<str, (u64, u64)> = Map.new()
+    for l in lists { for i in 0..l.0.len() { measure(mut ends, mut merged.split, l.1[i], l.0[i].ms) } }
+    for l in lists { merged.take(l.0, l.1) }
+    out.songs = std.mem.take(mut merged.songs)
+    let folded = std.mem.take(mut merged.folded)
+    out.artists = one_of_each(artists)
     a.hits = move out
     a.rank(folded, old, more)
 }
@@ -472,6 +587,8 @@ fn App.receive_shelf(mut a: App, q: bloodbeat.sources.Question, answer: bloodbea
                 s.by_id = prefer(s.by_id, x.artist_id)
                 s.cover = prefer(s.cover, x.cover)
                 if x.year > 0 { s.year = x.year }
+                // Opened from a song or a row that did not say.
+                s.single = x.kind == .Single
                 break
             }
         } else if s.kind == "artist" {
@@ -622,10 +739,7 @@ fn App.whole_songs(a: App, key: str) -> Vec<u64> {
 
 /// The owner's songs under this artist's name.
 fn App.songs_by(a: App, name: str) -> Vec<u64> {
-    let who = sound_word(name)
-    for x in a.artists { if x.name == name { return x.songs.clone() } }
-    for x in a.artists { if sound_word(x.name) == who { return x.songs.clone() } }
-    []
+    if a.artist_at(name) is .Some(i) { a.artists[i].songs.clone() } else { [] }
 }
 
 /// The owner's songs of the album called `title` by `by`, in any edition.
@@ -654,28 +768,6 @@ fn App.placed(a: App, move theirs: Vec<u64>, move own: Vec<u64>) -> Vec<u64> {
     }
     for i in own { if !used.contains(i) && !theirs.contains(i) { theirs.push(i) } }
     theirs
-}
-
-/// An artist's songs: the owner's first, so that they do not move when the others come, then those he has not.
-fn App.topped(a: App, move own: Vec<u64>, move theirs: Vec<u64>) -> Vec<u64> {
-    if theirs.is_empty() { return own }
-    // The lengths of those of one title.
-    let had: Map<str, Vec<u64>> = Map.new()
-    let out: Vec<u64> = []
-    for n in 0..own.len() + theirs.len() {
-        let i = if n < own.len() { own[n] } else { theirs[n - own.len()] }
-        if i == GONE { continue }
-        let t = a.tracks.view_of()[i]
-        let title = bloodbeat.sources.lrclib.titled(t.title)
-        let lengths = had.remove(title) ?? []
-        // All of his own stay, two of one title too.
-        if n < own.len() || !lengths.any({ ms => bloodbeat.sources.deezer.near(ms, t.ms) }) {
-            out.push(i)
-            lengths.push(t.ms)
-        }
-        had.insert(move title, move lengths)
-    }
-    out
 }
 
 /// Asks Deezer once about an album whose songs are there. The last twenty answers are kept, and no longer.
@@ -829,6 +921,7 @@ fn App.to_who(mut a: App, who: Who) {
         .Song(i) => if i < p.songs.len() && p.songs[i] != GONE { .Some(p.songs[i]) } else { .None }
         .Recent(x) => {
             let found = if a.kept.lately[x].kind == "song" { a.find(late_song(a.kept.lately.view_of()[x])) } else { GONE }
+            let found = if found == GONE { GONE } else { a.stands(found) }
             if found == GONE { .None } else { .Some(found) }
         }
         _ => .None
@@ -889,7 +982,7 @@ fn App.named_by(a: App, text: str, id: str, artists: [bloodbeat.sources.Artist])
 }
 
 /// Whether the library has an artist of just this name.
-fn App.knows(a: App, name: str) -> bool { a.artists.any({ x => x.name == name }) || a.kept.artists.any({ x => x.name == name }) }
+fn App.knows(a: App, name: str) -> bool { a.artist_at(name) is .Some(_) || a.kept.artists.any({ x => same_name(x.name, name) }) }
 
 /// The text taken apart where it surely names several: at `;` and at `feat.`, `ft.` or `featuring` between words.
 fn surely(text: str) -> Vec<str> {
@@ -921,7 +1014,8 @@ fn App.to_named(mut a: App, x: bloodbeat.sources.Artist) {
     a.shut_now()
     let name = x.name.clone()
     let phone = a.phone_count
-    if a.artists.any({ y => y.name == name && y.songs.any({ s => s < phone }) }) { return a.go(.Artist(name)) }
+    let own = a.artist_at(name)
+    if own is .Some(i) && a.artists[i].songs.any({ s => s < phone }) { return a.go(.Artist(a.artists[i].name.clone())) }
     if !x.id.is_empty() {
         let s = Shelf { id: x.id.clone(), kind: "artist", name, cover: x.cover.clone() }
         return a.open_shelf(move s)
@@ -930,7 +1024,7 @@ fn App.to_named(mut a: App, x: bloodbeat.sources.Artist) {
         let n = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: name.clone() })
         if a.artist_question is .Some(old) { let _ = a.questions.remove(old) }
         a.artist_question = .Some(n)
-    } else if a.artists.any({ y => y.name == name }) { a.go(.Artist(name)) }
+    } else if own is .Some(i) { a.go(.Artist(a.artists[i].name.clone())) }
     else { a.failed("No page for $name") }
 }
 
@@ -1123,7 +1217,8 @@ fn App.save_target(a: App) -> Option<ToSave> {
     let .Some(i) = a.held else { return .None }
     if p.place is .Settings || i >= p.songs.len() { return .None }
     let song = p.songs[i]
-    if song != GONE && !phone_id(a.tracks[song].id) && !is_cast(a.tracks[song].id) { .Some(ToSave.Song(song)) } else { .None }
+    // A file of the phone has it only where a copy is saved, which is then to be taken out.
+    if song != GONE && !is_cast(a.tracks[song].id) && (!phone_id(a.tracks[song].id) || a.is_saved(.Song(song))) { .Some(ToSave.Song(song)) } else { .None }
 }
 
 /// What the page's own Save saves: an album or an artist at a source.
@@ -1139,10 +1234,36 @@ fn App.target_at(a: App, place: Place) -> Option<ToSave> {
 
 fn App.is_saved(a: App, item: ToSave) -> bool {
     match item {
-        .Song(i) => a.kept.songs.any({ x => x.id == a.tracks[i].id })
-        .Album(id) => a.kept.albums.any({ x => x.id == id })
-        .Artist(id) => a.kept.artists.any({ x => x.id == id })
+        .Song(i) => a.saved_once.contains(a.stands(i)) || a.kept.songs.any({ x => x.id == a.tracks[i].id })
+        // Asked at every frame of a source's page: by what was gathered, nothing saved is folded again.
+        .Album(id) => a.kept.albums.any({ x => x.id == id }) || a.saved_elsewhere(id)
+        .Artist(id) => a.kept.artists.any({ x => x.id == id }) || a.saved_elsewhere(id)
     }
+}
+
+/// Whether another source's copy of the album or artist at `id` is saved.
+fn App.saved_elsewhere(a: App, id: str) -> bool {
+    let .Some(s) = a.shelves.get_view(id) else { return false }
+    let from = source_of(id)
+    if s.kind == "album" {
+        let .Some(key) = named_record_key(s.by, s.name) else { return false }
+        a.saved_records.get_view(key) is .Some(them) && them.any({ x => x.0 != from && x.1 == s.single })
+    } else {
+        let word = name_word(s.name)
+        !nobody(word) && a.saved_names.get_view(word) is .Some(them) && them.any({ x => x != from })
+    }
+}
+
+/// Whether the saved `x` is the album at `id`: that one, or another source's copy of it.
+fn App.saved_as_album(a: App, x: bloodbeat.sources.Album, id: str) -> bool {
+    if x.id == id { return true }
+    let .Some(s) = a.shelves.get_view(id) else { return false }
+    source_of(x.id) != source_of(id) && (x.kind == .Single) == s.single &&
+        named_record_key(s.by, s.name) is .Some(key) && key == record_key(x.artist, x.title)
+}
+
+fn App.saved_as_artist(a: App, x: bloodbeat.sources.Artist, id: str) -> bool {
+    x.id == id || (a.shelves.get_view(id) is .Some(s) && same_act(x, bloodbeat.sources.Artist { id: id.clone(), name: s.name.clone() }))
 }
 
 fn App.save_act(a: App) -> Option<Act> {
@@ -1165,20 +1286,34 @@ fn App.save(mut a: App, item: ToSave) {
     match item {
         .Song(i) => {
             let song = a.tracks.view_of()[i].clone()
-            if saved { a.kept.songs.retain({ x => x.id != song.id }) } else {
+            if saved {
+                // Every saved copy goes.
+                let one = a.stands(i)
+                let copies: Set<str> = Set.new()
+                for x in a.kept.songs { if a.places.lookup(x.id) is .Some(j) && a.stands(j) == one { let _ = copies.insert(x.id.clone()) } }
+                a.kept.songs.retain({ x => x.id != song.id && !copies.contains(x.id) })
+            } else {
                 // The address of its sound does not hold and may carry a key: it is asked for again.
                 song.url = ""
                 to_front(mut a.kept.songs, move song)
             }
         }
         .Album(id) => {
-            if saved { a.kept.albums.retain({ x => x.id != id }) }
+            if saved {
+                let copies: Set<str> = Set.new()
+                for x in a.kept.albums { if a.saved_as_album(x, id) { let _ = copies.insert(x.id.clone()) } }
+                a.kept.albums.retain({ x => !copies.contains(x.id) })
+            }
             else if a.shelves.get_view(id) is .Some(s) {
-                to_front(mut a.kept.albums, bloodbeat.sources.Album { id: id.clone(), title: s.name.clone(), artist: s.by.clone(), artist_id: s.by_id.clone(), cover: s.cover.clone(), year: s.year, added: a.today })
+                to_front(mut a.kept.albums, bloodbeat.sources.Album { id: id.clone(), title: s.name.clone(), artist: s.by.clone(), artist_id: s.by_id.clone(), cover: s.cover.clone(), year: s.year, kind: if s.single { .Single } else { .Album }, added: a.today })
             }
         }
         .Artist(id) => {
-            if saved { a.kept.artists.retain({ x => x.id != id }) }
+            if saved {
+                let copies: Set<str> = Set.new()
+                for x in a.kept.artists { if a.saved_as_artist(x, id) { let _ = copies.insert(x.id.clone()) } }
+                a.kept.artists.retain({ x => !copies.contains(x.id) })
+            }
             else if a.shelves.get_view(id) is .Some(s) {
                 to_front(mut a.kept.artists, bloodbeat.sources.Artist { id: id.clone(), name: s.name.clone(), cover: s.cover.clone(), added: a.today })
             }

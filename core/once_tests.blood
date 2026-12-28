@@ -1,0 +1,464 @@
+namespace bloodbeat.core
+
+/// A phone with "Teardrop" and "Hunter", and saved: "Teardrop" from two sources, "Jóga" from two sources.
+fn twice() -> App fails { std.json.Bad } {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000), own(2, "Hunter", "Björk", 250_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:j", "Joga", "Bjork", 300_000),
+        far("youtube:t", "Teardrop", "Massive Attack", 331_000), far("eclipse:shop:j", "Jóga", "Björk", 301_000), far("eclipse:shop:t", "Teardrop", "Massive Attack", 329_000)] }))
+    a
+}
+
+fn named(a: App, songs: [u64]) -> Vec<str> { [a.tracks[i].id.clone() for i in songs] }
+
+test "Songs and Saved show each song once, the phone's copy where there is one" {
+    let a = twice()?
+    does(mut a, .Part(.Songs))
+    assert named(a, a.pages[top(a)].songs) == ["youtube:j", "phone:1", "phone:2"] || named(a, a.pages[top(a)].songs) == ["youtube:j", "phone:2", "phone:1"]
+    a.go(.Saved)
+    assert named(a, a.pages[top(a)].songs) == ["youtube:j", "phone:1"]
+    // Their album pages keep every file.
+    a.go(.Album("phone:1"))
+    assert named(a, a.pages[top(a)].songs) == ["phone:1"]
+}
+
+test "a song saved from anywhere reads saved, and taking it out takes every saved copy, which one Undo returns" {
+    let a = twice()?
+    does(mut a, .Do(.Search))
+    seek(mut a, "joga")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:other", "Jóga", "Björk", 299_000)] })
+    let other = a.places.lookup("youtube:other") ?? GONE
+    assert a.is_saved(.Song(a.places.lookup("eclipse:shop:j") ?? GONE))
+    assert other != GONE && a.is_saved(.Song(other))
+    a.save(.Song(a.places.lookup("eclipse:shop:j") ?? GONE))
+    assert [s.id.clone() for s in a.kept.songs] == ["youtube:t", "eclipse:shop:t"]
+    assert !a.is_saved(.Song(other))
+    does(mut a, .Undo)
+    assert a.kept.songs.len() == 4
+}
+
+test "a phone song with a saved copy reads Saved in its sheet, and pressing that takes the saved copies out" {
+    let a = twice()?
+    does(mut a, .Part(.Songs))
+    let i: u64 = 0
+    while a.tracks[a.pages[top(a)].songs[i]].id != "phone:1" { i += 1 }
+    options(mut a, i)
+    assert a.sheet_acts().contains(Act.Saved)
+    does(mut a, .Do(.Saved))
+    assert [s.id.clone() for s in a.kept.songs] == ["youtube:j", "eclipse:shop:j"]
+}
+
+test "what was played from two sources has one row of Recent, and its cross takes both" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Teardrop", "Massive Attack", 330_000), far("eclipse:shop:t", "Teardrop", "Massive Attack", 329_000)], lately: [
+        Late { kind: "song", id: "youtube:t", name: "Teardrop", by: "Massive Attack" }, Late { kind: "album", id: "youtube:A", name: "Mezzanine", by: "Massive Attack" },
+        Late { kind: "song", id: "eclipse:shop:t", name: "Teardrop", by: "Massive Attack" }, Late { kind: "album", id: "eclipse:shop:A", name: "Mezzanine", by: "Massive Attack" }] }))
+    does(mut a, .Do(.Search))
+    let shown = a.recents()
+    assert shown.len() == 2 && shown[0].0 == 0 && shown[1].0 == 1
+    a.unrecent(0)
+    assert [x.id.clone() for x in a.kept.lately] == ["youtube:A"]
+}
+
+test "an artist's page has each popular song and each album once, a deluxe one by itself, and no saved twin among his own" {
+    let song = own(1, "Teardrop", "Massive Attack", 180_000)
+    song.record = "Mezzanine (Deluxe)"
+    let a = holding([song])?
+    let twin = far("eclipse:shop:t", "Teardrop", "Massive Attack", 181_000)
+    twin.record = "Mezzanine (Deluxe)"
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [twin] }))
+    a.go(.Artist("Massive Attack"))
+    let again = listing(12, "Angel - 2019 Remaster", "Massive Attack")
+    again.record = "Collected"
+    answer(mut a, asked(a, "deezer", "works"), bloodbeat.sources.Found {
+        songs: [listing(10, "Teardrop", "Massive Attack"), listing(11, "Angel", "Massive Attack"), move again, listing(13, "Angel (Live)", "Massive Attack")],
+        albums: [bloodbeat.sources.Album { id: "deezer:1", title: "Mezzanine", artist: "Massive Attack", year: 1998 }, bloodbeat.sources.Album { id: "deezer:2", title: "Mezzanine (2019 Remaster)", artist: "Massive Attack", year: 2019 }] })
+    assert on_page(a, top(a)) == ["phone:1", "deezer:11", "deezer:13"]
+    does(mut a, .Piece(.Yours))
+    assert on_page(a, top(a)) == ["phone:1"]
+    does(mut a, .Piece(.Albums))
+    let p = a.pages.view_of()[top(a)]
+    // The catalogue's plain album, and the phone's deluxe one.
+    assert p.albums.len() == 1 && p.tiles.len() == 2 && p.tiles.any({ t => t is .FarAlbum(_) }) && p.tiles.any({ t => t is .Album(_) })
+}
+
+fn finds(id: str) -> Source { Source { addon: finder(id) } }
+
+test "the player asks TorBox and the song's own source by itself, and a catalogue's song whoever has it" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, torbox: "k", addons: [finds("shop")], songs: [far("youtube:t", "Teardrop", "Massive Attack", 330_000), far("deezer:7", "Angel", "Massive Attack", 380_000)] }))
+    assert sources_of(a, "youtube:t")? == ["torbox", "youtube"]
+    assert sources_of(a, "deezer:7")? == ["torbox", "youtube", "eclipse"]
+}
+
+test "a song that would not play stays stopped and its card offers each other way, one press each" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, addons: [finds("shop")], songs: [far("eclipse:box:t", "Teardrop", "Massive Attack", 330_000)] }))
+    a.go(.Saved)
+    does(mut a, .Song(0))
+    a.wishes.clear()
+    a.silent("eclipse:box:t")
+    // Nothing was asked by itself.
+    assert a.wishes.is_empty() && a.card_words().0 == "Could not play"
+    assert a.undo is .Some(u) && u.other is .Some(o) && o.says == "YouTube Music"
+    does(mut a, .Offered)
+    assert sources_of(a, "eclipse:box:t")? == ["youtube"] && a.wishes.any({ w => w is .Start(0) })
+    a.silent("eclipse:box:t")
+    assert a.undo is .Some(u) && u.other is .Some(o) && o.says == "shop"
+    does(mut a, .Offered)
+    assert sources_of(a, "eclipse:box:t")? == ["eclipse"]
+    // Nothing is left to offer, and a new queue forgets what was chosen.
+    a.silent("eclipse:box:t")
+    assert a.undo is .Some(u) && u.other is .None
+    a.start([a.places.lookup("eclipse:box:t") ?? GONE], 0)
+    assert sources_of(a, "eclipse:box:t")?.is_empty()
+}
+
+test "a song's sheet names the sources that have it and plays from the one pressed" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Teardrop", "Massive Attack", 331_000)] }))
+    does(mut a, .Part(.Songs))
+    options(mut a, 0)
+    assert a.ways().len() == 1 && a.sheet_acts().contains(Act.From(0))
+    does(mut a, .Do(.From(0)))
+    // The player still knows it as the song of the queue.
+    assert a.queue == ["phone:1"] && sources_of(a, "phone:1")? == ["youtube"] && a.line_for("phone:1").contains("\"id\":\"phone:1\"")
+    // Where it plays from is not the phone's folder.
+    a.folder = "Music"
+    assert a.from() == a.source
+    // And back to the file, from the queue.
+    a.go(.Queue)
+    options(mut a, 0)
+    assert [o.says.clone() for o in a.ways()] == ["this phone"]
+    does(mut a, .Do(.From(0)))
+    assert a.queue == ["phone:1"] && a.line_for("phone:1") == "phone:1"
+}
+
+test "a reattached screen offers the phone file and labels the remote sound correctly" {
+    let phone = own(1, "Rising Edge", "Square Wave Sisters", 35_000)
+    let a = holding([phone.clone()])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Rising Edge", "Square Wave Sisters", 35_000)] }))
+    a.folder = "Fixture phone folder"
+    a.queued(std.json.encode<Queued>(Queued { queue: ["phone:1"], songs: [phone] }))?
+    a.now(Now { id: "phone:1", at: 0, ms: 2_000, length: 35_000, on: true, last: true, source: "YouTube Music" })
+    assert a.from() == "YouTube Music" && !a.from_phone()
+    a.go(.Queue)
+    options(mut a, 0)
+    assert [o.says.clone() for o in a.ways()] == ["this phone"]
+    does(mut a, .Do(.From(0)))
+    a.now(Now { id: "phone:1", at: 0, ms: 0, length: 35_000, on: true, last: true })
+    assert a.from() == "Fixture phone folder" && a.from_phone()
+}
+
+test "a song without a length joins none where songs of its name have different lengths" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("eclipse:shop:x", "Song", "A", 0), far("youtube:s", "Song", "A", 180_000), far("youtube:l", "Song", "A", 300_000)] }))
+    does(mut a, .Part(.Songs))
+    assert a.pages[top(a)].songs.len() == 3
+}
+
+/// How many rows of each kind Search shows.
+fn found_rows(a: App, sort: Sort) -> u64 {
+    let n: u64 = 0
+    for h in a.ranked { if h.sort == sort { n += 1 } }
+    n
+}
+
+test "where a source has two of one name, each of that name has its row" {
+    let a = holding([own(1, "Lithium", "Nirvana", 250_000)])?
+    settled(mut a, true, "", [Source { addon: addon("shop") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "nirvana")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UC1", name: "Nirvana" }, bloodbeat.sources.Artist { id: "youtube:UC2", name: "Nirvana" }] })
+    answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "eclipse:shop:n", name: "Nirvana" }] })
+    later(mut a, 2_000)
+    assert found_rows(a, .Artist) == 4
+}
+
+fn saved_album(id: str, title: str, artist: str) -> bloodbeat.sources.Album { bloodbeat.sources.Album { id: id.clone(), title: title.clone(), artist: artist.clone() } }
+
+test "saving and unsaving albums with no known artist leaves other sources alone" {
+    for who in ["Various Artists", "Unknown Artist", ""] {
+        let a = holding([])?
+        let first = saved_album("youtube:hits", "Greatest Hits", who)
+        let second = saved_album("eclipse:shop:hits", "Greatest Hits", who)
+        let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [first.clone()] }))
+        a.open_shelf(album_shelf(second))
+        assert !a.is_saved(.Album(second.id.clone()))
+        a.save(.Album(second.id.clone()))
+        does(mut a, .Do(.Search))
+        seek(mut a, "greatest hits")
+        assert found_rows(a, .Album) == 2
+        a.open_shelf(album_shelf(second))
+        a.save(.Album(second.id.clone()))
+        assert [x.id.clone() for x in a.kept.albums] == [first.id.clone()]
+    }
+}
+
+test "a saved album with a track on the phone stays in Library and Search, with the file in its place" {
+    let song = own(1, "Teardrop", "Massive Attack", 330_000)
+    song.record = "Mezzanine"
+    let a = holding([song])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [saved_album("youtube:M", "Mezzanine", "Massive Attack")] }))
+    does(mut a, .Part(.Albums))
+    let p = a.pages.view_of()[top(a)]
+    assert p.albums.len() == 1 && p.tiles.any({ t => t is .FarAlbum(_) }) && !p.tiles.any({ t => t is .Album(_) })
+    // It has the phone's sign.
+    assert a.thing_under(p, .FarAlbum(0), false).1
+    does(mut a, .Do(.Search))
+    seek(mut a, "mezzanine")
+    assert found_rows(a, .Album) == 1 && a.hits.albums[0].id == "youtube:M"
+}
+
+test "a saved single keeps its kind, and stands beside the phone's album of its name" {
+    let tracks: Vec<bloodbeat.sources.Song> = []
+    for n in 1..5 {
+        let song = own(n, "Track $n", "Massive Attack", 200_000)
+        song.record = "Teardrop"
+        song.album = "phone:al"
+        tracks.push(move song)
+    }
+    let a = holding(tracks)?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true }))
+    a.open_shelf(album_shelf(bloodbeat.sources.Album { id: "youtube:S", title: "Teardrop", artist: "Massive Attack", kind: .Single }))
+    a.save(.Album("youtube:S"))
+    assert a.kept.albums.len() == 1 && a.kept.albums[0].kind == .Single
+    a.open_shelf(album_shelf(saved_album("youtube:A", "Teardrop", "Massive Attack")))
+    assert !a.is_saved(.Album("youtube:A"))
+}
+
+test "a record of the phone stands once in Search though a song of it is saved too" {
+    let song = own(1, "Teardrop", "Massive Attack", 330_000)
+    song.record = "Mezzanine"
+    let a = holding([song])?
+    let other = far("youtube:angel", "Angel", "Massive Attack", 380_000)
+    other.record = "Mezzanine"
+    other.album = "youtube:M"
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [other] }))
+    does(mut a, .Do(.Search))
+    seek(mut a, "mezzanine")
+    assert found_rows(a, .Album) == 1
+}
+
+test "an artist's page under another writing of his name has his songs" {
+    let a = holding([own(1, "Nightswimming", "R.E.M.", 250_000)])?
+    assert a.songs_by("REM").len() == 1
+}
+
+fn order_of(a: App, id: str) -> bloodbeat.sources.Order fails { std.json.Bad } { std.json.decode<bloodbeat.sources.Order>(a.line_for(id))? }
+
+test "what the player keeps of a chosen source's sound is not another's" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Teardrop", "Massive Attack", 331_000), far("youtube:o", "Angel", "Massive Attack", 380_000)] }))
+    assert order_of(a, "youtube:t")?.by == ""
+    does(mut a, .Part(.Songs))
+    options(mut a, 1)
+    does(mut a, .Do(.From(0)))
+    assert order_of(a, "phone:1")?.by != ""
+}
+
+test "an episode that would not play is offered from nowhere" {
+    let a = casting("Show")?
+    a.kept.youtube = true
+    assert a.next_way("cast:Show/Ep 9") is .None
+}
+
+test "a song of Search played from another source plays alone" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000), own(2, "Teardrop Two", "Massive Attack", 200_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Teardrop", "Massive Attack", 331_000)] }))
+    does(mut a, .Do(.Search))
+    seek(mut a, "teardrop")
+    options(mut a, 0)
+    does(mut a, .Do(.From(0)))
+    assert a.queue == ["phone:1"]
+}
+
+test "the card's offer for a song the queue still holds does not end the queue" {
+    let a = holding(made(1, 3))?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true }))
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(0))
+    let first = a.queue[0].clone()
+    a.silent(first)
+    a.jump(1)
+    does(mut a, .Offered)
+    assert a.queue.len() == 3 && a.at == 0
+}
+
+test "another file of the phone is a way too, and no way is without a name" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000), own(2, "Teardrop", "Massive Attack", 330_000)])?
+    a.tracks[1].record = a.tracks[0].record.clone()
+    let i = a.places.lookup("phone:1") ?? GONE
+    assert a.others(i).any({ o => o.copy == "phone:2" })
+    let b = holding([])?
+    let _ = b.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("deezer:7", "Angel", "Massive Attack", 380_000), far("youtube:a", "Angel", "Massive Attack", 380_000)] }))
+    b.go(.Saved)
+    does(mut b, .Song(0))
+    options(mut b, 0)
+    does(mut b, .Do(.From(0)))
+    assert b.ways().all({ o => !o.says.is_empty() })
+}
+
+test "Add to list says a song is already there from another source, and a second press adds it" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, next: 2, lists: [Playlist { id: 1, name: "Mix", songs: [Entry { id: "youtube:t", title: "Teardrop", artist: "Massive Attack", ms: 331_000 }] }] }))
+    does(mut a, .Part(.Songs))
+    options(mut a, 0)
+    does(mut a, .Do(.AddTo))
+    later(mut a, 320)
+    does(mut a, .To(0))
+    assert a.kept.lists[0].songs.len() == 1 && a.picking is .Some(_) && a.warned == .Some(0)
+    does(mut a, .To(0))
+    assert a.kept.lists[0].songs.len() == 2 && a.picking is .None
+}
+
+test "Search and an artist's songs keep the group rule too: one without a length joins none of two lengths" {
+    let a = holding([])?
+    settled(mut a, true, "", [Source { addon: addon("shop") }])
+    does(mut a, .Do(.Search))
+    seek(mut a, "song")
+    answer(mut a, asked(a, "eclipse", "search"), bloodbeat.sources.Found { songs: [far("eclipse:shop:x", "Song", "A", 0)] })
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:s", "Song", "A", 180_000), far("youtube:l", "Song", "A", 300_000)] })
+    later(mut a, 2_000)
+    assert found_rows(a, .Song) == 3
+    let them = [a.meet(far("eclipse:shop:x", "Song", "A", 0)), a.meet(far("youtube:s", "Song", "A", 180_000)), a.meet(far("youtube:l", "Song", "A", 300_000))]
+    assert a.each_once(them).len() == 3
+}
+
+test "an album or an artist saved from one source reads saved at another" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [saved_album("youtube:M", "Mezzanine", "Massive Attack")], artists: [bloodbeat.sources.Artist { id: "youtube:UCm", name: "Massive Attack" }] }))
+    a.open_shelf(album_shelf(saved_album("eclipse:shop:M", "Mezzanine", "Massive Attack")))
+    a.open_shelf(artist_shelf(bloodbeat.sources.Artist { id: "eclipse:shop:m", name: "massive attack" }))
+    assert a.is_saved(.Album("eclipse:shop:M")) && a.is_saved(.Artist("eclipse:shop:m"))
+    a.save(.Artist("eclipse:shop:m"))
+    assert a.kept.artists.is_empty()
+}
+
+fn on_record_of(n: u64, title: str, artist: str, record: str) -> bloodbeat.sources.Song {
+    let s = own(n, title, artist, 200_000)
+    s.album = "phone:al"
+    s.record = record.clone()
+    s
+}
+
+test "one saved album stands once for two folders without hiding another edition or a file" {
+    let rose = on_record_of(1, "Rising Edge", "Square Wave Sisters", "Duty Cycle")
+    let fell = on_record_of(2, "Falling Edge", "Square Wave Sisters", "Duty Cycle")
+    rose.album = "phone:first"
+    rose.year = 1994
+    fell.album = "phone:second"
+    fell.year = 1994
+    let a = holding([rose, fell])?
+    let saved = saved_album("youtube:D", "Duty Cycle", "Square Wave Sisters")
+    saved.year = 2025
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [saved.clone()] }))
+    does(mut a, .Do(.Search))
+    seek(mut a, "duty cycle")
+    assert found_rows(a, .Album) == 1 && a.hits.albums[0].id == "youtube:D"
+    a.go(.Artist("Square Wave Sisters"))
+    does(mut a, .Piece(.Albums))
+    let p = a.pages.view_of()[top(a)]
+    assert [p.albums[k].id.clone() for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))] == ["youtube:D"]
+    let catalog = saved_album("deezer:current", "Duty Cycle", "Square Wave Sisters")
+    let edition = saved_album("deezer:early", "Duty Cycle", "Square Wave Sisters")
+    catalog.year = 2025
+    edition.year = 1994
+    answer(mut a, asked(a, "deezer", "works"), bloodbeat.sources.Found { albums: [move catalog, move edition] })
+    let p = a.pages.view_of()[top(a)]
+    assert [p.albums[k].id.clone() for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))] == ["youtube:D", "deezer:early"]
+    a.open_shelf(album_shelf(saved))
+    let files = named(a, a.pages[top(a)].songs)
+    assert files.len() == 2 && files.contains("phone:1") && files.contains("phone:2")
+}
+
+test "an undated or reissued covered album replaces a sole catalogue edition, not another exact edition" {
+    for year in [0u64, 2019] {
+        for exact in [false, true] {
+            let a = holding([on_record_of(1, "Teardrop", "Massive Attack", "Mezzanine")])?
+            let saved = saved_album("youtube:M", "Mezzanine", "Massive Attack")
+            saved.year = year
+            let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [saved.clone()] }))
+            a.go(.Artist("Massive Attack"))
+            let original = saved_album("deezer:original", "Mezzanine", "Massive Attack")
+            original.year = 1998
+            let albums: Vec<bloodbeat.sources.Album> = [move original]
+            if exact { albums.push(move saved) }
+            answer(mut a, asked(a, "deezer", "works"), bloodbeat.sources.Found { albums: move albums })
+            does(mut a, .Piece(.Albums))
+            let p = a.pages.view_of()[top(a)]
+            let rows = [p.albums[k].id.clone() for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))]
+            assert if exact { rows.len() == 2 && rows.contains("deezer:original") && rows.contains("youtube:M") } else { rows == ["youtube:M"] }
+        }
+    }
+}
+
+test "a saved album hides no file of the phone that its page would not have" {
+    for tagged in ["A, B", ""] {
+        let a = holding([on_record_of(1, "One", "A", "X"), on_record_of(2, "Two", tagged, "X")])?
+        let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [saved_album("youtube:M", "X", "A")] }))
+        does(mut a, .Part(.Albums))
+        let p = a.pages.view_of()[top(a)]
+        assert p.tiles.any({ t => t is .Album(_) }) && p.tiles.any({ t => t is .FarAlbum(_) })
+        does(mut a, .Do(.Search))
+        seek(mut a, "x")
+        assert found_rows(a, .Album) == 2
+    }
+}
+
+test "holding a covered saved album queues only phone files, even with a saved online song first" {
+    for youtube in [false, true] {
+        let a = holding([on_record_of(1, "Teardrop", "Massive Attack", "Mezzanine"), on_record_of(2, "Inertia Creeps", "Massive Attack", "Mezzanine")])?
+        let angel = far("youtube:angel", "Angel", "Massive Attack", 360_000)
+        angel.album = "youtube:M"
+        angel.record = "Mezzanine"
+        let _ = a.recall(std.json.encode<Kept>(Kept { youtube, songs: [move angel], albums: [saved_album("youtube:M", "Mezzanine", "Massive Attack")] }))
+        assert named(a, a.songs_on("Mezzanine", "Massive Attack"))[0] == "youtube:angel"
+        does(mut a, .Part(.Albums))
+        a.play_tile(tile_of(a, .FarAlbum(0)))
+        assert a.queue == ["phone:1", "phone:2"] && a.at == 0 && !a.waits
+    }
+}
+
+test "a record of the phone does not hide either of two a source has under its name" {
+    let a = holding([on_record_of(1, "One", "Seal", "Seal")])?
+    settled(mut a, true, "", [])
+    does(mut a, .Do(.Search))
+    seek(mut a, "seal")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { albums: [bloodbeat.sources.Album { id: "youtube:S1", title: "Seal", artist: "Seal", year: 1991 }, bloodbeat.sources.Album { id: "youtube:S2", title: "Seal", artist: "Seal", year: 1994 }] })
+    later(mut a, 2_000)
+    assert found_rows(a, .Album) == 3
+}
+
+test "Add to list knows a copy by its code too" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, next: 2, lists: [Playlist { id: 1, name: "Mix", songs: [Entry { id: "youtube:t", title: "Teardrop", artist: "Massive Attack", isrc: "GBAAA9800001" }] }] }))
+    let s = far("eclipse:shop:t", "Tear Drop", "Massive Attack", 330_000)
+    s.isrc = "GBAAA9800001"
+    let i = a.meet(s)
+    assert a.has_copy(0, [i])
+}
+
+test "a single opened without knowing it is one is saved as one once its source says so" {
+    let a = holding([])?
+    settled(mut a, true, "", [])
+    a.open_shelf(album_shelf(saved_album("youtube:S", "Teardrop", "Massive Attack")))
+    answer(mut a, asked(a, "youtube", "album"), bloodbeat.sources.Found { albums: [bloodbeat.sources.Album { id: "youtube:S", title: "Teardrop", artist: "Massive Attack", kind: .Single }] })
+    a.save(.Album("youtube:S"))
+    assert a.kept.albums[0].kind == .Single
+}
+
+test "with several copies of a file on the phone the card offers each once, then the sources" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000), own(2, "Teardrop", "Massive Attack", 330_000), own(3, "Teardrop", "Massive Attack", 330_000), own(4, "Hunter", "Björk", 250_000)])?
+    for i in 1..3 { a.tracks[i].record = a.tracks[0].record.clone() }
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true }))
+    a.start([a.places.lookup("phone:1") ?? GONE, a.places.lookup("phone:4") ?? GONE], 0)
+    let offered: Vec<str> = []
+    for _n in 0..3 {
+        a.silent(a.queue[0])
+        assert a.undo is .Some(u) && u.other is .Some(o)
+        offered.push(if a.undo is .Some(u) && u.other is .Some(o) { "${o.says} ${o.copy}" } else { "" })
+        does(mut a, .Offered)
+        assert a.at == 0 && a.queue.len() == 2 && a.queue[1] == "phone:4"
+    }
+    assert offered == ["another file phone:2", "another file phone:3", "YouTube Music phone:3"]
+}

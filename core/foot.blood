@@ -399,5 +399,6 @@ fn said(act: Act) -> (str, Sign) {
         .FoldPicture => ("Fold photo", .FoldUp)
         .OpenPicture => ("Open photo", .OpenUp)
         .Order => ("Order", .Order)
+        .From(_) => ("Play from", .Play)
     }
 }

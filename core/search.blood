@@ -69,15 +69,9 @@ fn App.rank(mut a: App, folded: Vec<(str, str)>, old: Vec<str>, keep: bool) {
     let all: Vec<(u64, Hit)> = []
     // How many of each kind came before, apart for one's own and others.
     let count: Vec<u64> = [0, 0, 0, 0, 0, 0, 0, 0]
-    // One's own artist has no id, and is the one of that name at a source too.
-    let named: Set<str> = Set.new()
-    let bare: Set<str> = Set.new()
     for i in 0..found.artists.len() {
         let x = found.artists.view_of()[i]
-        let again = !named.insert(x.name.clone())
-        let twice = again && (x.id.is_empty() || bare.contains(x.name))
-        if x.id.is_empty() { let _ = bare.insert(x.name.clone()) }
-        if !twice { weigh(mut all, mut count, fit_of(sound_word(x.name), "", query, words), x.id.is_empty() || a.kept.artists.any({ y => y.id == x.id }), 0, Hit { sort: .Artist, at: i }) }
+        weigh(mut all, mut count, fit_of(sound_word(x.name), "", query, words), x.id.is_empty() || a.kept.artists.any({ y => y.id == x.id }), 0, Hit { sort: .Artist, at: i })
     }
     for i in 0..found.albums.len() {
         let x = found.albums.view_of()[i]
@@ -262,7 +256,7 @@ fn App.play_row(mut a: App, r: u64) {
 /// Whether one's own songs of this artist are on the phone.
 fn App.on_phone(a: App, name: str) -> bool {
     let phone = a.phone_count
-    a.artists.any({ x => x.name == name && x.songs.any({ s => s < phone }) })
+    a.artist_at(name) is .Some(i) && a.artists[i].songs.any({ s => s < phone })
 }
 
 /// What stands at a row's end.
@@ -362,7 +356,7 @@ fn found_thing(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: Look)
         }
         .FarAlbum(x) => {
             let y = p.albums.view_of()[x]
-            Card { cover: y.cover.clone(), sort: .Album, name: y.title.clone(), under: if y.artist.is_empty() { "Album" } else { y.artist.clone() }, who: if y.artist.is_empty() { .None } else { .Some(.Who(.Tile(k))) }, phone: phone_id(y.id), tap: .Tile(k), held: y.id.clone() }
+            Card { cover: y.cover.clone(), sort: .Album, name: y.title.clone(), under: if y.artist.is_empty() { "Album" } else { y.artist.clone() }, who: if y.artist.is_empty() { .None } else { .Some(.Who(.Tile(k))) }, phone: a.album_on_phone(y.id), tap: .Tile(k), held: y.id.clone() }
         }
         .FarList(x) => {
             let y = p.lists.view_of()[x]

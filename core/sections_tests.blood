@@ -714,3 +714,27 @@ test "a podcast folder and an episode without a date stand after the last weeks'
     let all = library(a)
     assert all[0] == "Show" && all[1] == "Loose"
 }
+
+test "a saved album or artist that the phone has stands once in Library, as the phone's" {
+    let a = holding([own(1, "One", "massive attack", 1000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, albums: [bloodbeat.sources.Album { id: "youtube:r", title: "Record 1", artist: "Massive Attack" }, bloodbeat.sources.Album { id: "youtube:d", title: "Record 1 (Deluxe)", artist: "Massive Attack" }], artists: [bloodbeat.sources.Artist { id: "youtube:UCm", name: "Massive Attack" }] }))
+    does(mut a, .Sorted(.Name))
+    does(mut a, .Part(.All))
+    assert std.text.join(library(a), ", ") == "massive attack, Record 1, Record 1 (Deluxe)"
+}
+
+test "one name spelled two ways is one artist, under the phone's spelling" {
+    let a = holding([own(1, "One", "Björk", 1000), own(2, "Two", "bjork", 1000)])?
+    does(mut a, .Part(.Artists))
+    assert library(a).len() == 1
+    a.to_named(bloodbeat.sources.Artist { id: "youtube:UCb", name: "BJORK" })
+    assert a.top_place() is .Artist(name) && (name == "Björk" || name == "bjork")
+}
+
+test "an artist written down under another spelling still opens with its songs" {
+    let a = holding([own(1, "One", "Björk", 1000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, lately: [Late { kind: "artist", id: "", name: "BJORK" }] }))
+    a.recent_tap(0)
+    assert a.top_place() is .Artist(_)
+    assert a.pages[top(a)].pieces.contains(Piece.Yours)
+}

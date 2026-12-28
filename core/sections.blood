@@ -164,7 +164,7 @@ fn App.long(a: App, songs: [u64]) -> str {
 /// begins, with its name and what it is remembered by. One of them alone needs no name.
 fn App.by_day(a: App) -> (Vec<u64>, Vec<(u64, str, str)>) {
     let groups: Vec<(str, str, Vec<u64>)> = [("songs:saved", "Saved", []), ("songs:week", "Added this week", []), ("songs:month", "Earlier this month", []), ("songs:before", "Before that", [])]
-    for i in a.in_library {
+    for i in a.songs_once {
         let k: u64 = if i >= a.phone_count { 0 } else {
             let ago = a.today.saturating_sub(a.tracks[i].added)
             if a.today == 0 || ago > MONTH_S { 3 } else if ago > WEEK_S { 2 } else { 1 }
@@ -205,19 +205,25 @@ fn App.own_albums(a: App, mut p: Page) -> Vec<Tile> {
     let them = [Tile.FarAlbum(i) for i in 0..p.albums.len()]
     for i in 0..a.albums.len() {
         let id = a.albums[i].id
-        if id.is_empty() || p.albums.any({ x => x.id == id }) { continue }
+        if id.is_empty() || p.albums.any({ x => x.id == id }) || a.covered.contains(id) { continue }
+        if !phone_id(id) && a.records.contains(record_key(a.albums[i].artist, a.albums[i].title)) { continue }
         them.push(.Album(i))
     }
     them
 }
 
 fn App.own_artists(a: App, mut p: Page) -> Vec<Tile> {
+    // A saved one the phone has too is the phone's, unless its source has two of the name: which is meant cannot be told.
     p.artists = a.kept.artists.clone()
+    let two = two_of_a_name(p.artists)
+    let saved: Set<str> = Set.new()
+    p.artists.retain({ x => !a.on_phone(x.name) || two.contains(name_word(x.name)) })
+    for x in p.artists { let _ = saved.insert(name_word(x.name)) }
     let them = [Tile.FarArtist(i) for i in 0..p.artists.len()]
     for i in 0..a.artists.len() {
         let x = a.artists.view_of()[i]
         // Saved too, and with nothing on the phone: its page at the source has it all.
-        if p.artists.any({ y => y.name == x.name }) && !x.songs.any({ s => s < a.phone_count }) { continue }
+        if !x.songs.any({ s => s < a.phone_count }) && saved.contains(name_word(x.name)) { continue }
         them.push(.Artist(i))
     }
     them
@@ -316,8 +322,8 @@ fn App.ordered(a: App, p: Page, move them: Vec<Tile>) -> Vec<Tile> {
 /// What tells a started thing from others: an artist by his name, an album by its name and whose it is.
 fn late_key(x: Late) -> str {
     match x.kind {
-        "artist" => "a${x.name}"
-        "album" => "b${x.name} ${x.by}"
+        "artist" => "a${name_word(x.name)}"
+        "album" => "b${record_key(x.by, x.name)}"
         "mix" => "m${x.id}"
         _ => "l${x.id}"
     }
@@ -344,7 +350,7 @@ fn App.artist_rows(a: App, mut p: Page, move w: Works) {
     let best = a.placed(w.theirs.clone(), w.own.clone())
     best.truncate(w.theirs.len())
     a.offered(mut best)
-    let popular = a.topped([], move best)
+    let popular = a.each_once(best)
     let found = a.finds_named()
     let had = !w.theirs.is_empty() || !w.records.is_empty() || !w.alike.is_empty()
     let (albums, singles, own) = a.records(mut p, w.name, std.mem.take(mut w.records))

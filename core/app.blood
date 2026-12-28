@@ -115,6 +115,8 @@ pub enum Msg {
     /// Empties the search.
     Wipe
     Set(Setting)
+    /// The card's other way to the song that would not play.
+    Offered
 }
 
 /// Where the tapped artist's name stands.
@@ -214,6 +216,8 @@ struct Shelf {
     by_id: str = ""
     cover: str = ""
     year: u64 = 0
+    /// Of an album: it is a single.
+    single: bool = false
     /// The songs' ids.
     songs: Vec<str> = []
     /// An album's, as its own source said it.
@@ -253,6 +257,9 @@ struct Undo {
     erased: Option<str> = .None
     /// What was taken off Home.
     home: Option<Late> = .None
+    /// Of a song that would not play: it, and another way to it that the card offers.
+    song: str = ""
+    other: Option<Other> = .None
 }
 
 /// The finger on the screen.
@@ -276,7 +283,34 @@ pub struct App {
     tracks: Vec<bloodbeat.sources.Song> = []
     phone_count: u64 = 0
     in_library: Vec<u64> = []
+    /// Of `in_library` and of what is saved, each song once: the phone's copy, else the first saved, stands for the rest.
+    songs_once: Vec<u64> = []
+    saved_once: Vec<u64> = []
+    /// What stands for each of one's own songs; and those that do, by `song_key` and by the label's code.
+    stood: Vec<u64> = []
+    once_names: Map<str, Vec<u64>> = Map.new()
+    once_codes: Map<str, u64> = Map.new()
+    /// The copies each of those stands for besides itself; and the names that songs of different lengths go by.
+    copies: Map<u64, Vec<u64>> = Map.new()
+    split: Set<str> = Set.new()
+    /// Of a record of the phone, by its id, the saved album that stands for it: its place in `Kept.albums`.
+    covered: Map<str, u64> = Map.new()
+    /// The ids of those saved albums.
+    covering: Set<str> = Set.new()
+    /// What is saved, by what a source's page is known by: of each record its source and whether it is a single, of each
+    /// artist his source.
+    saved_records: Map<str, Vec<(str, bool)>> = Map.new()
+    saved_names: Map<str, Vec<str>> = Map.new()
+    /// The tracks there were at the last gathering, `kin_to` of them, by `song_key` and by the label's code.
+    kin: Map<str, Vec<u64>> = Map.new()
+    kin_to: u64 = 0
     search_words: Vec<str> = []
+    /// Each track's `song_key`, made once.
+    song_keys: Vec<str> = []
+    /// What he chose to play a song of the queue from, by its id; it goes with the queue.
+    instead: Map<str, Other> = Map.new()
+    /// The files of the phone that would not play, since the queue began.
+    broken: Set<str> = Set.new()
     /// Where each is, by its id, its recording's number, and its title and artist.
     places: Map<str, u64> = Map.new()
     isrcs: Map<str, u64> = Map.new()
@@ -284,7 +318,11 @@ pub struct App {
     /// The phone's further tracks of a title and artist that `names` has.
     twins: Map<str, Vec<u64>> = Map.new()
     albums: Vec<Album> = []
+    /// The phone's records by `record_key`.
+    records: Map<str, Record> = Map.new()
     artists: Vec<Artist> = []
+    /// Where each artist stands in `artists`, by `name_word`.
+    named: Map<str, u64> = Map.new()
     kept: Kept = Kept {}
     /// The page on top last. Never empty.
     pages: Vec<Page> = []
@@ -425,6 +463,8 @@ pub struct App {
     held: Option<u64> = .None
     /// The playlists to add `songs` to, as a page of tiles.
     picking: Option<Page> = .None
+    /// The playlist whose row said a song is already there; the next press adds it.
+    warned: Option<u64> = .None
     naming: Option<Naming> = .None
     pub field: ui.android.Editor = ui.android.Editor { size: T_FIELD, height: KEY, line_height: 22.0, rgb: WHITE, face: ui.FACE_REGULAR }
     undo: Option<Undo> = .None
@@ -537,6 +577,7 @@ pub fn App.answered(mut a: App, n: u64, answer: str) { a.receive(n, answer) }
 
 /// The song would not play: none of its questions had its sound, or what came could not be played. It has stopped there.
 pub fn App.silent(mut a: App, id: str) {
+    if phone_id(id) && !a.instead.contains(id) { let _ = a.broken.insert(id.clone()) }
     let title = if a.places.lookup(id) is .Some(i) { a.tracks[i].title.clone() } else { "this song" }
     a.failed_song(id, "Could not play $title")
 }
@@ -650,10 +691,15 @@ fn App.lasts(mut a: App, now: Now) {
     if kept { a.wishes.push(.Keep) }
 }
 
+/// A phone song can play from a chosen source, even after a new screen attaches to the player.
+fn App.from_phone(a: App) -> bool {
+    a.playing is .Some(i) && phone_id(a.tracks[i].id) && a.source.is_empty() && !a.instead.contains(a.tracks[i].id)
+}
+
 /// Where the playing song's sound comes from: not always where the song was found.
 fn App.from(a: App) -> str {
-    let .Some(i) = a.playing else { return "" }
-    if phone_id(a.tracks[i].id) { a.folder.clone() } else { a.source.clone() }
+    if a.playing is .None { return "" }
+    if a.from_phone() { a.folder.clone() } else { a.source.clone() }
 }
 
 /// With nothing playing there is no player, on top or further down.
@@ -1041,7 +1087,16 @@ fn App.failed(mut a: App, says: str) { a.failed_song("", says) }
 fn App.failed_song(mut a: App, id: str, says: str) {
     if a.card.to > 0.0 && a.undo is .Some(u) && (a.undoable() || a.open()) {
         if u.says != says && !a.after.any({ x => x.1 == says }) { a.after.push((id.clone(), says.clone())) }
-    } else { a.done(says, .None, .None) }
+    } else {
+        a.done(says, .None, .None)
+        if a.next_way(id) is .Some(other) && std.mem.replace<Option<Undo>>(mut a.undo, .None) is .Some(u) {
+            u.song = id.clone()
+            u.other = .Some(move other)
+            // Long enough to be pressed.
+            u.until = a.clock + UNDO_NS
+            a.undo = .Some(move u)
+        }
+    }
 }
 
 /// Says what was done, with a way back where there is one.
@@ -1173,6 +1228,8 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     // What was to play next is gone with the old queue, and so is the way back from it.
     a.forget({ u => u.added is .Some(_) || u.queue is .Some(_) })
     a.queue = [a.tracks[i].id.clone() for i in songs]
+    a.instead = Map.new()
+    a.broken = Set.new()
     a.renewed += 1
     a.order = .None
     a.last = from + 1 == songs.len()
@@ -1203,6 +1260,7 @@ fn App.act(mut a: App, act: Act) {
         }
         .New => a.begin([])
         .Album => a.to_album()
+        .From(k) => a.play_from(k)
         // The menu stays, so that a second tap undoes the first.
         .FoldAll | .OpenAll | .Reopen | .FoldPicture | .OpenPicture => a.fold_all()
         .Order => {
@@ -1436,6 +1494,28 @@ fn App.reverse(mut a: App, u: Undo) {
     }
 }
 
+/// Song `i` of the page on top was tapped: what that row plays is queued and starts. `searched`: it is a page of Search.
+fn App.play_tap(mut a: App, i: u64, searched: bool) {
+    let all = a.pages[a.pages.len() - 1].songs.view_of()
+    if i >= all.len() || all[i] == GONE { return }
+    // A found song plays alone, and so does an episode.
+    if searched || is_cast(a.tracks[all[i]].id) {
+        let song = all[i]
+        a.start([song], 0)
+        if searched { a.played_from_search(song) }
+    } else {
+        // On Home only the rest of its catalog follows.
+        let run: (u64, u64) = (0, all.len())
+        for r in a.pages[a.pages.len() - 1].runs { if r.0 <= i && i < r.1 { run = r } }
+        // The songs that are gone are passed over.
+        let from: u64 = 0
+        for j in run.0..i { if all[j] != GONE { from += 1 } }
+        // Library has episodes after its songs.
+        let queue = [x for x in all[run.0..run.1] if x != GONE && !is_cast(a.tracks[x].id)]
+        a.start(queue, from)
+    }
+}
+
 impl ui.App<Msg> for App {
     fn draw(a: App, mut v: ui.View<Msg>) { screen(a, mut v) }
 
@@ -1444,27 +1524,11 @@ impl ui.App<Msg> for App {
         let searched = a.top_place() is .Search
         match msg {
             .Song(i) => {
-                if a.open() { a.shut() } else if a.settling() { return } else {
+                if a.open() { a.shut() } else if a.settling() { return } else if a.top_place() is .Queue {
                     let all = a.pages[a.pages.len() - 1].songs.view_of()
                     if i >= all.len() || all[i] == GONE { return }
-                    if a.top_place() is .Queue { return a.queue_tap(i) }
-                    // A found song plays alone, and so does an episode.
-                    if searched || is_cast(a.tracks[all[i]].id) {
-                        let song = all[i]
-                        a.start([song], 0)
-                        if searched { a.played_from_search(song) }
-                    } else {
-                        // On Home only the rest of its catalog follows.
-                        let run: (u64, u64) = (0, all.len())
-                        for r in a.pages[a.pages.len() - 1].runs { if r.0 <= i && i < r.1 { run = r } }
-                        // The songs that are gone are passed over.
-                        let from: u64 = 0
-                        for j in run.0..i { if all[j] != GONE { from += 1 } }
-                        // Library has episodes after its songs.
-                        let queue = [x for x in all[run.0..run.1] if x != GONE && !is_cast(a.tracks[x].id)]
-                        a.start(queue, from)
-                    }
-                }
+                    return a.queue_tap(i)
+                } else { a.play_tap(i, searched) }
             }
             .More(i) => if !a.settling() { a.options(i) }
             .Tile(i) => {
@@ -1486,7 +1550,7 @@ impl ui.App<Msg> for App {
                         .FarArtist(at) => {
                             let x = p.artists[at].clone()
                             // Only a name is known of one whose source gave no id.
-                            if x.id.is_empty() && !a.artists.any({ y => y.name == x.name }) { a.to_named(x) } else { let s = artist_shelf(x); a.follow(move s) }
+                            if x.id.is_empty() && a.artist_at(x.name) is .None { a.to_named(x) } else { let s = artist_shelf(x); a.follow(move s) }
                         }
                         .FarList(at) => { let s = list_shelf(p.lists[at]); a.follow(move s) }
                     }
@@ -1499,6 +1563,11 @@ impl ui.App<Msg> for App {
                 match p.tiles[i] {
                     .New => a.begin(p.songs.clone())
                     .List(at) => {
+                        if a.warned != .Some(at) && a.has_copy(at, p.songs) {
+                            a.warned = .Some(at)
+                            a.picking = .Some(move p)
+                            return
+                        }
                         a.done("Added to ${a.kept.lists[at].name}", .Some(a.kept.lists.clone()), .None)
                         a.add_to(at, p.songs)
                         a.wishes.push(.Keep)
@@ -1519,6 +1588,7 @@ impl ui.App<Msg> for App {
             .Do(act) => a.act(act)
             .Named => a.named()
             .Undo => a.take_back()
+            .Offered => a.play_offered()
             .Dismiss => a.card.go(0.0, a.clock)
             .Back => if a.open() { a.shut() } else { a.leave() }
             .Close => a.close_player()
@@ -1708,7 +1778,7 @@ fn App.head_covers(a: App, p: Page) -> Vec<str> {
             if p.songs.is_empty() { [] } else { [a.tracks[p.songs[0]].cover.clone()] }
         }
         .Artist(name) => {
-            for x in a.artists { if x.name == name { return [a.albums[x.albums[0]].cover.clone()] } }
+            if a.artist_at(name) is .Some(i) { return [a.albums[a.artists[i].albums[0]].cover.clone()] }
             []
         }
         _ => if p.songs.is_empty() { [] } else { [a.tracks[p.songs[0]].cover.clone()] }

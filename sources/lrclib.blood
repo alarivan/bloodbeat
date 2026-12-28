@@ -44,7 +44,8 @@ impl bloodbeat.sources.Talk for Ask {
             t.searching = true
             return .Send(t.request())
         }
-        let title = bare(t.title)
+        // Words are looked for more widely than two songs are taken for one.
+        let title = bare(t.title, true)
         if title == t.title { fail .Nothing }
         t.title = title
         .Send(t.request())
@@ -112,18 +113,32 @@ fn pick(records: Vec<Record>, ms: u64) -> Option<bloodbeat.sources.Lyrics> {
 
 fn filled(text: Option<str>) -> bool { if text is .Some(s) { !s.is_empty() } else { false } }
 
-/// `title` without the trailing notes of a remaster or a guest; a live one is another recording and stays.
-fn bare(title: str) -> str {
+/// `title` without the trailing notes of a remaster or a guest; a live one is another recording and stays. `loose`: any
+/// note that says it was remastered goes, else only one that says nothing but that.
+fn bare(title: str, loose: bool) -> str {
     let out = title.trim()
     loop {
         let open = if out.ends_with(")") { " (" } else if out.ends_with("]") { " [" } else { " - " }
         let at = out.rfind(open) catch { std.NotFound { .. } => break }
         let note = std.text.ascii_lower_str(out[at + open.len()..out.len()].clone())
         let guest = note.starts_with("feat") || note.starts_with("ft.")
-        if !guest && !(note.contains("remaster") && !note.contains("live")) { break }
+        if !guest && !remaster(note) && !(loose && note.contains("remaster") && !note.contains("live")) { break }
         out = out[0..at].trim()
     }
     out
+}
+
+/// Whether a note says nothing but that it was remastered, and when.
+fn remaster(note: str) -> bool {
+    let words = note.replace(")", "").replace("]", "")
+    let said = false
+    for w in words.split_whitespace() {
+        if w == "remaster" || w == "remastered" { said = true; continue }
+        if w == "digital" || w == "digitally" || w == "version" { continue }
+        if w.len() != 4 { return false }
+        for c in w.chars() { if c < '0' || c > '9' { return false } }
+    }
+    said
 }
 
 /// The words of `text`, without case, accents or punctuation; `&` is said as `and`.
@@ -149,7 +164,7 @@ fn plain(text: str) -> str {
 }
 
 /// A title as it is compared: a remaster or guest note aside, and `Spider-Man` as `Spiderman`.
-fn titled(title: str) -> str { plain(bare(title)).replace(" ", "") }
+fn titled(title: str) -> str { plain(bare(title, false)).replace(" ", "") }
 
 /// Whether two names as `plain` gives them are one artist, or one is among the other's words.
 fn same_artist(a: str, b: str) -> bool {

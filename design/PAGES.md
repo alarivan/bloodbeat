@@ -115,7 +115,9 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   Where the page has to be looked for at a source and he goes on to something else meanwhile, it does not open over that.
 - Each song has three dots beside it (48 dp wide, as tall as its row; "Options for" and its title to a screen reader), except
   what plays on top of Up next when it leads nowhere and what stands in Recent, where there is a cross instead. The dots bring up
-  its sheet: to the artist, to the album, out of this playlist or the queue, Save, Add to list, Play next. Holding a song opens
+  its sheet: to the artist, to the album, out of this playlist or the queue, Save, Add to list, Play next. Where more than one
+  source is known to have the song, the sheet names them under it ("From this phone · YouTube Music") and has a "Play from …" for
+  each of the others, for this once; a file of the phone takes the song's place in the queue. Holding a song opens
   nothing: it is for carrying it within a playlist or the queue. In the queue, and in a playlist while Order is on, each song also has
   a handle (two lines) at its end, which carries it at once.
 - One sign, one meaning, one word: Save and Saved (a plus, a tick), Play next, Add to list, Shuffle, Repeat, Artist, Search, Library,
@@ -156,6 +158,18 @@ folded until they are opened.
 - Before anything was played it says so, with a button for the music folder, where none is chosen, and one for Search.
 
 ## 2 Search
+**What is one thing stands once** (here, in Library and on Home; an artist spelled two ways is one, under the phone's
+spelling), the phone's copy where there is one: the same recording, record (not its deluxe edition, its
+single, a live or remixed take) or artist, from whatever source; two of one name at one source stay two, and each keeps its
+row beside a third of the name. Where in doubt, two: two numbers of one record; songs under 90 s unless their lengths are within
+2 s; a song without a length where songs of its name have different lengths; anything by "Unknown Artist" or "Various Artists";
+names of nothing but signs that differ. A saved album of the name of one on the phone stands for it where every file of that
+record is on its page, in its track's place, with Saved there to take it out. It has the phone sign in Library, Home, Search
+and Recent; held, it plays and queues only those files, even if other songs from the album were saved online. Where a file
+would not be there, both stand. On an artist's page two records of one name stay separate where their years differ or only one is dated.
+Songs, Saved songs and Recent show one row for it too. It reads Saved while any copy is saved, and taking it out takes every
+saved copy, which one Undo returns. An album's own page keeps every file. An artist's page has each popular song and each album once; a deluxe edition is its
+own album. A record there is the phone's only where the titles are the same edition.
 Searches one's own music and online at once. The field stands at the bottom, right above the keyboard, and what was found
 stands on it in **one list**, read from the field up: no parts, no headings, nothing folds, no sideways row, nothing large.
 - **Every kind has the same row:** a small square cover (an artist's too), the name, and under it a small sign of the kind
@@ -249,8 +263,16 @@ last comes first, the phone's songs go by name. Where all came at one time there
 Like an album: four of its covers with name, number of songs and length, then the songs with covers.
 A song's own sheet also has Remove; held and moved, it changes place, and Order behind More gives all of them handles for it.
 - Add to list, anywhere, brings up one's playlists in a sheet, the newest nearest the thumb and New playlist under it; a tap adds.
+  Where the list has the song already from another source, its row says "Already there · press again to add", and a second tap
+  adds it.
 - A song that is no longer to be found stays in its playlist, faint, and is passed over.
-- A song that will not play stops there: no other is started or asked for, and the card says "Could not play …". Play tries the same song again.
+- **Asked by itself** for an online song: TorBox (with a key), then the song's own source. YouTube by the song's names, addons
+  that find it, and another source's copy are asked only at a press. A song from a catalogue (Deezer) has no source of its own:
+  there the first that has it plays, and the player names it. A TorBox file that will not play gives way to the song's own
+  source by itself, as that is the order. A failed or timed-out connection stops playback without passing over TorBox on retry.
+- A song that will not play stops there: no other is started or asked for, and the card says "Could not play …". Play tries the
+  same song again. Where there is another way to it the card has **Play from** and the source's name, one press, and stands ten
+  seconds; if that does not play either, it offers the next.
 - A name is typed in a sheet, just above the keyboard.
 - Nothing asks "are you sure": what was done stands on the card of Undo for ten seconds.
 
