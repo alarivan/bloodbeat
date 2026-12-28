@@ -65,6 +65,13 @@ fn App.ways(a: App) -> Vec<Other> {
     if song == GONE || is_cast(a.tracks[song].id) { return [] }
     let all = a.others(song)
     all.retain({ o => !o.by_name })
+    // Where another was chosen, the way back to the song's own.
+    let id = a.tracks[song].id
+    if a.instead.contains(id) {
+        let own = a.source_name(id)
+        all.retain({ o => o.says != own })
+        to_front(mut all, Other { says: move own, copy: id.clone() })
+    }
     all
 }
 
@@ -74,6 +81,7 @@ fn App.play_other(mut a: App, at: u64, move other: Other) {
     let id = a.queue[at].clone()
     let asks = other.ask is .Some(_)
     if asks { a.instead.insert(id, move other) } else {
+        let _ = a.instead.remove(id)
         a.queue[at] = other.copy.clone()
         if std.mem.replace<Option<Vec<str>>>(mut a.order, .None) is .Some(order) {
             for k in 0..order.len() { if order[k] == id { order[k] = other.copy.clone() } }
@@ -81,7 +89,7 @@ fn App.play_other(mut a: App, at: u64, move other: Other) {
         }
     }
     a.jump(at)
-    a.waits = asks
+    if asks { a.waits = true }
     a.renewed += 1
     // The queue is told anew: what is asked for this song is other than it was.
     a.wishes.retain({ w => !(w is .Start(_) | .Jump(_)) })
