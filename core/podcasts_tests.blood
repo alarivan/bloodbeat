@@ -281,7 +281,7 @@ test "landscape video fills its safe area and keeps the episode's place through 
     assert portrait != 0 && !a.video_fullscreen()
     a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 35_000, length: 1_800_000, on: false, last: true, picture: true, sleep: .End, stamp: a.progress_stamp() })
     does(mut a, .SleepMenu)
-    assert a.open() && a.sleep_end() == "End of episode"
+    assert a.open()
     a.wishes.clear()
     a.video_edges.left = 48.0
     a.video_edges.right = 20.0

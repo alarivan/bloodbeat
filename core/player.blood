@@ -479,16 +479,14 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
     }
 }
 
-fn App.sleep_end(a: App) -> str {
-    if a.mixes() { "End of song" } else { "End of episode" }
-}
+const SLEEP_END_LABEL: str = "End of current item"
 
 fn sleep_left(ms: u64) -> str { "${clock((ms + 999) / 1_000 * 1_000)} left" }
 
 fn sleep_button(a: App, mut v: ui.View<Msg>, w: f32, h: f32, look: Look) {
     let (label, name): (str, str) = match a.sleep {
         .Off => ("Sleep timer", "Sleep timer")
-        .End => ("At end", "Sleep timer, ${a.sleep_end()}")
+        .End => ("At end", "Sleep timer, $SLEEP_END_LABEL")
         .Timed(ms) => { let left = sleep_left(ms); (left.clone(), "Sleep timer, $left") }
     }
     let rgb = if a.sleep == .Off { look.ink.soft } else { look.ink.lit }
@@ -527,14 +525,14 @@ fn App.scroll_sleep(mut a: App, dy: f32) -> bool {
 }
 
 fn sleep_sheet(a: App, mut v: ui.View<Msg>, list: ui.VList, look: Look) {
-    let status = match a.sleep { .Off => "Counts while paused", .End => a.sleep_end(), .Timed(ms) => sleep_left(ms) }
+    let status = match a.sleep { .Off => "Counts while paused", .End => SLEEP_END_LABEL, .Timed(ms) => sleep_left(ms) }
     sheet_head(a, mut v, "Sleep timer", status, "", look) { mut v => sign_in(mut v, .Clock, CARD_ICON, look.ink.soft) }
     let minutes: [u64; 6] = [5, 10, 15, 30, 45, 60]
     let at = list.shown()
     v.list("timers", ui.Box { h: .Fixed(a.sleep_room()) }, at) { mut v =>
         for i in at.first..at.end {
             let (label, timer): (str, SleepTimer) = if i < 6 { ("${minutes[i]} min", .Timed(minutes[i] * 60_000)) }
-                else if i == 6 { (a.sleep_end(), .End) } else { (if a.sleep == .Off { "Off" } else { "Cancel timer" }, .Off) }
+                else if i == 6 { (SLEEP_END_LABEL, .End) } else { (if a.sleep == .Off { "Off" } else { "Cancel timer" }, .Off) }
             let selected = a.sleep == timer && i >= 6
             v.stack_ix(i, ui.Box { h: .Fixed(ITEM) }) { mut v =>
                 sheet_row(mut v, a.kept.left, "timer", label, "", a.width, .Sleep(timer), selected, look) { mut v =>

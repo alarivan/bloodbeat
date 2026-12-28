@@ -291,9 +291,8 @@ out, the speakers (Android's own choice of them) and three dots: to the artist, 
 Shuffle and Repeat, and no dots; nor has a song that leads nowhere. On a screen lower than 512 dp the buttons are lower, and where it
 is 488 dp wide they stand in one row.
 - **Sleep timer** stands beside Speakers for songs and episodes, with time left or “At end” in the row while it is on.
-  Tap it for one list: 5, 10, 15, 30, 45 or 60 minutes, stop at the end of this song or episode, or cancel. The list scrolls
-  on a short screen. Minutes keep counting
-  while paused and across songs. The end choice stays through a pause or seek within the item and goes away if it is skipped
+  Tap it for one list: 5, 10, 15, 30, 45 or 60 minutes, End of current item, or cancel. The list scrolls on a short screen.
+  Minutes keep counting while paused and across songs. The end choice stays through a pause or seek within the item and goes away if it is skipped
   or replaced. When the timer fires it pauses without clearing the queue. Landscape video keeps its own controls.
 - The player comes up from the bottom edge and goes back down, over the page it was opened from, in a third of a second,
   however it is opened or shut. A slide up on what plays brings it with the finger, and a slide down on the cover, the names
