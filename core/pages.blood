@@ -287,9 +287,11 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
         .OfflineGroup(key) => {
             let .Some(k) = a.job_at.lookup(key) else { return .None }
             p.rows.push(.Title)
-            p.rows.push(.DownloadStatus)
+            a.download_line(mut p)
             for t in a.offline.jobs[k].songs {
                 if a.downloaded.contains(t.id) && a.places.lookup(t.id) is .Some(i) {
+                    // The first song already leaves half the gap above its cover.
+                    if p.songs.is_empty() { p.rows.push(.Over((GAP / 2.0).to_u64())) }
                     p.rows.push(.Song(p.songs.len()))
                     p.songs.push(i)
                 }
@@ -388,10 +390,15 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Word => if p.place is .Search { WORD } else { SECT }
         .More(_) | .Longer(_) => KEY
         .Order | .DownloadLink => ROW
-        .DownloadSection(_) => SECT + PAD
-        .DownloadItem(_) | .DownloadStatus => DOWNLOAD_ROW
+        .DownloadSection(_) => T_PART + 4.0 + GAP / 2.0
+        .DownloadItem(_) => DOWNLOAD_ROW
+        .DownloadStatus => if a.job_at.lookup(a.download_key(p.place)) is .Some(k) {
+            download_status_top(p.place) + a.offline.jobs[k].status_height()
+        } else { 0.0 }
         // Home's words take up to three lines.
-        .Says | .Unreached(_) => if p.place is .Home { 60.0 } else { ROW }
+        .Says | .Unreached(_) => if p.place is .Home { 60.0 } else if p.place is .Downloads {
+            2.0 * GAP + L_NAME * if a.offline.error.is_empty() { 1.0 } else { 2.0 }
+        } else { ROW }
         .Wait | .Empty => ROW
         .Press | .Find | .Again(_) => KEY + PAD
         .Set(_) | .Pick(_) => ITEM

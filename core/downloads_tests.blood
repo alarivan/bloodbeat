@@ -27,6 +27,29 @@ test "a downloaded song has an offline page with its source switched off" {
     assert !a.card_failed() && !a.undoable()
 }
 
+test "download rows leave room over the foot with and without saved songs" {
+    let a = App.new()
+    a.fit(320.0, 400.0, 0.0, 20.0)
+    let id = "youtube:fixture001"
+    let key = "album:fixture"
+    let job = DownloadJob { key: key.clone(), name: "Fixture album", songs: [download_song(id)], state: "truncated", at: id.clone(), total: 1 }
+    a.go(.Downloads)
+    assert a.downloads(std.json.encode(Offline { jobs: [job.clone()] }))
+    let p = a.pages.view_of()[top(a)]
+    let r = p.rows.len() - 1
+    assert p.rows[r] is .DownloadItem(_) && p.talls[r] == DOWNLOAD_ROW + GAP / 2.0
+    assert row_top(a, r) + p.talls[r] == a.room(p.place)
+    a.go(.OfflineGroup(key))
+    let blank = a.pages.view_of()[top(a)]
+    assert blank.rows == [.Title, .DownloadStatus]
+    let card = a.tall(blank, .DownloadStatus)
+    assert row_top(a, 1) + card + GAP == a.room(blank.place)
+    assert a.downloads(std.json.encode(Offline { jobs: [job], copies: [id] }))
+    let partial = a.pages.view_of()[top(a)]
+    assert partial.rows == [.Title, .DownloadStatus, .Over(6), .Song(0)]
+    assert row_top(a, 3) + partial.talls[3] == a.room(partial.place)
+}
+
 test "a partial group only offers verified copies and retains exact retry and delete targets" {
     let a = App.new()
     let ready = "youtube:fixture001"
@@ -136,8 +159,11 @@ test "downloads regroup when the same jobs change state" {
     let waiting = DownloadJob { key: "mix:3", name: "Waiting", state: "wifi" }
     assert a.downloads(std.json.encode(Offline { jobs: [done.clone(), failed.clone(), waiting.clone()] }))
     a.go(.Downloads)
-    assert a.pages[a.pages.len() - 1].rows == [Row.Title, .DownloadSection(.Active), .DownloadItem(2),
+    let p = a.pages.view_of()[top(a)]
+    assert p.rows == [Row.Title, .DownloadSection(.Active), .DownloadItem(2),
         .DownloadSection(.Attention), .DownloadItem(1), .DownloadSection(.Downloaded), .DownloadItem(0)]
+    // After a transfer row, the heading leaves more space than after a short error row.
+    assert p.talls[3] > p.talls[5]
     failed.state = "running"
     waiting.state = "paused"
     assert a.downloads(std.json.encode(Offline { jobs: [done, failed, waiting] }))

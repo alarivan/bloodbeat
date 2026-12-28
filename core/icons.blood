@@ -10,15 +10,16 @@ fn ink_in(sign: Sign) -> f32 {
     match sign {
         .Dots => 9.55
         .Back => 6.45
+        .Phone => 5.95
         .Wipe => 4.95
         .Down | .Up => 4.45
         .Plus => 3.95
         .Grip => 3.9
-        .Bin => 3.45
+        .Bin | .Download => 3.45
         .Saved => 3.3
         .Repeat | .RepeatOne => 2.95
         .Shuffle => 2.45
-        .AddTo => 1.95
+        .AddTo | .Wifi => 1.95
         _ => 0.0
     }
 }
