@@ -67,8 +67,10 @@ test "an artist's page has each popular song and each album once, a deluxe one b
     twin.record = "Mezzanine (Deluxe)"
     let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [twin] }))
     a.go(.Artist("Massive Attack"))
+    let again = listing(12, "Angel - 2019 Remaster", "Massive Attack")
+    again.record = "Collected"
     answer(mut a, asked(a, "deezer", "works"), bloodbeat.sources.Found {
-        songs: [listing(10, "Teardrop", "Massive Attack"), listing(11, "Angel", "Massive Attack"), listing(12, "Angel - 2019 Remaster", "Massive Attack"), listing(13, "Angel (Live)", "Massive Attack")],
+        songs: [listing(10, "Teardrop", "Massive Attack"), listing(11, "Angel", "Massive Attack"), move again, listing(13, "Angel (Live)", "Massive Attack")],
         albums: [bloodbeat.sources.Album { id: "deezer:1", title: "Mezzanine", artist: "Massive Attack", year: 1998 }, bloodbeat.sources.Album { id: "deezer:2", title: "Mezzanine (2019 Remaster)", artist: "Massive Attack", year: 2019 }] })
     assert on_page(a, top(a)) == ["phone:1", "deezer:11", "deezer:13"]
     does(mut a, .Piece(.Yours))
@@ -129,4 +131,11 @@ test "a song's sheet names the sources that have it and plays from the one press
     assert a.ways()[0].says == "this phone"
     does(mut a, .Do(.From(0)))
     assert a.queue == ["phone:1"] && a.line_for("phone:1") == "phone:1"
+}
+
+test "a song without a length joins none where songs of its name have different lengths" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("eclipse:shop:x", "Song", "A", 0), far("youtube:s", "Song", "A", 180_000), far("youtube:l", "Song", "A", 300_000)] }))
+    does(mut a, .Part(.Songs))
+    assert a.pages[top(a)].songs.len() == 3
 }

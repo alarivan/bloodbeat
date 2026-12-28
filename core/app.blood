@@ -288,6 +288,9 @@ pub struct App {
     stood: Vec<u64> = []
     once_names: Map<str, Vec<u64>> = Map.new()
     once_codes: Map<str, u64> = Map.new()
+    /// The copies each of those stands for besides itself; and the names that songs of different lengths go by.
+    copies: Map<u64, Vec<u64>> = Map.new()
+    split: Set<str> = Set.new()
     search_words: Vec<str> = []
     /// Each track's `song_key`, made once.
     song_keys: Vec<str> = []

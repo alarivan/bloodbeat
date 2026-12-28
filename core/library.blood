@@ -225,13 +225,20 @@ fn App.gather(mut a: App) {
     let stood: Vec<u64> = [GONE for _ in 0..a.tracks.len()]
     let names: Map<str, Vec<u64>> = Map.new()
     let codes: Map<str, u64> = Map.new()
+    let copies: Map<u64, Vec<u64>> = Map.new()
+    let split = split_names(a.tracks.view_of(), a.song_keys.view_of())
     // The phone's first: a saved copy of the same is not another song. Each either joins one that stands, or stands.
     for k in 0..a.phone_count + saved.len() {
         let i = if k < a.phone_count { k } else { saved[k - a.phone_count] }
         if stood[i] != GONE { continue }
-        let one = standing(a.tracks.view_of(), a.song_keys.view_of(), names, codes, i)
+        let one = standing(a.tracks.view_of(), a.song_keys.view_of(), names, codes, copies, split, i)
         stood[i] = one
-        if one != i { continue }
+        if one != i {
+            let them = copies.remove(one) ?? []
+            them.push(i)
+            copies.insert(one, move them)
+            continue
+        }
         let them = names.remove(a.song_keys[i]) ?? []
         them.push(i)
         names.insert(a.song_keys[i].clone(), move them)
@@ -240,6 +247,8 @@ fn App.gather(mut a: App) {
     a.stood = move stood
     a.once_names = move names
     a.once_codes = move codes
+    a.copies = move copies
+    a.split = move split
     // Every file of the phone, so that its albums are whole; of what was saved, only what no file and no other copy stands for.
     a.in_library = [i for i in saved if i >= a.phone_count && a.stood[i] == i]
     for i in 0..a.phone_count { a.in_library.push(i) }
@@ -297,20 +306,27 @@ fn App.gather(mut a: App) {
 fn App.stands(a: App, i: u64) -> u64 {
     // One's own songs were looked through as the library was gathered.
     if i < a.stood.len() && a.stood[i] != GONE { return a.stood[i] }
-    standing(a.tracks.view_of(), a.song_keys.view_of(), a.once_names, a.once_codes, i)
+    standing(a.tracks.view_of(), a.song_keys.view_of(), a.once_names, a.once_codes, a.copies, a.split, i)
 }
 
 /// `stands` for a song looked for among those that stand.
-fn standing(tracks: [bloodbeat.sources.Song], keys: [str], names: Map<str, Vec<u64>>, codes: Map<str, u64>, i: u64) -> u64 {
+fn standing(tracks: [bloodbeat.sources.Song], keys: [str], names: Map<str, Vec<u64>>, codes: Map<str, u64>, copies: Map<u64, Vec<u64>>, split: Set<str>, i: u64) -> u64 {
     let t = tracks[i]
-    if !t.isrc.is_empty() && codes.lookup(t.isrc) is .Some(j) { return j }
+    let apart = split.contains(keys[i])
+    if !t.isrc.is_empty() && codes.lookup(t.isrc) is .Some(j) && joins(tracks, with_copies(j, copies), t, apart) { return j }
     if names.get_view(keys[i]) is .Some(them) {
         for k in 0..them.len() {
             let j = them[k]
-            if j == i || same_song(tracks[j], t) { return j }
+            if j == i || joins(tracks, with_copies(j, copies), t, apart) { return j }
         }
     }
     i
+}
+
+fn with_copies(i: u64, copies: Map<u64, Vec<u64>>) -> Vec<u64> {
+    let all = copies.lookup(i) ?? []
+    all.push(i)
+    all
 }
 
 /// What stands for each of `songs`, once, where the first of them stood.

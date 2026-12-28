@@ -2,11 +2,24 @@
 /// doubt they are two, since a wrong join hides music and a repeat does not.
 namespace bloodbeat.core
 
+/// A song under this long is one with another only where their lengths are within `SHORT_NEAR_MS`.
+const SHORT_MS: u64 = 90_000
+const SHORT_NEAR_MS: u64 = 2_000
+
+/// `text` as it is heard; one of nothing but signs stays as it is written, or `+` and `÷` would be one.
+fn key_of(text: str) -> str {
+    let out = sound_word(text)
+    if out.is_empty() { text.clone() } else { out }
+}
+
 /// A title as it is compared: a remaster or guest note aside, without case, accents, spaces or punctuation.
-fn title_key(title: str) -> str { sound_word(bloodbeat.sources.lrclib.titled(title)) }
+fn title_key(title: str) -> str { key_of(bloodbeat.sources.lrclib.titled(title)) }
 
 /// The first artist a text names, compared the same way.
-fn artist_key(artist: str) -> str { sound_word(bloodbeat.sources.lrclib.plain(bloodbeat.sources.deezer.lead(artist))).replace(" ", "") }
+fn artist_key(artist: str) -> str { key_of(bloodbeat.sources.lrclib.plain(bloodbeat.sources.deezer.lead(artist))).replace(" ", "") }
+
+/// Whether an `artist_key` or `name_word` says that the artist is not known: what is by nobody is not known to be one.
+fn nobody(key: str) -> bool { key == "unknownartist" || key == "unknown artist" || key == "unknown" || key == "variousartists" || key == "various artists" }
 
 /// Whether a title says more than the song's name: an edition, a version, a guest.
 fn noted(title: str) -> bool { title.contains("(") || title.contains("[") || title.contains(" - ") }
@@ -14,23 +27,65 @@ fn noted(title: str) -> bool { title.contains("(") || title.contains("[") || tit
 /// What a song is looked up by among those that stand for others.
 fn song_key(s: bloodbeat.sources.Song) -> str { "${artist_key(s.artist)}\t${title_key(s.title)}" }
 
+/// Whether two lengths, both known, can be those of one song.
+fn lengths_agree(a: u64, b: u64) -> bool {
+    if std.num.min<u64>(a, b) < SHORT_MS { std.num.max<u64>(a, b) - std.num.min<u64>(a, b) <= SHORT_NEAR_MS }
+    else { bloodbeat.sources.deezer.near(a, b) }
+}
+
 /// The label's code decides where both have one. Else one artist and one title, and lengths that agree; with a length
-/// unknown, only where neither title says more than the name.
+/// unknown, only where neither title says more than the name. Two numbers of one record are two songs.
 fn same_song(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {
     if !a.isrc.is_empty() && !b.isrc.is_empty() { return a.isrc == b.isrc }
     let who = artist_key(a.artist)
-    if who.is_empty() || who != artist_key(b.artist) || title_key(a.title) != title_key(b.title) { return false }
-    if a.ms > 0 && b.ms > 0 { bloodbeat.sources.deezer.near(a.ms, b.ms) } else { !noted(a.title) && !noted(b.title) }
+    if who.is_empty() || nobody(who) || who != artist_key(b.artist) || title_key(a.title) != title_key(b.title) { return false }
+    if a.number > 0 && b.number > 0 && a.number != b.number && !a.record.is_empty() && title_key(a.record) == title_key(b.record) { return false }
+    if a.ms > 0 && b.ms > 0 { lengths_agree(a.ms, b.ms) } else { !noted(a.title) && !noted(b.title) }
+}
+
+/// Whether `one` joins the song whose copies are `them`, places in `songs`: it must be one with every one of them. `split`:
+/// songs of this name have different lengths, so one without a length is not told apart and joins none.
+fn joins(songs: [bloodbeat.sources.Song], them: [u64], one: bloodbeat.sources.Song, split: bool) -> bool {
+    for i in them {
+        let x = songs[i]
+        let coded = !x.isrc.is_empty() && x.isrc == one.isrc
+        if !same_song(x, one) || (split && !coded && (x.ms == 0 || one.ms == 0)) { return false }
+    }
+    !them.is_empty()
+}
+
+/// Of the names of `songs`, those that songs of different lengths go by.
+fn split_names(songs: [bloodbeat.sources.Song], keys: [str]) -> Set<str> {
+    let ends: Map<str, (u64, u64)> = Map.new()
+    let split: Set<str> = Set.new()
+    for i in 0..songs.len() {
+        let ms = songs[i].ms
+        if ms == 0 { continue }
+        let (least, most) = ends.lookup(keys[i]) ?? (ms, ms)
+        let least = std.num.min<u64>(least, ms)
+        let most = std.num.max<u64>(most, ms)
+        ends.insert(keys[i].clone(), (least, most))
+        if !lengths_agree(least, most) { let _ = split.insert(keys[i].clone()) }
+    }
+    split
 }
 
 /// What a record is known by: its artist and its title of one edition.
 fn record_key(artist: str, title: str) -> str { "${artist_key(artist)}\t${title_key(title)}" }
 
 /// What an artist is known by.
-fn name_word(name: str) -> str { sound_word(bloodbeat.sources.lrclib.plain(name)) }
+fn name_word(name: str) -> str { key_of(bloodbeat.sources.lrclib.plain(name)) }
 
-/// Two records of sources: a single is not the album of its name.
-fn same_album(a: bloodbeat.sources.Album, b: bloodbeat.sources.Album) -> bool { a.kind == b.kind && record_key(a.artist, a.title) == record_key(b.artist, b.title) }
+/// Two records of sources: a single is not the album of its name, and two of one name at one source are two.
+fn same_album(a: bloodbeat.sources.Album, b: bloodbeat.sources.Album) -> bool {
+    if twins(a, b) { return false }
+    a.kind == b.kind && !nobody(artist_key(a.artist)) && record_key(a.artist, a.title) == record_key(b.artist, b.title)
+}
+
+/// Two records one source has under one name: which of them another's copy is cannot be told.
+fn twins(a: bloodbeat.sources.Album, b: bloodbeat.sources.Album) -> bool {
+    a.id != b.id && !a.id.is_empty() && !b.id.is_empty() && source_of(a.id) == source_of(b.id) && name_word(a.title) == name_word(b.title) && name_word(a.artist) == name_word(b.artist)
+}
 
 /// Whose an id is: the source, of an addon the addon.
 fn source_of(id: str) -> str {
@@ -42,7 +97,7 @@ fn source_of(id: str) -> str {
 /// grouping leaves it apart.
 fn same_act(a: bloodbeat.sources.Artist, b: bloodbeat.sources.Artist) -> bool {
     if a.id != b.id && !a.id.is_empty() && !b.id.is_empty() && source_of(a.id) == source_of(b.id) { return false }
-    same_name(a.name, b.name)
+    same_name(a.name, b.name) && (a.id == b.id || !nobody(name_word(a.name)))
 }
 
 fn same_name(a: str, b: str) -> bool { a == b || name_word(a) == name_word(b) }

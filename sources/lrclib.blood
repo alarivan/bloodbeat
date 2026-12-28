@@ -120,10 +120,23 @@ fn bare(title: str) -> str {
         let at = out.rfind(open) catch { std.NotFound { .. } => break }
         let note = std.text.ascii_lower_str(out[at + open.len()..out.len()].clone())
         let guest = note.starts_with("feat") || note.starts_with("ft.")
-        if !guest && !(note.contains("remaster") && !note.contains("live")) { break }
+        if !guest && !remaster(note) { break }
         out = out[0..at].trim()
     }
     out
+}
+
+/// Whether a note says nothing but that it was remastered, and when.
+fn remaster(note: str) -> bool {
+    let words = note.replace(")", "").replace("]", "")
+    let said = false
+    for w in words.split_whitespace() {
+        if w == "remaster" || w == "remastered" { said = true; continue }
+        if w == "digital" || w == "digitally" || w == "version" { continue }
+        if w.len() != 4 { return false }
+        for c in w.chars() { if c < '0' || c > '9' { return false } }
+    }
+    said
 }
 
 /// The words of `text`, without case, accents or punctuation; `&` is said as `and`.

@@ -70,3 +70,44 @@ test "a source's single is not the phone's album of its name" {
     a.records.insert(record_key("Massive Attack", "Record 1"), Record { id: "phone:1", files: 4 })
     assert !a.on_record(record("Record 1", "Massive Attack", .Single))
 }
+
+fn numbered(title: str, record: str, number: u64, ms: u64) -> bloodbeat.sources.Song {
+    let s = song(title, "Massive Attack", ms)
+    s.id = "phone:$record$number$ms"
+    s.record = record.clone()
+    s.number = number
+    s
+}
+
+test "names of nothing but signs stay apart" {
+    assert !same_song(song("+", "Ed Sheeran", 200_000), song("÷", "Ed Sheeran", 200_000))
+    assert !same_album(record("=", "Ed Sheeran", .Album), record("-", "Ed Sheeran", .Album))
+    assert !same_name("!!!", "†††")
+    assert same_name("!!!", "!!!")
+}
+
+test "two numbers of one record are two songs, short songs need nearly one length, and nobody's songs never join" {
+    assert !same_song(numbered("Intro", "Mezzanine", 1, 200_000), numbered("Intro", "Mezzanine", 9, 200_000))
+    assert same_song(numbered("Intro", "Mezzanine", 1, 200_000), numbered("Intro", "Heligoland", 9, 200_000))
+    assert !same_song(song("Intro", "A", 45_000), song("Intro", "A", 48_000))
+    assert same_song(song("Intro", "A", 45_000), song("Intro", "A", 46_500))
+    for who in ["Unknown Artist", "Various Artists", "<unknown>"] {
+        assert !same_song(song("Track 01", who, 200_000), song("Track 01", who, 200_000))
+        assert !same_album(record("Hits", who, .Album), record("Hits", who, .Album))
+    }
+}
+
+test "two albums of one name at one source are two" {
+    let other = record("Seal", "Seal", .Album)
+    other.id = "youtube:Seal1994"
+    assert !same_album(record("Seal", "Seal", .Album), other)
+}
+
+test "only a note of a remaster and its year is dropped" {
+    for t in ["Teardrop (Instrumental Remastered)", "Teardrop - Demo; 2009 Remaster"] {
+        assert !same_song(song("Teardrop", "Massive Attack", 330000), song(t, "Massive Attack", 330000))
+    }
+    for t in ["Teardrop (Remastered 2019)", "Teardrop - 2011 Digital Remaster", "Teardrop [2009 Remastered Version]"] {
+        assert same_song(song("Teardrop", "Massive Attack", 330000), song(t, "Massive Attack", 330000))
+    }
+}
