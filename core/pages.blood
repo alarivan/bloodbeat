@@ -376,7 +376,7 @@ fn acted(place: Place) -> bool { place is .Album(_) | .Artist(_) | .List(_) | .F
 
 /// How far what is pressed on the foot reaches up over the page, which stands clear of it.
 fn App.reach(a: App, place: Place) -> f32 {
-    if a.filtered(place) { FILTERS_UP } else if a.artist_page(place) && !a.aside(place) { PIECES_UP } else { 0.0 }
+    if a.artist_page(place) && !a.aside(place) { PIECES_UP } else { 0.0 }
 }
 
 /// The height a page has over the foot.

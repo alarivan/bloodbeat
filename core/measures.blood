@@ -148,7 +148,5 @@ const T_LIB: f32 = 15.0
 const CARD_H: f32 = 44.0
 /// How far what is pressed of it reaches over it and under it: 48 high.
 const CARD_REACH: f32 = 2.0
-/// The filters' row on Library's foot: its boxes are `BOX` high, and what is pressed reaches up into the page and down.
-const FILTERS: f32 = 36.0
-const FILTERS_UP: f32 = 6.0
-const FILTERS_DOWN: f32 = 4.0
+/// The filters' row on Library's foot: as the row of actions, its boxes `BOX` high and all of it pressed.
+const FILTERS: f32 = ACTS

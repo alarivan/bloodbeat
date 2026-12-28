@@ -25,6 +25,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   the places are 48, the search's field 44, the card of Undo 48, the player's cover 300 at the most. 14 dp stay free at the sides.
 - **One space between things,** the one between two covers in Search's rows (12 dp; the owner, 27 December): between Home's cards,
   down and across, between Library's rows and its covers, between covers side by side anywhere, and under a cover's words.
+  At a page's end its last thing stands a full gap clear of the foot.
 - Shape says the kind: a square is an album or a playlist, a circle an artist; on Search every cover is square and a small sign
   says the kind. A playlist shows four of its covers.
 - **The foot,** from its top: what can be done with the page; what plays; the places. What plays and the places are always there.
@@ -205,7 +206,8 @@ each, with a small cover (a circle for an artist), the name, and under it what i
 "Playlist · 9 songs", "Podcast · 4 episodes"; the phone sign before what is on the phone). **The saved songs stand first;** a tap
 opens them as a page. Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
 at once: a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
-- **Filters** lie on the foot in one row: Playlists, Albums, Artists, Podcasts. One shows only its kind; tapped again, or Back, it
+- **Filters** lie on the foot in one 48 dp row, with the same room above and below as the actions: Playlists, Albums, Artists,
+  Podcasts. One shows only its kind; tapped again, or Back, it
   lets go. Under Podcasts the folder stands as it is on the phone, its folders opening in place.
 - **One button** at the thumb's end of that row brings up a sheet: Lately played (what was started last first, then what was added
   last), Lately added, By name; as a list or as covers, four across; and, lowest, New playlist. The order and the way of showing

@@ -180,7 +180,7 @@ const SHOWN_PARTS: u64 = 4
 fn shown_part(k: u64) -> Part { match k { 0 => .Lists, 1 => .Albums, 2 => .Artists, _ => .Podcasts } }
 
 /// The filters and the button for order, list or covers and a new playlist: what is seen; `filter_keys` has what is
-/// pressed, which reaches up over the page.
+/// pressed.
 fn filters_row(a: App, mut v: ui.View<Msg>, look: Look) {
     let w = a.chip_wide()
     v.row("filters", ui.Box { h: .Fixed(FILTERS), gap: 4.0, pad: ui.Insets.xy(CARD_SIDE - 2.0, (FILTERS - BOX) / 2.0) }) { mut v =>
@@ -210,21 +210,20 @@ fn filters_row(a: App, mut v: ui.View<Msg>, look: Look) {
 fn filter_keys(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
     if !a.filtered(place) || a.aside(place) { return }
     let out = if a.sheeted() { 0.0 } else { a.out() }
-    let below = a.bottom + a.foot_height(place) + out - FOOT_TOP - FILTERS - FILTERS_DOWN
-    let h = FILTERS_UP + FILTERS + FILTERS_DOWN
+    let below = a.bottom + a.foot_height(place) + out - FOOT_TOP - FILTERS
     let w = a.chip_wide()
     v.col("filter keys", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: std.num.max<f32>(below, 0.0) } }) { mut v =>
-        v.row("keys", ui.Box { h: .Fixed(h), gap: 4.0, pad: ui.Insets.xy(CARD_SIDE - 2.0, 0.0) }) { mut v =>
+        v.row("keys", ui.Box { h: .Fixed(FILTERS), gap: 4.0, pad: ui.Insets.xy(CARD_SIDE - 2.0, 0.0) }) { mut v =>
             for k in 0..SHOWN_PARTS + 1 {
                 let n = a.nth(k, SHOWN_PARTS + 1)
                 if n == SHOWN_PARTS {
-                    v.stack("order", ui.Box { w: .Fixed(END_KEY), h: .Fixed(h) }) { mut v => v.button_box("press", "Order, list or covers, new playlist", .Fixed(END_KEY), .Fixed(h), look.press, .Sort) }
+                    v.stack("order", ui.Box { w: .Fixed(END_KEY), h: .Fixed(FILTERS) }) { mut v => v.button_box("press", "Order, list or covers, new playlist", .Fixed(END_KEY), .Fixed(FILTERS), look.press, .Sort) }
                     continue
                 }
                 let part = shown_part(n)
                 let name = part.name()
-                v.stack(name, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-                    v.button_box("press", name, .Fixed(w), .Fixed(h), look.press, .Part(part))
+                v.stack(name, ui.Box { w: .Fixed(w), h: .Fixed(FILTERS) }) { mut v =>
+                    v.button_box("press", name, .Fixed(w), .Fixed(FILTERS), look.press, .Part(part))
                     if a.part == part { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
                 }
             }
