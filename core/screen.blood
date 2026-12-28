@@ -164,21 +164,26 @@ fn rows_of(a: App, mut v: ui.View<Msg>, p: Page, room: f32, look: Look) {
     v.stack("list", ui.Box { h: .Fixed(room) }) { mut v =>
         v.col("still", ui.Box { pad: ui.Insets { left: 0.0, top: gap, right: 0.0, bottom: 0.0 } }) { mut v =>
             let at = a.drawn(p)
-            v.list("rows", ui.Box { h: .Fixed(room - gap) }, at) { mut v =>
-                // Where each row from the anchor on begins: one under the page's room is hidden behind the foot.
-                let y = at.top
-                let seen = a.room(p.place) - gap
-                for r in at.first..at.end {
-                    // A row on its way is cut at what is out of it.
-                    if p.talls[r] < a.tall(p, p.rows[r]) {
-                        v.stack_at("cut", r, ui.Box { h: .Fixed(p.talls[r]), style: clip }) { mut v => row_of(a, mut v, p, r, phones, look) }
-                    } else { row_of(a, mut v, p, r, phones, look) }
-                    if r >= at.anchor {
-                        // A screen reader presses by name, not by place: what it cannot be shown it is not told of.
-                        if y >= seen && !of_song(p.place) { v.decorative() }
-                        y += p.talls[r]
-                    }
+            let high = room - gap
+            let seen = if of_song(p.place) { high } else { a.room(p.place) - gap }
+            let first = at.anchor
+            let y = at.top
+            while first < at.end && y + p.talls[first] <= seen { y += p.talls[first]; first += 1 }
+            if seen > 0.0 {
+                // Leave out a hidden header even when its button would reach up into the visible list.
+                let end = first + if first < at.end && y < seen { 1 } else { 0 }
+                v.list("rows", ui.Box { h: .Fixed(seen), style: clip }, ui.ListAt { end, ..at }) { mut v =>
+                    list_rows(a, mut v, p, at.first, end, phones, clip, look)
                 }
+            }
+            if high > seen && first < at.end {
+                // Repeat only the crossing row and what lies below it. This list paints, but has no input or semantics.
+                let tail = ui.ListAt { first, anchor: first, top: y - seen, ..at }
+                v.list("through foot", ui.Box { h: .Fixed(high - seen), style: clip }, tail) { mut v =>
+                    list_rows(a, mut v, p, first, at.end, phones, clip, look)
+                }
+                v.describe(ui.DISABLED, "")
+                v.decorative()
             }
         }
         // The carried song, over the others.
@@ -188,6 +193,15 @@ fn rows_of(a: App, mut v: ui.View<Msg>, p: Page, room: f32, look: Look) {
                 v.col("carried", ui.Box { pad: ui.Insets { left: 0.0, top: a.float_top() - a.above(p.place), right: 0.0, bottom: 0.0 } }) { mut v => song_row(a, mut v, p, r, i, phones, look) }
             }
         }
+    }
+}
+
+fn list_rows(a: App, mut v: ui.View<Msg>, p: Page, first: u64, end: u64, phones: bool, clip: ui.StyleId, look: Look) {
+    for r in first..end {
+        // A row on its way is cut at what is out of it.
+        if p.talls[r] < a.tall(p, p.rows[r]) {
+            v.stack_at("cut", r, ui.Box { h: .Fixed(p.talls[r]), style: clip }) { mut v => row_of(a, mut v, p, r, phones, look) }
+        } else { row_of(a, mut v, p, r, phones, look) }
     }
 }
 
@@ -304,9 +318,11 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                 }
             }
         }
-        let by = a.head_by(p.place)
+        let by = owned_head_by(a, p.place)
+        let has_by = !by.is_empty()
+        let reach = if r + 1 < p.rows.len() && p.rows[r + 1] is .Sect(_) { std.num.max<f32>(KEY - a.tall(p, p.rows[r + 1]), 0.0) } else { 0.0 }
         // The height the names take, where the small picture and the arrow stand in the middle of.
-        let names = if opens { (if artist { L_ARTIST } else { L_HEAD * cut_lines(two) }) + (if by.is_empty() { 0.0 } else { L_SUB + 4.0 }) + L_SUB } else { L_NAME + 2.0 + L_SUB + if by.is_empty() { 0.0 } else { L_SUB } }
+        let names = if opens { (if artist { L_ARTIST } else { L_HEAD * cut_lines(two) }) + (if has_by { L_SUB + 4.0 } else { 0.0 }) + L_SUB } else { L_NAME + 2.0 + L_SUB + if has_by { L_SUB } else { 0.0 } }
         let mid = std.num.max<f32>(names, SMALL_ART)
         v.col("words", ui.Box { h: .Fill, justify: .End, pad: a.sided(SIDES, 0.0, 0.0, GAP - 7.0) }) { mut v =>
             v.row("line", ui.Box { h: .Fixed(mid), align: .Center }) { mut v =>
@@ -325,7 +341,7 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                                 line(mut v, "name", cut[0], wide, L_HEAD, WHITE, T_HEAD, ui.FACE_BOLD)
                                 if two { line(mut v, "rest", std.text.join(cut.slice(1, cut.len()), " "), wide, L_HEAD, WHITE, T_HEAD, ui.FACE_BOLD) }
                             }
-                            if !by.is_empty() {
+                            if has_by {
                                 v.stack("by", ui.Box { h: .Fixed(if opens { L_SUB + 4.0 } else { L_SUB }) }) { mut v => line(mut v, "name", by, wide, L_SUB + 2.0, WHITE, if opens { T_NAME } else { T_SUB }, ui.FACE_MEDIUM) }
                             }
                             line(mut v, "facts", a.head_facts(p), wide, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR)
@@ -335,20 +351,22 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                             let side = (END_KEY - ICON_ROW) / 2.0
                             let nudge = edge_nudge(.Down, ICON_ROW, END_KEY, !a.kept.left)
                             v.col("mark", ui.Box { pad: ui.Insets { left: side + nudge, top: side, right: side - nudge, bottom: side } }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
-                            // A part's name under the head is pressed up into it: what is pressed here ends above that.
-                            let lift = std.num.max<f32>(KEY - SECT + END_KEY / 2.0 - (GAP - 7.0) - mid / 2.0, 0.0)
-                            v.col("over", ui.Box { h: .Fixed(END_KEY), justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: lift } }) { mut v => v.button_box("press", if opens { "Fold the picture" } else { "Open the picture" }, .Fixed(END_KEY), .Fixed(END_KEY), look.press, .Picture) }
+                            // End above the next header's reach, but only borrow from the arrow's room when needed.
+                            let lift = if reach > 0.0 { std.num.max<f32>(reach + END_KEY / 2.0 - (GAP - 7.0) - mid / 2.0, 0.0) } else { 0.0 }
+                            let pressed = if lift > 0.0 { KEY } else { END_KEY }
+                            v.col("over", ui.Box { h: .Fixed(END_KEY), justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: lift } }) { mut v => v.button_box("press", if opens { "Fold the picture" } else { "Open the picture" }, .Fixed(END_KEY), .Fixed(pressed), look.press, .Picture) }
                         }
                     }
                 }
             }
         }
         // The album's artist, above the line of its facts: the target is taller than the name, so it lies over the head.
-        if !by.is_empty() {
+        if has_by {
             let who = who_width(mut v, by, T_NAME, wide)
+            let label = "Artist, $by"
             let left = if a.kept.left { a.width - SIDES - lead - wide } else { SIDES + lead }
-            v.col("who", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: KEY - SECT } }) { mut v =>
-                v.button_box("press", "Artist, $by", .Fixed(who), .Fixed(KEY), look.press, .Who(.Head))
+            v.col("who", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: std.num.max<f32>(11.0, reach) } }) { mut v =>
+                v.button_box("press", label, .Fixed(who), .Fixed(KEY), look.press, .Who(.Head))
             }
         }
     }
@@ -400,16 +418,18 @@ fn App.head_facts(a: App, p: Page) -> str {
 }
 
 /// The artist named in an album's head; nothing on other pages.
-fn App.head_by(a: App, place: Place) -> str {
+fn App.head_by(a: App, place: Place) -> view str from { a } {
     match place {
         .Album(id) => {
-            for x in a.albums { if x.id == id { return x.artist.clone() } }
+            for x in a.albums.view_of() { if x.id == id { return x.artist } }
             ""
         }
-        .Far(id) => if a.shelves.get_view(id) is .Some(s) && s.kind == "album" { s.by.clone() } else { "" }
+        .Far(id) => if a.shelves.get_view(id) is .Some(s) && s.kind == "album" { s.by } else { "" }
         _ => ""
     }
 }
+
+fn owned_head_by(a: App, place: Place) -> str { a.head_by(place).clone() }
 
 /// The width of a target over a name drawn elsewhere: as wide as the name, at least 48 dp.
 fn who_width(mut v: ui.View<Msg>, name: str, size: f32, most: f32) -> f32 {

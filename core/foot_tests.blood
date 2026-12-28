@@ -41,7 +41,7 @@ test "what is seen through the foot is not pressed, held or carried" {
 fn pressed_within(a: App) -> bool {
     let p = a.pages.view_of()[top(a)]
     for r in 0..p.rows.len() {
-        if p.rows[r] is .Sect(_) && p.talls[r] < KEY && !(p.rows[r - 1] is .Title | .Head | .Apart) { return false }
+        if p.rows[r] is .Sect(_) && p.talls[r] < KEY && (r == 0 || !(p.rows[r - 1] is .Title | .Head)) { return false }
     }
     true
 }
@@ -76,4 +76,24 @@ test "Library's first thing stands a gap under the status bar, and the room scro
     a.lay()
     let q = a.pages.view_of()[top(a)]
     assert q.rows[0] == Row.Over(12) && q.rows[1] is .Tiles { .. }
+}
+
+test "a part after a spacer or at the start keeps its full target within its row" {
+    let a = holding(made(1, 1))?
+    let p = Page {
+        place: .Home, list: empty_list(), rows: [.Sect(0), .Apart, .Sect(1)],
+        sects: [Sect { id: "first", name: "First" }, Sect { id: "next", name: "Next", at: 2 }],
+    }
+    assert a.tall(p, p.rows[0]) == KEY && a.tall(p, p.rows[2]) == KEY
+}
+
+test "a folded playlist without an artist line does not lend its fold target to Songs" {
+    let a = holding(made(1, 5))?
+    with_list(mut a, [0, 1, 2, 3, 4])
+    open_list(mut a, 0)
+    a.fit(320.0, 350.0, 0.0, 20.0)
+    does(mut a, .Picture)
+    later(mut a, 400)
+    let p = a.pages.view_of()[top(a)]
+    assert p.rows[1] is .Sect(_) && p.talls[1] == KEY
 }

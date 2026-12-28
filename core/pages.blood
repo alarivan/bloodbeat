@@ -308,8 +308,17 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Cards(_) => CARD_H + GAP
         .Make => KEY + PAD
         .Apart => 2.0 * PAD
-        // Pressed upward from its lower edge: low where what is over it takes no press, else high enough for a finger.
-        .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else if p.sects[i].at > 0 && p.rows[p.sects[i].at - 1] is .Title | .Head | .Apart { SECT } else { KEY }
+        .Sect(i) => {
+            let s = p.sects.view_of()[i]
+            if s.deep > 0 { SECT_IN } else if s.at == 0 { KEY } else {
+                // A folded head without an artist line is too short to lend 20 dp and still fit its fold target.
+                match p.rows[s.at - 1] {
+                    .Title => SECT
+                    .Head => if a.head_by(p.place).is_empty() { KEY } else { SECT }
+                    _ => KEY
+                }
+            }
+        }
         .Rail(i) => p.sects[i].wide + RAIL
         .Word => if p.place is .Search { WORD } else { SECT }
         .More(_) | .Longer(_) => KEY
