@@ -483,6 +483,8 @@ const SLEEP_END_LABEL: str = "End of current item"
 
 fn sleep_left(ms: u64) -> str { "${clock((ms + 999) / 1_000 * 1_000)} left" }
 
+fn sleep_press(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { inherit_hover: true, pressed_opacity: .Some(0.65) }) }
+
 fn sleep_button(a: App, mut v: ui.View<Msg>, w: f32, h: f32, look: Look) {
     let (label, name): (str, str) = match a.sleep {
         .Off => ("Sleep timer", "Sleep timer")
@@ -490,8 +492,9 @@ fn sleep_button(a: App, mut v: ui.View<Msg>, w: f32, h: f32, look: Look) {
         .Timed(ms) => { let left = sleep_left(ms); (left.clone(), "Sleep timer, $left") }
     }
     let rgb = if a.sleep == .Off { look.ink.soft } else { look.ink.lit }
+    let feedback = sleep_press(mut v)
     v.stack("sleep", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        v.row("mark", ui.Box { h: .Fixed(h), gap: 4.0, align: .Center, justify: .Center }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(h), gap: 4.0, align: .Center, justify: .Center, style: feedback }) { mut v =>
             for k in 0..2 {
                 if a.nth(k, 2) == 0 { sign_in(mut v, .Clock, 16.0, rgb) } else {
                     let word = ink(mut v, rgb, T_SMALL, ui.FACE_MEDIUM, .Left)
