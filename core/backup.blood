@@ -49,11 +49,25 @@ fn backup_late(mut recent: Late) {
     }
 }
 
-// A provider can repeat a configured credential in metadata. Refuse rather than write it to a document.
-fn backup_mentions(json: str, secret: str) -> bool {
-    if secret.is_empty() { return false }
-    let quoted = std.json.encode(secret)
-    json.contains(quoted[1..quoted.len() - 1])
+fn backup_needle(mut secrets: Vec<str>, secret: str) {
+    if !secret.is_empty() { secrets.push(std.json.encode(secret)) }
+}
+
+// A provider can repeat a credential in metadata. Check only string values, not fixed keys or numbers.
+fn backup_mentions(input: std.json.Cursor, secrets: [str]) -> bool fails { std.json.Bad } {
+    let c = input
+    match c.kind()? {
+        .Object => while (c.next_field()? is .Some(f)) { if backup_mentions(f.value, secrets)? { return true } }
+        .Array => while (c.next_elem()? is .Some(item)) { if backup_mentions(item, secrets)? { return true } }
+        .Str => {
+            let raw = c.as_str_raw()?
+            for quoted in secrets {
+                if std.bytes.find(raw, 0, raw.len(), quoted[1..quoted.len() - 1]) < raw.len() { return true }
+            }
+        }
+        _ => {}
+    }
+    false
 }
 
 pub fn backup_export(saved: str) -> Option<str> {
@@ -64,12 +78,20 @@ pub fn backup_export(saved: str) -> Option<str> {
         youtube: k.youtube, similar: k.similar, all_lyrics: k.all_lyrics, sound_only: k.sound_only,
         left: k.left, order: k.order, covers: k.covers,
     }
+    if !b.usable() { return .None }
     b.without_addresses()
     let json = std.json.encode(b)
-    if backup_mentions(json, k.torbox) { return .None }
+    let secrets: Vec<str> = []
+    backup_needle(mut secrets, k.torbox)
     for s in k.addons {
-        let encoded_base = s.addon.base.replace("%", "%25").replace(":", "%3A")
-        if backup_mentions(json, s.addon.base) || backup_mentions(json, encoded_base) || backup_mentions(json, s.addon.query) || backup_mentions(json, s.addon.settings) { return .None }
+        backup_needle(mut secrets, s.addon.base)
+        backup_needle(mut secrets, s.addon.base.replace("%", "%25").replace(":", "%3A"))
+        backup_needle(mut secrets, s.addon.query)
+        backup_needle(mut secrets, s.addon.settings)
+    }
+    if !secrets.is_empty() {
+        let unsafe = try { backup_mentions(std.json.Cursor.new(json), secrets)? } catch { std.json.Bad { .. } => true }
+        if unsafe { return .None }
     }
     .Some(move json)
 }
@@ -106,17 +128,21 @@ fn backup_matches(input: std.json.Cursor, schema: std.json.Cursor) -> bool fails
     }
 }
 
+fn Backup.usable(b: Backup) -> bool {
+    if b.version != BACKUP_VERSION || b.next == 0 || b.next == std.u64.MAX { return false }
+    let ids: Set<u64> = Set.new()
+    // Rendering adds durations from these entries together; keep each below 50 days.
+    let max = std.u32.MAX.to_u64()
+    for list in b.lists {
+        if list.id == 0 || list.id >= b.next || !ids.insert(list.id) || list.songs.any({ song => song.ms > max }) { return false }
+    }
+    !b.songs.any({ song => song.ms > max }) && !b.lately.any({ item => item.song is .Some(s) && s.ms > max })
+        && !b.played.any({ item => item.song is .Some(s) && s.ms > max })
+}
+
 fn backup_checked(file: str) -> Option<Backup> fails { std.json.Bad } {
     let b = std.json.decode<Backup>(file)?
-    if b.version != BACKUP_VERSION || b.next == 0 || b.next == std.u64.MAX { return .None }
-    let ids: Set<u64> = Set.new()
-    for list in b.lists {
-        if list.id == 0 || list.id >= b.next || !ids.insert(list.id) { return .None }
-        if list.songs.any({ song => song.ms > std.u32.MAX.to_u64() }) { return .None }
-    }
-    // Rendering adds durations from these entries together; keep each below 50 days.
-    if b.songs.any({ song => song.ms > std.u32.MAX.to_u64() }) { return .None }
-    if b.lately.any({ item => item.song is .Some(s) && s.ms > std.u32.MAX.to_u64() }) { return .None }
+    if !b.usable() { return .None }
     b.without_addresses()
     let expected = std.json.encode(b)
     let cursor = std.json.Cursor.new(file)

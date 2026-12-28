@@ -168,7 +168,7 @@ public final class MainActivity extends Activity {
 
     void askBackup(boolean export) {
         Intent picker = new Intent(export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
+                .addCategory(Intent.CATEGORY_OPENABLE).setType(export ? "application/json" : "*/*");
         if (export) picker.putExtra(Intent.EXTRA_TITLE, "bloodbeat-backup.json");
         try {
             startActivityForResult(picker, export ? BackupFiles.EXPORT : BackupFiles.RESTORE);

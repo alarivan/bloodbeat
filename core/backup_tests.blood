@@ -26,7 +26,7 @@ test "backup from a legacy snapshot keeps library and preferences but not creden
 }
 
 test "backup rejects incomplete, ambiguous, incompatible and address-bearing documents" {
-    let .Some(file) = backup_export(r#"{"next":2,"lists":[{"id":1,"name":"Mix","songs":[]}],"songs":[{"id":"youtube:one","title":"One","artist":"Band"}]}"#) else { assert false; return }
+    let .Some(file) = backup_export(r#"{"next":2,"lists":[{"id":1,"name":"Mix","songs":[]}],"songs":[{"id":"youtube:one","title":"One","artist":"Band"}],"played":[{"kind":"album","id":"youtube:album","name":"Album","song":{"id":"youtube:one","title":"One","artist":"Band","ms":915}}]}"#) else { assert false; return }
     assert backup_summary(" \n$file\n ").is_some()
     assert backup_summary(file.replace("\"name\":\"Mix\"", "\"name\":\"M\\u0069x\"")).is_some()
     for invalid in [file[0..file.len() - 1].clone(), "$file {}", "{}", file.replace("\"version\":1", "\"version\":2"),
@@ -36,8 +36,16 @@ test "backup rejects incomplete, ambiguous, incompatible and address-bearing doc
         file.replace("\"name\":\"Mix\"", "\"name\":\"Mix\",\"name\":\"Other\""),
         file.replace("\"url\":\"\"", "\"url\":\"https://fixture.example/private\""),
         file.replace("\"ms\":0", "\"ms\":18446744073709551615"),
+        file.replace("\"ms\":915", "\"ms\":18446744073709551615"),
         file.replace("\"covers\":false", "\"covers\":false,\"torbox\":\"fixture\"")] {
         assert invalid != file && backup_summary(invalid).is_none()
     }
     assert backup_export(r#"{"torbox":"fixture-secret-key","next":2,"lists":[{"id":1,"name":"fixture-secret-key","songs":[]}]}"#).is_none()
+}
+
+test "an empty backup is restorable even when short source values match JSON primitives and keys" {
+    let .Some(file) = backup_export(r#"{"torbox":"true","addons":[{"addon":{"id":"fixture","name":"Fixture","base":"https://fixture.example/private","query":"1","settings":"id"}}]}"#) else { assert false; return }
+    assert backup_summary(file) == .Some("0 playlists · 0 saved songs · 0 albums · 0 artists")
+    let .Some(blank) = backup_export("{}") else { assert false; return }
+    assert file == blank
 }
