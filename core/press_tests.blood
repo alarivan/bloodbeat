@@ -1,5 +1,30 @@
 namespace bloodbeat.core
 
+test "sleep timer changes without moving paused playback and stays visible after reopening" {
+    let a = holding(made(1, 3))?
+    a.fit(410.0, 900.0, 32.0, 24.0)
+    a.go(.Album("al0"))
+    does(mut a, .Song(1))
+    a.now(Now { id: "phone:1", at: 1, ms: 30_000, length: 120_000, on: false, last: false })
+    does(mut a, .Open)
+    a.wishes.clear()
+    does(mut a, .SleepMenu)
+    does(mut a, .Sleep(.Timed(300_000)))
+    assert a.wishes == [Wish.Sleep(.Timed(300_000))] && a.paused && a.ms_now() == 30_000
+    a.now(Now { id: "phone:1", at: 1, ms: 30_000, length: 120_000, on: false, last: false, sleep: .Timed(299_100) })
+    does(mut a, .Close)
+    a.fit(900.0, 410.0, 24.0, 0.0)
+    does(mut a, .Open)
+    assert a.sleep == .Timed(299_100) && sleep_left(299_100) == "5:00 left" && sleep_left(1) == "0:01 left"
+    a.wishes.clear()
+    does(mut a, .SleepMenu)
+    assert a.sleep_room() < SLEEP_ROWS.to_f32() * ITEM && a.scroll(-100.0)
+    assert a.sleep_menu is .Some(list) && list.offset() > 0
+    does(mut a, .Sleep(.Off))
+    assert a.wishes == [Wish.Sleep(.Off)] && a.paused && a.at == 1 && a.ms_now() == 30_000
+    assert a.queue == ["phone:0", "phone:1", "phone:2"]
+}
+
 test "Play toggles an album already in the queue without restarting the song" {
     let a = holding(made(2, 3))?
     a.go(.Album("al0"))

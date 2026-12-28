@@ -279,11 +279,15 @@ test "landscape video fills its safe area and keeps the episode's place through 
     later(mut a, 400)
     let portrait = a.video_at()
     assert portrait != 0 && !a.video_fullscreen()
+    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 35_000, length: 1_800_000, on: false, last: true, picture: true, sleep: .End, stamp: a.progress_stamp() })
+    does(mut a, .SleepMenu)
+    assert a.open()
     a.wishes.clear()
     a.video_edges.left = 48.0
     a.video_edges.right = 20.0
     a.fit(900.0, 410.0, 24.0, 20.0)
     assert a.video_fullscreen() && video_rect(a) == (48, 24, 832, 366)
+    assert !a.open() && a.sleep == .End
     // Hiding the bars doesn't remove the cutout, and doesn't change the playing state.
     a.video_edges.right = 0.0
     a.fit(900.0, 410.0, 0.0, 0.0)
@@ -303,6 +307,7 @@ test "landscape video fills its safe area and keeps the episode's place through 
     a.fit(410.0, 900.0, 30.0, 24.0)
     assert !a.video_fullscreen() && a.video_at() == portrait
     assert a.ms_now() == 35_000 && a.paused && a.top_place() is .Player && a.wishes.is_empty()
+    assert a.sleep == .End
 }
 
 test "landscape video releases the screen on Back, Audio only, and changes to audio tracks" {

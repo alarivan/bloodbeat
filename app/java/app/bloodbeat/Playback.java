@@ -5,12 +5,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 
+import androidx.annotation.OptIn;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.common.util.Util;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -39,6 +41,8 @@ final class Playback {
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final Runnable telling = Playback::tell, keeping = Playback::keepQueue;
     private static long kept;
+    private static long sleepUntil;
+    private static boolean sleepAtEnd;
     /** Blood's stamp of the last pause, going on or seek; NOW says it back, so that older reports are let go. */
     private static long asked;
     /** The song that stood when the queue was taken up, and its length then: the player has it only once it is prepared. */
@@ -129,6 +133,7 @@ final class Playback {
 
     static void start(Context context, String[] songs, int at, String[] order) {
         if (player == null) make(context);
+        stopAtEnd(false);
         unshuffled = order;
         Sound.forgetPassed();
         player.setMediaSources(items(songs), at, 0);
@@ -193,6 +198,7 @@ final class Playback {
     /** To the start of the song at this place, and it plays. */
     static void jump(long at) {
         if (player == null || at < 0 || at >= player.getMediaItemCount()) return;
+        stopAtEnd(false);
         player.seekTo((int) at, 0);
         Util.handlePlayButtonAction(player);
     }
@@ -248,6 +254,7 @@ final class Playback {
 
             // Without a screen the folders are read once it is played, not for every look at the queue.
             @Override public void onPlayWhenReadyChanged(boolean play, int reason) {
+                if (sleepAtEnd && !play && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) stopAtEnd(false);
                 if (play && staleSongs && Phone.screenless()) {
                     Music.read(app);
                     Podcasts.read(app);
@@ -255,6 +262,7 @@ final class Playback {
             }
 
             @Override public void onMediaItemTransition(MediaItem song, int reason) {
+                stopAtEnd(false);
                 // An episode may stand before or after music in one queue.
                 if (song != null) repeatFor(song.mediaId);
                 player.setWakeMode(Sound.online(song) ? C.WAKE_MODE_NETWORK : C.WAKE_MODE_LOCAL);
@@ -294,11 +302,29 @@ final class Playback {
         if (player != null) Util.handlePlayPauseButtonAction(player);
     }
 
+    // 0 turns it off, 1 stops at this item's end, otherwise the value is one plus the duration in ms.
+    static void sleepTimer(long value) {
+        if (player == null || player.getCurrentMediaItem() == null) return;
+        sleepUntil = value > 1 ? SystemClock.elapsedRealtime() + value - 1 : 0;
+        stopAtEnd(value == 1);
+        tell();
+    }
+
+    /** Media3 holds the current window until Play, even when it could repeat or advance. Episodes already do this. */
+    @OptIn(markerClass = UnstableApi.class)
+    private static void stopAtEnd(boolean on) {
+        sleepAtEnd = on;
+        MediaItem item = player.getCurrentMediaItem();
+        player.setPauseAtEndOfMediaItems(on || item != null && cast(item.mediaId));
+    }
+
     static void next() {
         if (player == null) return;
         // Repeating one, the last song's next is lit but leads nowhere for the player.
-        if (player.getRepeatMode() == Player.REPEAT_MODE_ONE && !player.hasNextMediaItem()) player.seekTo(0, 0);
-        else player.seekToNext();
+        if (player.getRepeatMode() == Player.REPEAT_MODE_ONE && !player.hasNextMediaItem()) {
+            stopAtEnd(false);
+            player.seekTo(0, 0);
+        } else player.seekToNext();
     }
 
     /** To the start of the song, or within its first three seconds to the one before. */
@@ -317,6 +343,8 @@ final class Playback {
 
     /** Nothing is left to play: the player stops, its notification goes, and NOW says there is nothing. */
     private static void clear() {
+        sleepUntil = 0;
+        stopAtEnd(false);
         unshuffled = new String[0];
         player.stop();
         player.clearMediaItems();
@@ -356,6 +384,8 @@ final class Playback {
         main.removeCallbacks(keeping);
         if (player != null) player.release();
         player = null;
+        sleepUntil = 0;
+        sleepAtEnd = false;
         unshuffled = new String[0];
     }
 
@@ -435,12 +465,18 @@ final class Playback {
     }
 
     static void tell() {
-        main.removeCallbacks(telling);
         if (player == null) return;
+        long now = SystemClock.elapsedRealtime();
+        long sleepLeft = sleepUntil == 0 ? 0 : sleepUntil - now;
+        if (sleepUntil != 0 && sleepLeft <= 0) {
+            sleepUntil = 0;
+            player.pause();
+        }
+        main.removeCallbacks(telling);
         MediaItem song = player.getCurrentMediaItem();
         if (song == null) {
             // No id: nothing plays.
-            Phone.tell(Phone.NOW, ByteBuffer.allocate(40).order(ByteOrder.LITTLE_ENDIAN).putLong(32, asked).array());
+            Phone.tell(Phone.NOW, ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN).putLong(32, asked).array());
             return;
         }
         boolean on = !Util.shouldShowPlayButton(player);
@@ -456,16 +492,19 @@ final class Playback {
         boolean ended = player.getPlaybackState() == Player.STATE_ENDED || stoodEnded && player.getPlaybackState() == Player.STATE_IDLE
                 && !player.hasNextMediaItem() && player.getCurrentPosition() == 0;
         boolean last = player.getRepeatMode() != Player.REPEAT_MODE_ONE && !player.hasNextMediaItem();
-        Phone.tell(Phone.NOW, ByteBuffer.allocate(40 + named + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
+        Phone.tell(Phone.NOW, ByteBuffer.allocate(48 + named + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
                 .putLong(Math.max(0, player.getCurrentPosition())).putLong(length(song.mediaId))
                 // Whether it has a picture, decoded or not, rides with whether it plays.
                 .put((byte) ((on ? 1 : 0) | (player.getCurrentTracks().containsType(C.TRACK_TYPE_VIDEO) ? 2 : 0) | (player.isPlaying() ? 4 : 0) | (ended ? 8 : 0)))
                 .put((byte) (last ? 1 : 0)).put((byte) (waits ? 1 : 0))
                 .put((byte) named).putFloat(player.getPlaybackParameters().speed).putLong(asked)
+                .putLong(sleepAtEnd ? 1 : sleepLeft > 0 ? sleepLeft + 1 : 0)
                 .put(source, 0, named).put(id).array());
-        if (player.isPlaying()) {
-            if (SystemClock.elapsedRealtime() - kept >= KEEP_MS) keepPlace();
-            main.postDelayed(telling, TELL_MS);
+        boolean playing = player.isPlaying();
+        if (playing && now - kept >= KEEP_MS) keepPlace();
+        if (playing || sleepLeft > 0) {
+            long delay = playing ? TELL_MS : 1_000;
+            main.postDelayed(telling, sleepLeft > 0 ? Math.min(delay, sleepLeft) : delay);
         }
     }
 }

@@ -491,7 +491,6 @@ final class Podcasts {
 
             // After the one before it was written down, and before anything is said of this one.
             @Override public void onMediaItemTransition(MediaItem item, int reason) {
-                player.setPauseAtEndOfMediaItems(cast(item));
                 held = cast(item) ? item.mediaId : null;
                 heldSize = held == null ? null : size(app, item);
                 heldLength = 0;

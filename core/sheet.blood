@@ -3,11 +3,11 @@
 namespace bloodbeat.core
 
 /// Whether what is open, or would open, is a sheet and not the menu behind More.
-fn App.sheeted(a: App) -> bool { a.sorting || a.chosen is .Some(_) || a.held is .Some(_) || a.picking is .Some(_) || a.naming is .Some(_) || of_song(a.top_place()) }
+fn App.sheeted(a: App) -> bool { a.sleep_menu is .Some(_) || a.sorting || a.chosen is .Some(_) || a.held is .Some(_) || a.picking is .Some(_) || a.naming is .Some(_) || of_song(a.top_place()) }
 
 /// Its height, down to the screen's edge, or to the keyboard's.
 fn App.sheet_height(a: App) -> f32 {
-    let rows: f32 = if a.naming is .Some(_) { TYPED } else if a.sorting { ITEM * (if a.in_pairs(SORT_ROWS) { SORT_ROWS / 2 } else { SORT_ROWS }).to_f32() } else if a.picking is .Some(p) { a.picks_room(p) } else {
+    let rows: f32 = if a.sleep_menu is .Some(_) { a.sleep_room() } else if a.naming is .Some(_) { TYPED } else if a.sorting { ITEM * (if a.in_pairs(SORT_ROWS) { SORT_ROWS / 2 } else { SORT_ROWS }).to_f32() } else if a.picking is .Some(p) { a.picks_room(p) } else {
         let n = if a.chosen is .Some(_) { CARD_ACTS } else { a.sheet_acts().len() }
         ITEM * (if a.in_pairs(n) { (n + 1) / 2 } else { n }).to_f32()
     }
@@ -133,7 +133,7 @@ fn sheet(a: App, mut v: ui.View<Msg>, look: Look) {
         v.stack("ground", ui.Box { h: .Fixed(out), style: ground }) { mut v =>
             blocks(mut v)
             v.col("all", ui.Box { h: .Fixed(all), pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                if a.naming is .Some(n) { naming(a, mut v, n, look) } else if a.sorting { sort_sheet(a, mut v, look) } else if a.picking is .Some(p) { picking(a, mut v, p, look) } else if a.chosen is .Some(x) { card_sheet(a, mut v, x, look) } else { song_sheet(a, mut v, look) }
+                if a.sleep_menu is .Some(list) { sleep_sheet(a, mut v, list, look) } else if a.naming is .Some(n) { naming(a, mut v, n, look) } else if a.sorting { sort_sheet(a, mut v, look) } else if a.picking is .Some(p) { picking(a, mut v, p, look) } else if a.chosen is .Some(x) { card_sheet(a, mut v, x, look) } else { song_sheet(a, mut v, look) }
             }
         }
     }
@@ -251,8 +251,9 @@ fn sheet_act(a: App, mut v: ui.View<Msg>, act: Act, song: u64, wide: f32, look: 
 /// One thing to press in a sheet, `w` wide. `mark` is up to a row's cover.
 @inline
 fn sheet_row(mut v: ui.View<Msg>, left: bool, key: str, says: str, under: str, w: f32, msg: Msg, chosen: bool, look: Look, mark: |mut ui.View<Msg>| -> ()) {
+    let feedback = if msg is .Sleep(_) { sleep_press(mut v) } else { ui.StyleId.none() }
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(ITEM) }) { mut v =>
-        v.row("mark", ui.Box { h: .Fixed(ITEM), gap: 2.0 * PAD, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(ITEM), gap: 2.0 * PAD, align: .Center, pad: ui.Insets.xy(SIDES, 0.0), style: feedback }) { mut v =>
             // The narrowest a sign leaves; a picture is wider, and its names are cut that much sooner.
             let wide = std.num.max<f32>(w - 2.0 * SIDES - 2.0 * PAD - if under.is_empty() { ICON_ROW } else { COVER }, 0.0)
             for k in 0..2 {
