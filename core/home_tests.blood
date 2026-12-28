@@ -109,6 +109,21 @@ fn press_long(mut a: App, part: str) {
     press(mut a, part)
     later(mut a, 500)
     let _ = a.up()
+    // A card of the grid asks first.
+    if a.chosen is .Some(_) { does(mut a, .Do(.Play)) }
+}
+
+fn hold_card(mut a: App, part: str) {
+    press(mut a, part)
+    later(mut a, 500)
+    let _ = a.up()
+}
+
+fn card_names(a: App) -> Vec<str> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let out: Vec<str> = []
+    for r in p.rows { if r is .Cards(at) { for k in at..at + 2 { if !(p.tiles[k] == .Gap) { out.push(a.thing_name(p, p.tiles[k])) } } } }
+    out
 }
 
 test "it begins with Home, which with nothing played offers the folder and Search" {
@@ -323,7 +338,7 @@ test "the grid stays where it is while catalogs over it come, open or turn out e
     assert (row_top(a, cards(a, "Artists")[0].0) - at).abs() < 1.0
 }
 
-test "a held card of one's own album plays it at once, and the lift is no tap" {
+test "a held card opens its sheet, the lift is no tap, and Play there plays it at once" {
     let a = at_home(made(4, 2))?
     start_album(mut a, 0)
     start_album(mut a, 1)
@@ -331,8 +346,11 @@ test "a held card of one's own album plays it at once, and the lift is no tap" {
     press(mut a, "Albums")
     a.wishes.clear()
     later(mut a, 500)
-    assert a.wishes.contains(.Thud) && a.wishes.contains(.Start(0)) && a.queue == ["phone:2", "phone:3"] && a.held is .None && !a.open()
-    assert a.up() && a.pages.len() == 1
+    assert a.wishes.contains(.Thud) && !a.wishes.contains(.Start(0)) && a.open()
+    assert a.up() && a.pages.len() == 1 && a.open()
+    does(mut a, .Do(.Play))
+    assert a.wishes.contains(.Start(0)) && a.queue == ["phone:2", "phone:3"] && a.held is .None && !a.open()
+    later(mut a, 500)
     // A finger that drags the page holds nothing.
     press(mut a, "Albums")
     let _ = a.scroll(30.0)
@@ -464,6 +482,8 @@ test "an artist of a catalog with songs on the phone plays those" {
     answer(mut a, row_asked(a, "catalog", "bands"), bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "eclipse:radio:ar0", name: "Artist 0" }] })
     folds(mut a, "Bands")
     press_long(mut a, "Bands")
+    // A catalog's cover asks nothing first.
+    assert a.chosen is .None && !a.open()
     assert a.queue == ["phone:0", "phone:1"] && a.questions.is_empty()
 }
 
@@ -726,4 +746,44 @@ test "what is read stays when he scrolls away while a part opens over the grid" 
     let at = row_top(a, 0)
     rolls(mut a)
     assert (row_top(a, 0) - at).abs() < 1.0
+}
+
+test "holding a card asks first: nothing plays until Play or Shuffle is chosen" {
+    let a = at_home(made(2, 8))?
+    start_album(mut a, 0)
+    player_at(mut a, "phone:8", 8)
+    a.turn_home()
+    a.wishes.clear()
+    hold_card(mut a, "Albums")
+    assert a.open() && a.sheeted() && !a.wishes.contains(.Start(0)) && a.queue == ["phone:0", "phone:1", "phone:2", "phone:3", "phone:4", "phone:5", "phone:6", "phone:7"]
+    does(mut a, .Do(.Shuffle))
+    assert !a.open() && a.wishes.contains(.Start(0)) && a.queue.len() == 8 && a.queue != ["phone:0", "phone:1", "phone:2", "phone:3", "phone:4", "phone:5", "phone:6", "phone:7"]
+}
+
+test "Remove from Home takes the card away, keeps its place in Library, and a new start brings it back" {
+    let a = at_home(made(3, 1))?
+    for i in 0..3 { start_album(mut a, i) }
+    a.turn_home()
+    assert card_names(a) == ["Record 2", "Record 1", "Record 0"]
+    hold_card(mut a, "Albums")
+    does(mut a, .Do(.Remove))
+    assert card_names(a) == ["Record 1", "Record 0"] && a.undo is .Some(u) && u.takes
+    later(mut a, 500)
+    hold_card(mut a, "Albums")
+    does(mut a, .Do(.Remove))
+    assert card_names(a) == ["Record 0"]
+    // It is written down, and Library still orders by it.
+    let b = at_home(made(3, 1))?
+    assert b.recall(a.written())
+    b.turn_home()
+    assert card_names(b) == ["Record 0"] && b.kept.played.len() == 3
+    later(mut a, 500)
+    does(mut a, .Undo)
+    assert card_names(a) == ["Record 2", "Record 1", "Record 0"]
+    later(mut a, 500)
+    hold_card(mut a, "Albums")
+    does(mut a, .Do(.Remove))
+    start_album(mut a, 2)
+    a.turn_home()
+    assert card_names(a) == ["Record 2", "Record 1", "Record 0"]
 }

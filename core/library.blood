@@ -86,6 +86,8 @@ pub struct Late {
     pub cover: str = ""
     /// Of a song, all it takes to find it again.
     pub song: Option<Entry> = .None
+    /// Of `Kept.played`: taken off Home, until it is started again. Library still orders by it.
+    pub off: bool = false
 }
 
 struct Album {

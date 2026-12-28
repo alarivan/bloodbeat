@@ -296,7 +296,7 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Song(_) | .Recent { .. } | .Hit(_) => ROW
         .Tiles { across, .. } | .Squares(across) => a.side(across) + NAME + WHOSE + GAP
         .Item(_) => LROW
-        .Cards(_) => CARD_H + CARD_GAP
+        .Cards(_) => CARD_H + GAP
         .Make => KEY + PAD
         .Apart => 2.0 * PAD
         .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else { SECT }

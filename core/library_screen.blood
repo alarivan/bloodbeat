@@ -100,7 +100,7 @@ fn item_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: Look) {
 /// Two cards of Home's grid: the picture flush at the card's edge, the name beside it, on two lines where it needs them.
 /// Those under Earlier are fainter.
 fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) {
-    let wide = std.num.max<f32>((a.width - 2.0 * CARD_SIDE - CARD_GAP) / 2.0, 0.0)
+    let wide = std.num.max<f32>((a.width - 2.0 * SIDES - GAP) / 2.0, 0.0)
     let faint = at + 8 < p.tiles.len()
     let bed = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, if faint { 0.045 } else { 0.09 })), radius: CORNER, clip_children: true })
     let words = std.num.max<f32>(wide - CARD_H - 2.0 * PAD - 2.0, 0.0)
@@ -108,7 +108,7 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
     let font = ui.Font.sized(T_CARD, ui.FACE_SEMIBOLD)
     let cuts: Vec<Vec<str>> = []
     for i in 0..2 { cuts.push(broken(a.thing_name(p, p.tiles[at + i]), words, { piece => v.measure_text(piece, font) })) }
-    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), gap: CARD_GAP, pad: ui.Insets.xy(CARD_SIDE, CARD_GAP / 2.0) }) { mut v =>
+    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), gap: GAP, pad: ui.Insets.xy(SIDES, GAP / 2.0) }) { mut v =>
         for i in 0..2 {
             // The order stays as it is in the other hand; only the picture changes sides.
             let k = at + i
@@ -118,7 +118,10 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
                 continue
             }
             let name = a.thing_name(p, t)
-            let (_under, _phone, kind) = a.thing_under(p, t, true)
+            let (_under, own, kind) = a.thing_under(p, t, true)
+            // As in Search: an artist of whom there is a song on the phone has the phone too.
+            let phone = own || (t is .Artist(_) && a.on_phone(name))
+            let (_sort, sign) = said_sort(match t { .Album(_) | .FarAlbum(_) => .Album, .Artist(_) | .FarArtist(_) => .Artist, _ => .List })
             let lit = a.tile_plays(p, t)
             let cut = cuts.view_of()[i]
             v.stack_ix(k, ui.Box { w: .Fixed(wide), h: .Fixed(CARD_H), style: bed }) { mut v =>
@@ -138,12 +141,19 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
                         v.col("words", ui.Box { w: .Fixed(words) }) { mut v =>
                             let ink = if lit { look.ink.lit } else { WHITE }
                             if cut.len() > 0 { line(mut v, "name", cut[0], words, L_SUB, ink, T_CARD, ui.FACE_SEMIBOLD) }
-                            if cut.len() > 1 { line(mut v, "rest", std.text.join(cut.slice(1, cut.len()), " "), words, L_SUB, ink, T_CARD, ui.FACE_SEMIBOLD) }
+                            // The sign of its kind begins the second line: before the rest of a long name, else the kind.
+                            v.row("kind", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
+                                sign_in(mut v, sign, T_SUB, look.ink.soft)
+                                if phone { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
+                                let room = std.num.max<f32>(words - if phone { 2.0 } else { 1.0 } * (T_SUB + 4.0), 0.0)
+                                if cut.len() > 1 { line(mut v, "rest", std.text.join(cut.slice(1, cut.len()), " "), room, L_SUB, ink, T_CARD, ui.FACE_SEMIBOLD) }
+                                else { line(mut v, "rest", kind, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
+                            }
                         }
                     }
                 }
                 v.decorative()
-                v.button_box("press", "$name, $kind${if lit { if a.paused { ", paused" } else { ", playing" } } else { "" }}", .Fill, .Fixed(CARD_H), look.press, .Tile(k))
+                v.button_box("press", "$name, $kind${if phone { ", on this phone" } else { "" }}${if lit { if a.paused { ", paused" } else { ", playing" } } else { "" }}", .Fill, .Fixed(CARD_H), look.press, .Tile(k))
             }
         }
     }

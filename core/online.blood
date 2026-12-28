@@ -1197,6 +1197,6 @@ fn to_front<T>(mut all: Vec<T>, move x: T) {
 }
 
 fn App.undoable(a: App) -> bool {
-    if a.undo is .Some(u) { return u.lists.is_some() || u.added.is_some() || u.saved.is_some() || u.addon.is_some() || u.queue.is_some() || u.erased.is_some() }
+    if a.undo is .Some(u) { return u.lists.is_some() || u.added.is_some() || u.saved.is_some() || u.addon.is_some() || u.queue.is_some() || u.erased.is_some() || u.home.is_some() }
     false
 }

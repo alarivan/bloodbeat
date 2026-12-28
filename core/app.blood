@@ -244,6 +244,8 @@ struct Undo {
     queue: Option<Before> = .None
     /// The episode on its way to be deleted.
     erased: Option<str> = .None
+    /// What was taken off Home.
+    home: Option<Late> = .None
 }
 
 /// The finger on the screen.
@@ -352,6 +354,9 @@ pub struct App {
     begun: Option<Late> = .None
     /// Library's sheet of order, list or covers, and a new playlist is up.
     sorting: bool = false
+    /// The card of Home whose sheet is up, and whether what was held is to be shuffled once it is there.
+    chosen: Option<Late> = .None
+    shuffles: bool = false
     /// What was held to be played and is still being fetched: a shelf's id, or the question after an artist's name.
     awaited: str = ""
     sought: Option<(u64, str)> = .None
@@ -795,7 +800,14 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     if a.finger is .On { song, since } && a.clock.saturating_sub(since) >= HOLD_NS {
         a.finger = .Holds { moved: false }
         a.wishes.push(.Thud)
-        if a.top_place() is .Home || (a.top_place() is .Library && a.part != .Songs) { a.play_tile(song) } else if a.top_place() is .Search { a.play_row(song) } else {
+        a.shuffles = false
+        if a.top_place() is .Home && a.is_card(song) {
+            // A card of the grid asks first; a catalog's covers play.
+            a.moved_on()
+            let p = a.pages.view_of()[a.pages.len() - 1]
+            a.chosen = a.tile_late(p, p.tiles[song])
+            a.fold.go(1.0, a.clock)
+        } else if a.top_place() is .Home || (a.top_place() is .Library && a.part != .Songs) { a.play_tile(song) } else if a.top_place() is .Search { a.play_row(song) } else {
             a.held = .Some(song)
             a.grabbed(song)
             // A song is held to be carried; its menu has a button.
@@ -1015,6 +1027,7 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
 }
 
 fn App.act(mut a: App, act: Act) {
+    if a.chosen is .Some(x) && act is .Play | .Shuffle | .Remove { return a.card_act(x.clone(), act) }
     match act {
         .Back => if a.open() { a.shut() } else { a.leave() }
         .Play => {
@@ -1245,6 +1258,7 @@ fn App.reverse(mut a: App, u: Undo) {
         a.home_laid_anew()
     }
     if u.queue is .Some(b) { a.queue_back(b) }
+    if u.home is .Some(x) { a.set_off(x, false) }
     if u.erased is .Some(id) { a.spare(id) }
     if u.added is .Some(x) {
         // Those it came to already stay.

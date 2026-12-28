@@ -52,7 +52,9 @@ const PEEK: f32 = 24.0
 const ITEM: f32 = 44.0
 /// A cover that goes sideways, the gap between two, and what stands under it: its name, and its artist as pressed.
 const WIDE: f32 = 96.0
-const GAP: f32 = 8.0
+/// The one space between things: what stands between two covers in Search's rows. Home's cards, Library's rows and covers,
+/// and covers side by side anywhere keep it.
+const GAP: f32 = ROW - COVER
 const NAME: f32 = 21.0
 const WHOSE: f32 = 16.0
 /// How far what is pressed of that artist reaches up over the name; with the gap below it is 32 high.
@@ -144,12 +146,11 @@ const SW_W: f32 = 40.0
 const SW_H: f32 = 22.0
 
 // Library as one list, and Home's grid.
-const LROW: f32 = 60.0
 const LCOVER: f32 = 48.0
+const LROW: f32 = LCOVER + GAP
 const T_LIB: f32 = 15.0
 /// A card of Home's grid, two across; its cover is as high.
 const CARD_H: f32 = 44.0
-const CARD_GAP: f32 = 4.0
 /// The filters' row on Library's foot: its boxes are `BOX` high, and what is pressed reaches up into the page and down.
 const FILTERS: f32 = 36.0
 const FILTERS_UP: f32 = 6.0

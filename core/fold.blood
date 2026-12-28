@@ -149,6 +149,7 @@ fn App.shut_now(mut a: App) {
 fn App.let_go(mut a: App) {
     a.unfolds.clear()
     a.sorting = false
+    a.chosen = .None
     a.held = .None
     a.picking = .None
     // The pages were not laid anew while a name was typed.

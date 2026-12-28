@@ -22,7 +22,9 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   (`core/measures.blood`). Letters in dp: a page's name 24 bold, an artist's 30, an album's 22, a part's 16, a row's name 14, its
   second line and the words of the places 12, buttons and small words 12, a line of the lyrics 23; never under 12. Rows are 48 high with a cover of 36,
   a part's row and a sheet's 44, what can be done with a page shows 28 (36 in the player), what plays is 52 with a cover of 40,
-  the places are 48, the search's field 44, the card of Undo 48, the player's cover 300 at the most. 8 dp stand between a cover's words and the next row of covers. 14 dp stay free at the sides.
+  the places are 48, the search's field 44, the card of Undo 48, the player's cover 300 at the most. 14 dp stay free at the sides.
+- **One space between things,** the one between two covers in Search's rows (12 dp; the owner, 27 December): between Home's cards,
+  down and across, between Library's rows and its covers, between covers side by side anywhere, and under a cover's words.
 - Shape says the kind: a square is an album or a playlist, a circle an artist; on Search every cover is square and a small sign
   says the kind. A playlist shows four of its covers.
 - **The foot,** from its top: what can be done with the page; what plays; the places. What plays and the places are always there.
@@ -104,8 +106,11 @@ A note whose head is a drop of blood, on Bloodypipe's water with its reflection.
 
 ## 1 Home
 What was started last stands lowest, right over what plays, in a grid of eight cards, two across: a square picture flush at the
-card's edge (a circle for an artist) and the name beside it, on two lines where it needs them. Newest top left. A tap opens, a
-hold plays at once; over the one that plays stand bars, and its name has the cover's colour, also after the app was closed or
+card's edge (a circle for an artist) and the name beside it, on two lines where it needs them. The second line begins with the
+small sign of its kind, as in Search (album, artist, playlist, and the phone for what is on it), and goes on with the rest of a
+long name, else the kind's word. Newest top left. A tap opens, a hold opens the card's sheet: **Play**, Shuffle, **Remove from
+Home** (the owner, 27 December). What is removed leaves Home only, stays where it was in Library's order, and stands on Home
+again once he starts it; the card of Undo takes it back. Over the one that plays stand bars, and its name has the cover's colour, also after the app was closed or
 Android made the screen anew; only while one of the songs it was started with plays. The eight before them are under
 **Earlier**, folded, over the grid; the grid does not fold, and while it is in view it stays where it is, whatever comes or
 opens over it. Scrolled further up, what is read stays where it is. A screen made anew finds the grid at the end again. Over
@@ -115,7 +120,7 @@ folded until they are opened.
   artist. A single song from Search or Songs starts nothing. Podcasts never stand on Home. What 0.7 beta 3 and before wrote
   (every song's album and artist) loads and stands as started.
 - **Nothing reorders while Home is looked at;** what was started meanwhile stands first when it is come to again.
-- **Holding** an album or a playlist plays it, an artist his songs on the phone, else his top songs. A source's album is fetched
+- **Play or Shuffle** from a card's sheet, and holding a cover of a catalog, plays an album or a playlist, an artist his songs on the phone, else his top songs. A source's album is fetched
   whole, also where some of its songs are saved. What has to be fetched first leaves what plays alone until it comes, with Search's
   pulsing line at the foot of the held cover; choosing another song meanwhile takes it back. If it does not come, "Could not play …"
   and nothing else starts.

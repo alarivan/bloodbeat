@@ -43,7 +43,7 @@ fn one_tile(a: Late, b: Late) -> bool {
 fn App.note_played(mut a: App, move x: Late) -> bool {
     if a.kept.played.len() > 0 {
         let y = a.kept.played.view_of()[0]
-        if y.kind == x.kind && y.id == x.id && y.name == x.name && y.by == x.by && y.cover == x.cover { return false }
+        if y.kind == x.kind && y.id == x.id && y.name == x.name && y.by == x.by && y.cover == x.cover && y.off == x.off { return false }
     }
     let all: Vec<Late> = [x.clone()]
     for y in a.kept.played {
@@ -314,6 +314,7 @@ fn App.started(a: App, mut p: Page) -> Vec<Tile> {
     let out: Vec<Tile> = []
     for x in a.as_played {
         if out.len() == 2 * GRID { break }
+        if x.off { continue }
         match x.kind {
             "album" => {
                 // Of a source's album only some songs may be here: it is opened and played from its source.
@@ -557,6 +558,44 @@ fn App.lies_in(a: App, at: str, dir: str) -> bool {
     false
 }
 
+/// Whether the tile at `k` of the page on top is a card of Home's grid.
+fn App.is_card(a: App, k: u64) -> bool {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    for r in p.rows { if r is .Cards(at) && k >= at && k < at + 2 { return true } }
+    false
+}
+
+/// Where the card of what `x` stands for is among the tiles of the page on top.
+fn App.card_at(a: App, x: Late) -> Option<u64> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    for k in 0..p.tiles.len() {
+        if a.tile_late(p, p.tiles[k]) is .Some(y) && one_tile(x, y) && a.is_card(k) { return .Some(k) }
+    }
+    .None
+}
+
+/// What the sheet of a held card does with it.
+fn App.card_act(mut a: App, x: Late, act: Act) {
+    if act == .Remove {
+        a.shut_now()
+        a.set_off(x, true)
+        a.say(.Some(Undo { says: "Removed ${x.name} from Home", short: "Removed", takes: true, home: .Some(x.clone()), until: a.clock + UNDO_NS }))
+        return
+    }
+    let at = a.card_at(x)
+    a.shut()
+    a.shuffles = act == .Shuffle
+    if at is .Some(k) { a.play_tile(k) }
+}
+
+/// Takes what `x` stands for off Home, or puts it back: in what is written down and in what Home shows now.
+fn App.set_off(mut a: App, x: Late, off: bool) {
+    for y in mut a.kept.played { if one_tile(x, y) { y.off = off } }
+    for y in mut a.as_played { if one_tile(x, y) { y.off = off } }
+    a.wishes.push(.Keep)
+    a.repage(.Home, false)
+}
+
 /// What a tile of Home is known by while what was held of it is fetched.
 fn App.tile_key(a: App, p: Page, t: Tile) -> str {
     match t {
@@ -603,6 +642,8 @@ fn App.shelf_came(mut a: App, id: str) {
 fn App.play_held(mut a: App, move songs: Vec<u64>, name: str, move from: Option<Late>) {
     songs.retain({ i => i != GONE })
     if songs.is_empty() { return a.failed("Could not play $name") }
+    // A number from the clock is as good as any here.
+    if std.mem.replace<bool>(mut a.shuffles, false) { scramble(mut songs, 0, a.clock | 1) }
     // The queue changes under the player: what is carried or has its sheet open there is let go of first. A playlist
     // being picked or named for songs already has them, and stays.
     if of_song(a.top_place()) && a.picking.is_none() && a.naming.is_none() { a.shut_now() }
