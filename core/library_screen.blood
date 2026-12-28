@@ -244,9 +244,8 @@ fn sort_row(a: App, mut v: ui.View<Msg>, i: u64, wide: f32, look: Look) {
     }
     // What is chosen has the tick, of the orders as of list and covers.
     v.stack(says.clone(), ui.Box { w: .Fixed(wide), h: .Fixed(ITEM) }) { mut v =>
-        sheet_row(mut v, a.kept.left, "row", says, "", wide, msg, look) { mut v =>
+        sheet_row(mut v, a.kept.left, "row", says, "", wide, msg, on, look) { mut v =>
             if on { sign_in(mut v, .Tick, ICON_ROW, look.ink.lit) } else if i < 5 { v.spacer("mark", .Fixed(ICON_ROW), .Fixed(1.0)) } else { sign_in(mut v, .Plus, ICON_ROW, WHITE) }
         }
-        if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
     }
 }
