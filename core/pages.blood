@@ -188,23 +188,28 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
     let singles: Vec<Tile> = []
     for k in 0..p.albums.len() {
         let tile = Tile.FarAlbum(k)
+        let record = p.albums.view_of()[k]
+        let title = title_key(record.title)
         for i in own {
-            // An edition is its own album, and a single is not the album of four files or more of its name.
-            let year = a.albums[i].year
-            let same = title_key(a.albums[i].title)
-            // Of several of the name, the one of its year.
-            let right = year == 0 || p.albums[k].year == year || !p.albums.any({ y => y.year == year && title_key(y.title) == same })
-            if !used.contains(i) && right && same == title_key(p.albums[k].title) && (p.albums[k].kind != .Single || a.albums[i].songs.len() < 4) {
-                // One saved album can stand for several phone folders, but not for another catalogue edition.
-                if a.covered.lookup(a.albums[i].id) is .Some(s) {
-                    let saved = a.kept.albums.view_of()[s]
-                    let record = p.albums.view_of()[k]
-                    if saved.id != record.id && (saved.year != record.year || saved.kind != record.kind || shown.contains(saved.id)) { continue }
-                    p.albums[k] = saved.clone()
-                } else { tile = .Album(i) }
-                let _ = used.insert(i)
-                break
+            let phone = a.albums.view_of()[i]
+            if used.contains(i) || title_key(phone.title) != title || (record.kind == .Single && phone.songs.len() >= 4) { continue }
+            if a.covered.lookup(phone.id) is .Some(s) {
+                let saved = a.kept.albums.view_of()[s]
+                if saved.kind != record.kind { continue }
+                if saved.id != record.id {
+                    // Let an exact catalogue entry stand. With several editions and no exact entry, use the saved year.
+                    if shown.contains(saved.id) || p.albums.any({ y => y.id == saved.id }) { continue }
+                    let year = if saved.year == 0 { phone.year } else { saved.year }
+                    if year != record.year && p.albums.any({ y => y.id != record.id && y.kind == record.kind && title_key(y.title) == title }) { continue }
+                }
+                p.albums[k] = saved.clone()
+            } else {
+                // Where the catalogue has the phone's year and kind, keep its other editions separate.
+                if phone.year > 0 && record.year != phone.year && p.albums.any({ y => y.year == phone.year && y.kind == record.kind && title_key(y.title) == title }) { continue }
+                tile = .Album(i)
             }
+            let _ = used.insert(i)
+            break
         }
         if tile is .FarAlbum(_) && !shown.insert(p.albums[k].id.clone()) { continue }
         if p.albums[k].kind == .Single { singles.push(tile) } else { albums.push(tile) }

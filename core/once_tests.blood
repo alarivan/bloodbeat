@@ -140,13 +140,13 @@ test "a reattached screen offers the phone file and labels the remote sound corr
     a.folder = "Fixture phone folder"
     a.queued(std.json.encode<Queued>(Queued { queue: ["phone:1"], songs: [phone] }))?
     a.now(Now { id: "phone:1", at: 0, ms: 2_000, length: 35_000, on: true, last: true, source: "YouTube Music" })
-    assert a.from() == "YouTube Music" && !a.from_phone(a.playing ?? GONE)
+    assert a.from() == "YouTube Music" && !a.from_phone()
     a.go(.Queue)
     options(mut a, 0)
     assert [o.says.clone() for o in a.ways()] == ["this phone"]
     does(mut a, .Do(.From(0)))
     a.now(Now { id: "phone:1", at: 0, ms: 0, length: 35_000, on: true, last: true })
-    assert a.from() == "Fixture phone folder" && a.from_phone(a.playing ?? GONE)
+    assert a.from() == "Fixture phone folder" && a.from_phone()
 }
 
 test "a song without a length joins none where songs of its name have different lengths" {
@@ -345,7 +345,9 @@ test "one saved album stands once for two folders without hiding another edition
     let rose = on_record_of(1, "Rising Edge", "Square Wave Sisters", "Duty Cycle")
     let fell = on_record_of(2, "Falling Edge", "Square Wave Sisters", "Duty Cycle")
     rose.album = "phone:first"
+    rose.year = 1994
     fell.album = "phone:second"
+    fell.year = 1994
     let a = holding([rose, fell])?
     let saved = saved_album("youtube:D", "Duty Cycle", "Square Wave Sisters")
     saved.year = 2025
@@ -367,6 +369,27 @@ test "one saved album stands once for two folders without hiding another edition
     a.open_shelf(album_shelf(saved))
     let files = named(a, a.pages[top(a)].songs)
     assert files.len() == 2 && files.contains("phone:1") && files.contains("phone:2")
+}
+
+test "an undated or reissued covered album replaces a sole catalogue edition, not another exact edition" {
+    for year in [0u64, 2019] {
+        for exact in [false, true] {
+            let a = holding([on_record_of(1, "Teardrop", "Massive Attack", "Mezzanine")])?
+            let saved = saved_album("youtube:M", "Mezzanine", "Massive Attack")
+            saved.year = year
+            let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [saved.clone()] }))
+            a.go(.Artist("Massive Attack"))
+            let original = saved_album("deezer:original", "Mezzanine", "Massive Attack")
+            original.year = 1998
+            let albums: Vec<bloodbeat.sources.Album> = [move original]
+            if exact { albums.push(move saved) }
+            answer(mut a, asked(a, "deezer", "works"), bloodbeat.sources.Found { albums: move albums })
+            does(mut a, .Piece(.Albums))
+            let p = a.pages.view_of()[top(a)]
+            let rows = [p.albums[k].id.clone() for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))]
+            assert if exact { rows.len() == 2 && rows.contains("deezer:original") && rows.contains("youtube:M") } else { rows == ["youtube:M"] }
+        }
+    }
 }
 
 test "a saved album hides no file of the phone that its page would not have" {
