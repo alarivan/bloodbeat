@@ -47,6 +47,8 @@ fn App.others(a: App, i: u64) -> Vec<Other> {
         let says = a.source_name(t.id)
         // A file that would not play may have a twin on the phone.
         let twin = phone_id(t.id) && phone_id(song.id)
+        // One that would not play is not offered back.
+        if twin && a.broken.contains(t.id) { continue }
         if twin { says = "another file" }
         if says.is_empty() || (source_of(t.id) == own && !twin) || out.any({ o => o.says == says }) || !same_song(song, t) { continue }
         if phone_id(t.id) {
@@ -150,11 +152,29 @@ fn App.play_offered(mut a: App) {
 /// Whether playlist `at` has one of `songs` already, as another source's copy of it. What he put there twice stays twice,
 /// so this is only said, once.
 fn App.has_copy(a: App, at: u64, songs: [u64]) -> bool {
+    // By name and by code: a long list is not compared song by song with all that is added.
+    let names: Map<str, Vec<u64>> = Map.new()
     for e in a.kept.lists[at].songs {
         let j = a.find(e)
         if j == GONE { continue }
-        for i in songs {
-            if i != GONE && a.tracks[i].id != e.id && same_song(a.tracks.view_of()[i], a.tracks.view_of()[j]) { return true }
+        let keys: Vec<str> = [a.song_keys[j].clone()]
+        if !a.tracks[j].isrc.is_empty() { keys.push("isrc:${a.tracks[j].isrc}") }
+        for key in keys {
+            let them = names.remove(key) ?? []
+            them.push(j)
+            names.insert(key.clone(), move them)
+        }
+    }
+    for i in songs {
+        if i == GONE { continue }
+        let keys: Vec<str> = [a.song_keys[i].clone()]
+        if !a.tracks[i].isrc.is_empty() { keys.push("isrc:${a.tracks[i].isrc}") }
+        for key in keys {
+            let .Some(them) = names.get_view(key) else { continue }
+            for k in 0..them.len() {
+                let j = them[k]
+                if a.tracks[j].id != a.tracks[i].id && same_song(a.tracks.view_of()[i], a.tracks.view_of()[j]) { return true }
+            }
         }
     }
     false

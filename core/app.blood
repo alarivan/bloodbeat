@@ -309,6 +309,8 @@ pub struct App {
     song_keys: Vec<str> = []
     /// What he chose to play a song of the queue from, by its id; it goes with the queue.
     instead: Map<str, Other> = Map.new()
+    /// The files of the phone that would not play, since the queue began.
+    broken: Set<str> = Set.new()
     /// Where each is, by its id, its recording's number, and its title and artist.
     places: Map<str, u64> = Map.new()
     isrcs: Map<str, u64> = Map.new()
@@ -575,6 +577,7 @@ pub fn App.answered(mut a: App, n: u64, answer: str) { a.receive(n, answer) }
 
 /// The song would not play: none of its questions had its sound, or what came could not be played. It has stopped there.
 pub fn App.silent(mut a: App, id: str) {
+    if phone_id(id) && !a.instead.contains(id) { let _ = a.broken.insert(id.clone()) }
     let title = if a.places.lookup(id) is .Some(i) { a.tracks[i].title.clone() } else { "this song" }
     a.failed_song(id, "Could not play $title")
 }
@@ -1222,6 +1225,7 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     a.forget({ u => u.added is .Some(_) || u.queue is .Some(_) })
     a.queue = [a.tracks[i].id.clone() for i in songs]
     a.instead = Map.new()
+    a.broken = Set.new()
     a.renewed += 1
     a.order = .None
     a.last = from + 1 == songs.len()

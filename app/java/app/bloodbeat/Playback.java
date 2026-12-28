@@ -271,14 +271,13 @@ final class Playback {
      * tries it again.
      */
     private static void failed(PlaybackException error) {
-        boolean changed = false, offline = false;
-        for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause()) {
-            changed |= cause instanceof Sound.Changed;
-            offline |= cause instanceof Sound.Failure f && f.offline;
-        }
+        boolean changed = false;
+        for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause()) changed |= cause instanceof Sound.Changed;
+        // Reading or decoding the file, not the phone's sound out; with no net at all nothing is the file's fault.
+        boolean file = error.errorCode >= PlaybackException.ERROR_CODE_IO_UNSPECIFIED && error.errorCode < 5000;
         // Only the address was old: the same song again. Or TorBox's file would not play: the song's own source is next,
         // by itself, which is the order he gave.
-        if (changed || !offline && Sound.passTorbox(app, player.getCurrentMediaItem())) {
+        if (changed || file && !Sound.disconnected(app) && Sound.passTorbox(app, player.getCurrentMediaItem())) {
             player.prepare();
             return;
         }

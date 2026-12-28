@@ -161,9 +161,20 @@ fn App.shelf_rows(a: App, mut p: Page, s: Shelf) {
 fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.Album>) -> (Vec<Tile>, Vec<Tile>, Vec<u64>) {
     let seen: Set<str> = Set.new()
     let found = a.finds_named()
+    // As written and with the year: two of one name from different years are two records.
+    let written: Set<str> = Set.new()
+    let dated: Set<str> = Set.new()
     for x in all {
         // Also not one whose own source is off, unless it was saved.
-        if (found || !catalogue_id(x.id)) && (a.opens("album", x.id) || a.kept.albums.any({ y => y.id == x.id })) && seen.insert("${if x.kind == .Single { "s" } else { "a" }}${title_key(x.title)}") { p.albums.push(x.clone()) }
+        if !((found || !catalogue_id(x.id)) && (a.opens("album", x.id) || a.kept.albums.any({ y => y.id == x.id }))) { continue }
+        let kind = if x.kind == .Single { "s" } else { "a" }
+        let named = "$kind${name_word(x.title)}"
+        let other = x.year > 0 && written.contains(named) && !dated.contains("$named\t${x.year}")
+        if seen.insert("$kind${title_key(x.title)}") || other {
+            p.albums.push(x.clone())
+            let _ = dated.insert("$named\t${x.year}")
+            let _ = written.insert(move named)
+        }
     }
     p.albums.sort_by({ x, y => y.year.cmp(x.year) })
     let own: Vec<u64> = []
@@ -175,7 +186,11 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
         let tile = Tile.FarAlbum(k)
         for i in own {
             // An edition is its own album, and a single is not the album of four files or more of its name.
-            if !used.contains(i) && title_key(a.albums[i].title) == title_key(p.albums[k].title) && (p.albums[k].kind != .Single || a.albums[i].songs.len() < 4) {
+            let year = a.albums[i].year
+            let same = title_key(a.albums[i].title)
+            // Of several of the name, the one of its year.
+            let right = year == 0 || p.albums[k].year == year || !p.albums.any({ y => y.year == year && title_key(y.title) == same })
+            if !used.contains(i) && right && same == title_key(p.albums[k].title) && (p.albums[k].kind != .Single || a.albums[i].songs.len() < 4) {
                 // Where a saved album stands for the phone's, it stands here too.
                 if a.covered.lookup(a.albums[i].id) is .Some(s) { p.albums[k] = a.kept.albums.view_of()[s].clone() } else { tile = .Album(i) }
                 let _ = used.insert(i)

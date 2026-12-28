@@ -111,3 +111,9 @@ test "only a note of a remaster and its year is dropped" {
         assert same_song(song("Teardrop", "Massive Attack", 330000), song(t, "Massive Attack", 330000))
     }
 }
+
+test "titles that begin with nothing but signs keep them" {
+    assert !same_song(song("÷ (Deluxe)", "Ed Sheeran", 200_000), song("- (Deluxe)", "Ed Sheeran", 200_000))
+    assert !same_album(record("÷ (Deluxe)", "Ed Sheeran", .Album), record("- (Deluxe)", "Ed Sheeran", .Album))
+    assert same_song(song("+ (Remastered 2019)", "Ed Sheeran", 200_000), song("+", "Ed Sheeran", 200_000))
+}

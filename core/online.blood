@@ -247,7 +247,8 @@ fn App.own_hits(a: App, words: [str]) -> bloodbeat.sources.Found {
         found.albums.push(bloodbeat.sources.Album { id: x.id.clone(), title: x.title.clone(), artist: x.artist.clone(), cover: x.cover.clone(), year: x.year })
     }
     for x in a.kept.albums {
-        if word_fit(sound_word("${x.title} ${x.artist}"), words) && !a.has_record(found.albums, x) { found.albums.push(x.clone()) }
+        // What is saved stands beside the phone's record where it does not stand for it.
+        if word_fit(sound_word("${x.title} ${x.artist}"), words) && !found.albums.any({ y => y.id == x.id || (!phone_id(y.id) && same_album(y, x)) }) { found.albums.push(x.clone()) }
     }
     for x in a.artists {
         if word_fit(sound_word(x.name), words) {
@@ -482,7 +483,12 @@ fn App.merge_hits(mut a: App, more: bool) {
         let songs = [s.clone() for s in batch.found.songs if on || (a.places.lookup(s.id) is .Some(i) && a.playable(i))]
         let keys = a.keys_of(songs)
         lists.push((move songs, move keys))
-        for x in batch.found.albums { if (on || a.opens("album", x.id)) && !a.has_record(out.albums, x) { out.albums.push(x.clone()) } }
+        // Two that a source has under one name each have their row, whatever the phone has of that name.
+        let twice = twice_written(batch.found.albums)
+        for x in batch.found.albums {
+            let new = if twice.contains(written(x)) { !out.albums.any({ y => y.id == x.id }) } else { !a.has_record(out.albums, x) }
+            if (on || a.opens("album", x.id)) && new { out.albums.push(x.clone()) }
+        }
         for x in batch.found.artists { if on || (!x.id.is_empty() && a.opens("artist", x.id)) { artists.push(x.clone()) } }
         for x in batch.found.lists { if (on || a.opens("list", x.id)) && !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
     }
@@ -577,6 +583,8 @@ fn App.receive_shelf(mut a: App, q: bloodbeat.sources.Question, answer: bloodbea
                 s.by_id = prefer(s.by_id, x.artist_id)
                 s.cover = prefer(s.cover, x.cover)
                 if x.year > 0 { s.year = x.year }
+                // Opened from a song or a row that did not say.
+                s.single = x.kind == .Single
                 break
             }
         } else if s.kind == "artist" {

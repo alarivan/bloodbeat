@@ -272,20 +272,16 @@ fn App.gather(mut a: App) {
     for album in mut albums { album.songs.sort_by({ x, y => tracks[x].number.cmp(tracks[y].number) }) }
     albums.sort_by({ x, y => y.added.cmp(x.added) })
     a.records = Map.new()
+    // The phone's records of each name: their ids and their files.
+    let phones: Map<str, (Vec<str>, Vec<u64>)> = Map.new()
     for x in albums {
-        if phone_id(x.id) { a.records.insert(record_key(x.artist, x.title), Record { id: x.id.clone(), files: x.songs.len() }) }
-    }
-    // A saved album of a record's name stands for the phone's: its page has the files in their places, and it can be taken
-    // out there. Where one source has two of the name, which is the phone's cannot be told, and all of them stand.
-    a.covered = Map.new()
-    a.covering = Set.new()
-    for k in 0..a.kept.albums.len() {
-        let x = a.kept.albums.view_of()[k]
-        if !a.on_record(x) || a.kept.albums.any({ y => twins(x, y) }) { continue }
-        if a.records.get_view(record_key(x.artist, x.title)) is .Some(r) && !a.covered.contains(r.id) {
-            a.covered.insert(r.id.clone(), k)
-            let _ = a.covering.insert(x.id.clone())
-        }
+        if !phone_id(x.id) { continue }
+        let key = record_key(x.artist, x.title)
+        a.records.insert(key.clone(), Record { id: x.id.clone(), files: x.songs.len() })
+        let (ids, files) = phones.remove(key) ?? ([], [])
+        ids.push(x.id.clone())
+        for i in x.songs { files.push(i) }
+        phones.insert(move key, (move ids, move files))
     }
     let records: Map<str, Vec<(str, bool)>> = Map.new()
     for x in a.kept.albums {
@@ -342,6 +338,27 @@ fn App.gather(mut a: App) {
     }
     a.albums = move albums
     a.artists = move artists
+    a.covers(phones)
+}
+
+/// A saved album of a record's name stands for the phone's only where every file of that record is on its page, so that
+/// none is hidden from playing; it can be taken out there. Where its source has two of the name, which is the phone's
+/// cannot be told, and all of them stand. `phones`: the phone's records of each name.
+fn App.covers(mut a: App, phones: Map<str, (Vec<str>, Vec<u64>)>) {
+    a.covered = Map.new()
+    a.covering = Set.new()
+    let twice = twice_written(a.kept.albums)
+    for k in 0..a.kept.albums.len() {
+        let x = a.kept.albums.view_of()[k]
+        if !a.on_record(x) || nobody(artist_key(x.artist)) || twice.contains(written(x)) { continue }
+        let key = record_key(x.artist, x.title)
+        let .Some((ids, files)) = phones.get_cloned(key) else { continue }
+        let there: Set<u64> = Set.new()
+        for i in a.songs_on(x.title, x.artist) { let _ = there.insert(i) }
+        if files.any({ i => !there.contains(i) }) { continue }
+        for id in ids { if !a.covered.contains(id.clone()) { a.covered.insert(id.clone(), k) } }
+        let _ = a.covering.insert(x.id.clone())
+    }
 }
 
 /// The song that stands for the one at `i`: itself where nothing else does.

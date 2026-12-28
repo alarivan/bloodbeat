@@ -99,8 +99,8 @@ test "a remaster or guest note is dropped when the title finds nothing" {
     let ask = lyrics(song("Tin Moon (feat. Nobody) - 2011 Remaster", "", 0))
     assert next(mut ask, 200, "[]")? == "https://lrclib.net/api/search?track_name=Tin%20Moon&artist_name=The%20Invented%20%26%20Co"
     assert why(mut ask, 200, "[]") == .Some(bloodbeat.sources.Trouble.Nothing)
-    assert bare("Tin Moon [Remastered 2017]") == "Tin Moon"
-    for kept in ["Tin Moon - Live", "Tin Moon (Live, Remastered)", "Tin - Moon", "(Remastered)"] { assert bare(kept) == kept }
+    assert bare("Tin Moon [Remastered 2017]", false) == "Tin Moon"
+    for kept in ["Tin Moon - Live", "Tin Moon (Live, Remastered)", "Tin - Moon", "(Remastered)"] { assert bare(kept, false) == kept }
 }
 
 test "a namesake's words are never taken" {
@@ -120,4 +120,8 @@ test "case, accents, punctuation, notes and guests still agree" {
     assert takes("Don't Go - 2011 Remaster", "A", "Dont Go", "A feat. B")
     assert takes("Tin-Moon", "A & B", "Tin Moon (feat. C)", "A") && takes("Tin Moon", "A and B", "Tinmoon", "A & B")
     assert takes("Tin Moon - Live", "AC/DC", "Tin Moon (Live)", "ACDC") && takes("???", "A", "???", "A")
+}
+
+test "words are looked for under a looser title than two songs are one by" {
+    assert bare("Song - Mono / Remastered 2009", true) == "Song" && bare("Song - Mono / Remastered 2009", false) != "Song"
 }

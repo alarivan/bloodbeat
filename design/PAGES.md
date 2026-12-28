@@ -155,8 +155,9 @@ spelling), the phone's copy where there is one: the same recording, record (not 
 single, a live or remixed take) or artist, from whatever source; two of one name at one source stay two, and each keeps its
 row beside a third of the name. Where in doubt, two: two numbers of one record; songs under 90 s unless their lengths are within
 2 s; a song without a length where songs of its name have different lengths; anything by "Unknown Artist" or "Various Artists";
-names of nothing but signs that differ. A saved album of the name of one on the phone stands for it, its page with the files in
-their tracks' places and Saved on it to take it out.
+names of nothing but signs that differ. A saved album of the name of one on the phone stands for it where every file of that
+record is on its page, in its track's place, with Saved there to take it out; held, it plays the files at once. Where a file
+would not be there, both stand. On an artist's page two records of one name are two where their years differ.
 Songs, Saved songs and Recent show one row for it too. It reads Saved while any copy is saved, and taking it out takes every
 saved copy, which one Undo returns. An album's own page keeps every file. An artist's page has each popular song and each album once; a deluxe edition is its
 own album. A record there is the phone's only where the titles are the same edition.
