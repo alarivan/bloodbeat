@@ -56,6 +56,7 @@ enum Row {
     Press
     Set(Setting)
     DownloadLink
+    DownloadSection(DownloadSection)
     DownloadItem(u64)
     DownloadStatus
     /// Of Recent: its place in `Kept.lately`, and of a song where it is among the tracks.
@@ -282,12 +283,7 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
                 if p.songs.is_empty() && a.reading != .Gone { a.nothing(mut p) }
             } else { a.library_rows(mut p) }
         }
-        .Downloads => {
-            p.rows.push(.Title)
-            p.says = if !a.offline.error.is_empty() { a.offline.error.clone() } else { "No downloads yet" }
-            if a.offline.jobs.is_empty() || !a.offline.error.is_empty() { p.rows.push(.Says) }
-            for k in 0..a.offline.jobs.len() { p.rows.push(.DownloadItem(k)) }
-        }
+        .Downloads => a.download_rows(mut p)
         .OfflineGroup(key) => {
             let .Some(k) = a.job_at.lookup(key) else { return .None }
             p.rows.push(.Title)
@@ -391,7 +387,9 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Rail(i) => p.sects[i].wide + RAIL
         .Word => if p.place is .Search { WORD } else { SECT }
         .More(_) | .Longer(_) => KEY
-        .Order | .DownloadLink | .DownloadItem(_) | .DownloadStatus => ROW
+        .Order | .DownloadLink => ROW
+        .DownloadSection(_) => SECT + PAD
+        .DownloadItem(_) | .DownloadStatus => DOWNLOAD_ROW
         // Home's words take up to three lines.
         .Says | .Unreached(_) => if p.place is .Home { 60.0 } else { ROW }
         .Wait | .Empty => ROW

@@ -24,6 +24,8 @@ import org.bloodlang.ui.BloodView;
 
 /** The window; everything in it is drawn by Blood. */
 public final class MainActivity extends Activity {
+    static final String OPEN_DOWNLOADS = "app.bloodbeat.action.OPEN_DOWNLOADS";
+
     static {
         System.loadLibrary("bloodbeat");
     }
@@ -60,9 +62,22 @@ public final class MainActivity extends Activity {
         Video.on(whole);
         this.whole = whole;
         setContentView(whole);
+        if (openDownloads(getIntent())) getIntent().setAction(null);
         askForNotifications();
         // Once it is attached, and ahead of the first read of the music.
         screen.post(() -> Kept.read(getApplicationContext()));
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openDownloads(intent);
+    }
+
+    private boolean openDownloads(Intent intent) {
+        if (!OPEN_DOWNLOADS.equals(intent.getAction()) || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
+        // Once attached, postEvent queues behind the toolkit's native open, even without a Surface.
+        screen.post(() -> screen.postEvent(Phone.OPEN_DOWNLOADS, null));
+        return true;
     }
 
     private void askForNotifications() {

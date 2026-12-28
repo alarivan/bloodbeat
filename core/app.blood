@@ -122,7 +122,9 @@ pub enum Msg {
     Set(Setting)
     /// The card's other way to the song that would not play.
     Offered
+    /// A download's lifetime ID, not its position in the list.
     DownloadItem(u64)
+    DownloadControl { id: u64, act: Act }
 }
 
 /// Where the tapped artist's name stands.
@@ -342,6 +344,8 @@ pub struct App {
     downloaded: Set<str> = Set.new()
     off_marks: Map<str, Sign> = Map.new()
     job_at: Map<str, u64> = Map.new()
+    job_ids: Vec<u64> = []
+    next_job_id: u64 = 0
     /// The page on top last. Never empty.
     pages: Vec<Page> = []
     part: Part = .All
@@ -1621,10 +1625,8 @@ impl ui.App<Msg> for App {
             .Sorted(order) => { a.kept.order = order; a.wishes.push(.Keep); a.shut(); a.see_played(); a.lay(); a.to_top() }
             .Covers(covers) => { a.kept.covers = covers; a.wishes.push(.Keep); a.shut(); a.lay(); a.to_top() }
             .Do(act) => a.act(act)
-            .DownloadItem(k) => if a.open() { a.shut() } else if a.top_place() is .Downloads && k < a.offline.jobs.len() {
-                let key = a.offline.jobs[k].key.clone()
-                a.go(.OfflineGroup(move key))
-            }
+            .DownloadItem(id) => a.download_input(id, .None)
+            .DownloadControl { id, act } => a.download_input(id, .Some(act))
             .Named => a.named()
             .Undo => a.take_back()
             .Offered => a.play_offered()
@@ -1773,6 +1775,7 @@ fn App.pictures_of(a: App, p: Page, range: ui.ListAt, mut out: Vec<str>) {
             }
             .Song(i) => if p.songs[i] != GONE && !a.album_page(p.place) { shows(mut out, .Row, a.tracks[p.songs[i]].cover) }
             .Hit(k) => shows(mut out, .Row, a.tile_cover(p, p.tiles[k]))
+            .DownloadItem(k) => shows(mut out, .Row, a.download_cover(a.offline.jobs[k]))
             .Recent { at, song } => shows(mut out, .Row, a.recent_cover(at, song))
             .Item(k) => a.thing_pictures(p, p.tiles[k], mut out)
             .Cards(at) => for k in at..at + 2 { a.thing_pictures(p, p.tiles[k], mut out) }

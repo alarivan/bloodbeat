@@ -7,25 +7,22 @@ import android.media.MediaFormat;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import android.net.Uri;
 import android.os.SystemClock;
 import android.util.AtomicFile;
-
-import androidx.annotation.OptIn;
-import androidx.media3.common.C;
-import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.DataSource;
-import androidx.media3.datasource.DataSpec;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -36,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import javax.net.ssl.SSLException;
 
 /** A permanent, private store. The control thread owns the index; only the transfer thread writes partial media. */
 final class Downloads {
@@ -210,7 +208,7 @@ final class Downloads {
                         jobs.put(key, updated);
                         if (save()) release(before); else jobs.put(key, job);
                     }
-                    case "sources" -> pausePending();
+                    case "sources" -> pausePending("paused");
                     case "retry", "cancel" -> {
                         if (job == null) break;
                         boolean cancel = json.getString("op").equals("cancel");
@@ -263,7 +261,7 @@ final class Downloads {
             if (service != owner) return;
             service = null;
             if (running != null) running.cancel();
-            if (timeout) pausePending();
+            if (timeout) pausePending("service_limit");
             tell();
         });
     }
@@ -271,13 +269,13 @@ final class Downloads {
     void networkChanged() { control.execute(this::pump); }
 
     void couldNotStart() {
-        control.execute(() -> { pausePending(); tell(); });
+        control.execute(() -> { pausePending("service_start"); tell(); });
     }
 
-    private void pausePending() {
+    private void pausePending(String fault) {
         boolean changed = false;
         for (Job job : jobs.values()) if (pending(job)) {
-            job.fault = "paused";
+            job.fault = fault;
             changed = true;
         }
         if (changed) save();
@@ -366,13 +364,16 @@ final class Downloads {
                     Files.move(part.toPath(), file(work.id).toPath(), StandardCopyOption.ATOMIC_MOVE);
                     reindex();
                 } catch (IOException e) {
-                    fault = hasSpace(0) ? "failed" : "space";
+                    fault = hasSpace(0) ? "storage" : "space";
                 }
             }
             if (!fault.isEmpty() && waiting().isEmpty()) {
                 work.job.fault = fault;
                 work.job.at = work.id;
                 save();
+                if (service != null) service.outcome(work.job.name, fault);
+            } else if (fault.isEmpty() && unfinished(work.job).isEmpty() && service != null) {
+                service.outcome(work.job.name, "");
             }
         }
         part.delete();
@@ -407,8 +408,22 @@ final class Downloads {
             try {
                 allowed();
                 fault = fetch(part);
-            } catch (IOException | JSONException e) {
-                fault = hasSpace(0) ? "failed" : "space";
+            } catch (DownloadBody.Fault e) {
+                fault = e.code;
+            } catch (SocketTimeoutException e) {
+                fault = "timeout";
+            } catch (Http.Refused e) {
+                fault = "blocked";
+            } catch (Http.Redirects e) {
+                fault = "redirect";
+            } catch (UnknownHostException e) {
+                fault = "dns";
+            } catch (SSLException e) {
+                fault = "tls";
+            } catch (IOException e) {
+                fault = "network";
+            } catch (JSONException | RuntimeException e) {
+                fault = "internal";
             } finally {
                 synchronized (this) { thread = null; }
                 Thread.interrupted();
@@ -417,7 +432,6 @@ final class Downloads {
             control.execute(() -> finished(this, part, result));
         }
 
-        @OptIn(markerClass = UnstableApi.class)
         private String fetch(File part) throws IOException, JSONException {
             if (!hasSpace(0)) return "space";
             JSONObject song = new JSONObject(job.songs.get(id).toString());
@@ -425,25 +439,55 @@ final class Downloads {
             if (inline != null) song.put("url", inline);
             byte[] tracks = new JSONArray().put(song).toString().getBytes(StandardCharsets.UTF_8);
             String[] lines = Talks.renewedInterruptibly(Kept.now(app), tracks);
-            if (lines.length != 1 || !lines[0].startsWith("{")) return "missing";
+            if (lines.length != 1 || !lines[0].startsWith("{")) return "internal";
+            Order order = Order.read(lines[0]);
             allowed();
-            DataSource source = Sound.forDownload(app, Order.read(lines[0]), this::allowed);
-            if (source == null) return "missing";
+            Order.Stream stream = Sound.forDownload(order);
+            if (stream == null) return "missing";
             try {
-                long length = source.open(new DataSpec(Uri.EMPTY));
-                if (length != C.LENGTH_UNSET && !hasSpace(length)) return "space";
+                return saveAudio(part, stream);
+            } catch (DownloadBody.Fault e) {
+                if (!e.expired()) throw e;
+                allowed();
+                if (stream.source().equals("torbox")) Http.forget();
+                // Ask only the same source; a renewed URL need not represent the same bytes.
+                Order.Stream renewed = Sound.forDownload(new Order(order.song(), new JSONArray().put(stream.question()), order.by()));
+                if (renewed == null) throw e;
+                control.execute(() -> {
+                    if (running != this || cancelled) return;
+                    bytes = expected = 0;
+                    progress();
+                });
+                return saveAudio(part, renewed);
+            }
+        }
+
+        private String saveAudio(File part, Order.Stream stream) throws IOException {
+            URL url = Http.address(stream.url());
+            if (DownloadBody.manifest(stream.mime(), url.getPath())) return "manifest";
+            byte[] empty = new byte[0];
+            try (DownloadBody source = new DownloadBody(headers -> {
+                allowed();
+                return Http.follow(url, "GET", headers, empty, Http.CONNECT, Http.READ, stream.own());
+            }, stream.headers(), stream.source().equals("youtube"))) {
+                long length = source.start();
+                if (length >= 0 && !hasSpace(length)) return "space";
                 byte[] buffer = new byte[64 << 10];
                 long done = 0, checked = 0, said = 0;
                 try (FileOutputStream out = new FileOutputStream(part)) {
                     for (;;) {
                         allowed();
-                        int n = source.read(buffer, 0, buffer.length);
+                        int n = source.read(buffer);
                         if (n < 0) break;
                         if (done >= checked) {
                             if (!hasSpace(n)) return "space";
                             checked = done + (1 << 20);
                         }
-                        out.write(buffer, 0, n);
+                        try {
+                            out.write(buffer, 0, n);
+                        } catch (IOException e) {
+                            return hasSpace(0) ? "storage" : "space";
+                        }
                         done += n;
                         long now = SystemClock.elapsedRealtime();
                         if (now - said >= 300) {
@@ -457,29 +501,42 @@ final class Downloads {
                             });
                         }
                     }
-                    if (done == 0 || length != C.LENGTH_UNSET && done != length) return "failed";
-                    out.getFD().sync();
+                    try {
+                        out.getFD().sync();
+                    } catch (IOException e) {
+                        return hasSpace(0) ? "storage" : "space";
+                    }
+                } catch (FileNotFoundException e) {
+                    return hasSpace(0) ? "storage" : "space";
                 }
-                return audio(part) ? "" : "failed";
-            } finally {
-                source.close();
+                return audio(part);
             }
         }
     }
 
-    private static boolean audio(File part) {
+    private static String audio(File part) {
         MediaExtractor extractor = new MediaExtractor();
         try {
             extractor.setDataSource(part.getPath());
             for (int i = 0; i < extractor.getTrackCount(); i++) {
                 String mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("audio/")) return true;
+                if (mime != null && mime.startsWith("audio/")) return "";
             }
-            return false;
         } catch (IOException | IllegalArgumentException e) {
-            return false;
+            // A mislabeled playlist or unusable media response is not a finished download.
         } finally {
             extractor.release();
         }
+        try (FileInputStream in = new FileInputStream(part)) {
+            byte[] prefix = new byte[4096];
+            int count = in.read(prefix);
+            if (count > 0) {
+                String text = new String(prefix, 0, count, StandardCharsets.UTF_8).replace("\uFEFF", "").trim();
+                if (text.startsWith("#EXTM3U") || text.startsWith("<MPD") || text.startsWith("<?xml") && text.contains("<MPD")) return "manifest";
+            }
+        } catch (IOException e) {
+            return "storage";
+        }
+        return "invalid_audio";
     }
 }

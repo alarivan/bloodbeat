@@ -251,8 +251,12 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Again(k) => button_row(a, mut v, p, r, "Try again", .Repeat, .Again(k), false, look)
         .Set(s) => setting_row(a, mut v, p, r, s, look)
         .DownloadLink => button_row(a, mut v, p, r, "Downloads", .Download, .Do(.Downloads), false, look)
-        .DownloadItem(k) => download_item(a, mut v, r, k, look)
-        .DownloadStatus => if a.job_at.lookup(a.download_key(p.place)) is .Some(k) { download_status(a, mut v, r, a.offline.jobs[k], look) }
+        .DownloadSection(section) => v.col_ix(r, ui.Box { h: .Fixed(p.talls[r]), justify: .End, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+            let style = ink(mut v, WHITE, T_PART, ui.FACE_BOLD, .Left)
+            v.text_box("section", section.name(), .Fill, .Fixed(T_PART + 4.0), style)
+        }
+        .DownloadItem(k) => download_item(a, mut v, k, look)
+        .DownloadStatus => if a.job_at.lookup(a.download_key(p.place)) is .Some(k) { download_status(a, mut v, r, k, look) }
         .Recent { at, song } => recent_row(a, mut v, r, at, song, look)
         .Item(k) => item_row(a, mut v, p, r, k, look)
         .Cards(at) => cards_row(a, mut v, p, r, at, look)

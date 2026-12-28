@@ -46,6 +46,7 @@ struct Phone {
     crossed: bool = false
     /// The host was told of the letters.
     lettered: bool = false
+    open_downloads: bool = false
 }
 
 /// What Java tells. A cover: the length of its name, the name, then its pixels.
@@ -76,6 +77,7 @@ const KEYBOARD: i32 = 11
 const TODAY: i32 = 12
 const DOWNLOADS: i32 = 13
 const DOWNLOAD_PROGRESS: i32 = 14
+const OPEN_DOWNLOADS: i32 = 15
 
 /// `Phone.java`'s commands.
 const TOGGLE: i32 = 1
@@ -225,6 +227,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             }
             if a == DOWNLOADS && p.app.downloads(std.text.from_utf8_slice(text) ?? "") { p.surface.inner.window.invalidate() }
             if a == DOWNLOAD_PROGRESS && p.app.download_progress(std.text.from_utf8_slice(text) ?? "") { p.surface.inner.window.invalidate() }
+            if a == OPEN_DOWNLOADS { p.open_downloads = true }
             if a == SILENT {
                 let id = std.text.from_utf8_slice(text) ?? ""
                 p.app.silent(id)
@@ -296,8 +299,15 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 for key in p.app.wanted() { Bridge.cover(std.bytes.of_str(key)) }
             }
         }
-        // A screen made anew goes back where the one before stood, once it is told what its pages show.
-        if p.app.go_back() { p.surface.inner.window.invalidate() }
+        // A notification can arrive before the first resize; it takes precedence over the saved screen.
+        if p.open_downloads {
+            if p.width > 0.0 && p.height > 0.0 {
+                p.open_downloads = false
+                p.app.open_downloads()
+                p.surface.inner.window.input(mut p.app, .Focus { id: ui.Id.none() })
+                p.surface.inner.window.invalidate()
+            }
+        } else if p.app.go_back() { p.surface.inner.window.invalidate() }
         for wish in p.app.wishes {
             match wish {
                 .Start(at) => Bridge.start(lines(p.app, p.app.queue), at, std.bytes.of_str(p.app.unshuffled()))

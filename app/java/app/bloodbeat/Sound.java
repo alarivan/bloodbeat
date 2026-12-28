@@ -168,13 +168,12 @@ final class Sound {
         return online(item) && ((Playing) item.localConfiguration.tag).local;
     }
 
-    interface Gate { void check() throws IOException; }
-
-    static DataSource forDownload(Context app, Order order, Gate gate) throws IOException {
-        Order.Result result = order.resolveDownload(question -> { gate.check(); return ask(question); });
-        if (result.stream() == null) return null;
-        // Resolve anew for every transfer, without using or writing the streaming cache.
-        return new Opening(app, order, "", Uri.EMPTY, result.stream(), gate);
+    static Order.Stream forDownload(Order order) throws IOException {
+        try {
+            return order.resolveDownload(Sound::ask).stream();
+        } catch (Failure e) {
+            throw new DownloadBody.Fault("source_unreadable");
+        }
     }
 
     static MediaSource source(Context app, Order order) {
@@ -193,7 +192,7 @@ final class Sound {
         MediaItem item = new MediaItem.Builder().setUri(uri).setMediaId(id).setCustomCacheKey(key).setTag(playing)
                 .setMediaMetadata(metadata.build()).build();
         DataSource.Factory cached = () -> new CacheDataSource.Factory().setCache(cache(app))
-                .setUpstreamDataSourceFactory(() -> new Opening(app, order, key, uri, null, null))
+                .setUpstreamDataSourceFactory(() -> new Opening(app, order, key, uri))
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource();
         DataSource.Factory localFirst = () -> new ResolvingDataSource(new DefaultDataSource.Factory(app, cached).createDataSource(),
                 new ResolvingDataSource.Resolver() {
@@ -286,8 +285,6 @@ final class Sound {
         private final Order order;
         private final String id;
         private final Uri uri;
-        private final Order.Stream fixed;
-        private final Gate gate;
         /** Made for each request: an addon's sound is fetched by {@link Watched}. */
         private DataSource from = http.createDataSource();
         private final List<TransferListener> listeners = new ArrayList<>();
@@ -297,20 +294,18 @@ final class Sound {
         /** In pieces only: how much came, and how much is left of this request and of all that was asked. */
         private long done, piece, left;
 
-        Opening(Context app, Order order, String id, Uri uri, Order.Stream fixed, Gate gate) {
+        Opening(Context app, Order order, String id, Uri uri) {
             this.app = app;
             this.order = order;
             this.id = id;
             this.uri = uri;
-            this.fixed = fixed;
-            this.gate = gate;
         }
 
         @Override public long open(DataSpec spec) throws IOException {
             wanted = spec;
             done = 0;
             long length = connect();
-            if (!pieces) return fixed != null && total() != C.LENGTH_UNSET ? total() : length;
+            if (!pieces) return length;
             long total = total();
             if (total == C.LENGTH_UNSET) throw new Failure(false, false);
             left = total - spec.position;
@@ -324,7 +319,6 @@ final class Sound {
             try {
                 return request();
             } catch (HttpDataSource.InvalidResponseCodeException e) {
-                if (fixed != null) throw new Failure(false, false);
                 // TorBox's address came from a list that may be out of date; the next source may have the song.
                 boolean torbox = using.source().equals("torbox");
                 if (torbox) Http.forget();
@@ -344,8 +338,7 @@ final class Sound {
         }
 
         private long request() throws IOException {
-            if (gate != null) gate.check();
-            using = fixed != null ? fixed : address(order, id);
+            using = address(order, id);
             pieces = using.source().equals("youtube");
             from = using.source().equals("eclipse") ? new Watched(using.own()) : http.createDataSource();
             listeners.forEach(from::addTransferListener);
@@ -366,7 +359,6 @@ final class Sound {
             } catch (IllegalArgumentException e) {
                 throw new Failure(false, false);
             }
-            if (fixed != null) return got;
             long total = total();
             long had = ContentMetadata.getContentLength(cache(app).getContentMetadata(id));
             if (had != C.LENGTH_UNSET && total != C.LENGTH_UNSET && had != total) {

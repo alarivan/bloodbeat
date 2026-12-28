@@ -17,11 +17,14 @@ import android.os.Looper;
 /** A transfer requested in the app continues outside the screen, including when the app is in Recents. */
 public final class DownloadService extends Service {
     private static final String CHANNEL = "downloads";
-    private static final int ID = 14;
+    private static final int FOREGROUND_ID = 14, OUTCOME_ID = 15;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private Downloads downloads;
+    private PendingIntent openDownloads;
     private String said = "Preparing downloads";
     private String named = "";
+    private String outcomeName = "";
+    private String outcomeFault = "";
     private boolean destroyed;
     private final ConnectivityManager.NetworkCallback connection = new ConnectivityManager.NetworkCallback() {
         @Override public void onCapabilitiesChanged(Network net, NetworkCapabilities capabilities) { downloads.networkChanged(); }
@@ -40,9 +43,13 @@ public final class DownloadService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW));
-        startForeground(ID, notice(said, named));
+        var notices = getSystemService(NotificationManager.class);
+        notices.createNotificationChannel(new NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW));
+        // Two silent cards can be auto-grouped by Android under a summary that launches Home.
+        notices.cancel(OUTCOME_ID);
+        openDownloads = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class)
+                .setAction(MainActivity.OPEN_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE);
+        startForeground(FOREGROUND_ID, progressNotice(said, named));
         downloads = Downloads.of(this);
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(connection);
     }
@@ -66,7 +73,18 @@ public final class DownloadService extends Service {
         super.onDestroy();
     }
 
-    void idle(int startId) { main.post(() -> stopSelfResult(startId)); }
+    void idle(int startId) {
+        main.post(() -> {
+            if (!stopSelfResult(startId)) return;
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            if (outcomeName.isEmpty()) return;
+            var notices = getSystemService(NotificationManager.class);
+            if (notices.areNotificationsEnabled()) {
+                notices.notify(OUTCOME_ID, notice(outcomeFault.isEmpty() ? "Download complete" : "Download failed")
+                        .setCategory(Notification.CATEGORY_STATUS).setContentText(outcomeName).setAutoCancel(true).build());
+            }
+        });
+    }
 
     void progress(String name, String waiting) {
         String status = !name.isEmpty() ? "Downloading" : switch (waiting) {
@@ -78,15 +96,25 @@ public final class DownloadService extends Service {
             if (destroyed || (status.equals(said) && name.equals(named))) return;
             said = status;
             named = name;
-            getSystemService(NotificationManager.class).notify(ID, notice(status, name));
+            getSystemService(NotificationManager.class).notify(FOREGROUND_ID, progressNotice(status, name));
         });
     }
 
-    private Notification notice(String status, String name) {
-        var open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        var notice = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.download_mark)
-                .setCategory(Notification.CATEGORY_PROGRESS).setShowWhen(false).setContentTitle(status)
-                .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true);
+    /** The latest finished job replaces the progress card once all pending work has stopped. */
+    void outcome(String name, String fault) {
+        main.post(() -> {
+            outcomeName = name;
+            outcomeFault = fault;
+        });
+    }
+
+    private Notification.Builder notice(String status) {
+        return new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.download_mark)
+                .setShowWhen(false).setContentTitle(status).setContentIntent(openDownloads).setOnlyAlertOnce(true);
+    }
+
+    private Notification progressNotice(String status, String name) {
+        var notice = notice(status).setCategory(Notification.CATEGORY_PROGRESS).setOngoing(true);
         if (!name.isEmpty()) notice.setContentText(name).setProgress(0, 0, true);
         return notice.build();
     }

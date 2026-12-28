@@ -11,7 +11,8 @@ import java.util.Map;
 /** The song and what can be asked for it. Nothing is asked until the player opens the song. */
 record Order(JSONObject song, JSONArray questions, String by) {
     /** {@code name} is the source's as people know it; {@code own} {@link Http#authority} of the addon that gave it. */
-    record Stream(String url, Map<String, String> headers, String source, String name, long holds, String own) {}
+    record Stream(String url, Map<String, String> headers, String source, String name, long holds, String own, String mime,
+            JSONObject question) {}
     record Result(Stream stream, boolean offline) {}
 
     interface Ask {
@@ -43,7 +44,12 @@ record Order(JSONObject song, JSONArray questions, String by) {
             JSONObject answer = ask.answer(question);
             String trouble = answer.optString("trouble");
             offline &= trouble.equals("offline");
-            if (stopOnError && !trouble.isEmpty() && !trouble.equals("nothing")) throw new Sound.Failure(offline, false);
+            if (stopOnError && !trouble.isEmpty() && !trouble.equals("nothing")) throw new DownloadBody.Fault(switch (trouble) {
+                case "offline" -> "source_offline";
+                case "unreadable" -> "source_unreadable";
+                case "key" -> "source_key";
+                default -> "source_refused";
+            });
             JSONObject found = answer.optJSONObject("found");
             JSONArray streams = found == null ? null : found.optJSONArray("streams");
             for (int j = 0; streams != null && j < streams.length(); j++) {
@@ -57,12 +63,13 @@ record Order(JSONObject song, JSONArray questions, String by) {
                     JSONObject addon = question.optJSONObject("addon");
                     String name = source.equals("youtube") ? "YouTube Music" : source.equals("torbox") ? "TorBox" : addon == null ? "" : addon.optString("name");
                     String own = addon == null ? "" : Http.authority(new URL(addon.optString("base")));
-                    return new Result(new Stream(url, Http.headers(stream), source, name, stream.optLong("holds"), own), false);
+                    return new Result(new Stream(url, Http.headers(stream), source, name, stream.optLong("holds"), own,
+                            stream.optString("mime"), question), false);
                 } catch (IOException | JSONException | IllegalArgumentException e) {
                     // Not an address the player can open.
                 }
             }
-            if (stopOnError && streams != null && streams.length() > 0) throw new Sound.Failure(false, false);
+            if (stopOnError && streams != null && streams.length() > 0) throw new DownloadBody.Fault("source_address");
         }
         return new Result(null, offline);
     }
