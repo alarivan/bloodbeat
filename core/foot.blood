@@ -57,12 +57,9 @@ fn App.act_keys(a: App, p: Page) -> (Vec<Act>, Vec<f32>) {
 /// What can be done with the page: the way back, and the one filled button at the thumb's end, Play. Only what is seen:
 /// what is pressed is drawn by `foot_keys`.
 fn acts_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
-    let under_parts = a.artist_page(p.place)
-    let tall = if under_parts { UNDER_ACTS } else { ACTS }
-    let top = if under_parts { UNDER_TOP } else { ACTS_TOP }
     let (acts, wide) = a.act_keys(p)
     let none = p.songs.is_empty()
-    v.row("acts", ui.Box { h: .Fixed(tall), gap: 4.0, justify: a.near(), pad: ui.Insets { left: CARD_SIDE - 4.0, top, right: CARD_SIDE - 4.0, bottom: tall - top - BOX } }) { mut v =>
+    v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, justify: a.near(), pad: ui.Insets.xy(CARD_SIDE - 4.0, ACTS_TOP) }) { mut v =>
         for k in 0..acts.len() {
             let act = acts[k]
             let (name, sign) = said(act)
@@ -87,19 +84,18 @@ fn foot_keys(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
     if !acted(place) || a.aside(place) { return }
     let out = if a.sheeted() { 0.0 } else { a.out() }
     let parts = a.artist_page(place)
-    let rows = if parts { PIECES + UNDER_ACTS } else { ACTS }
+    let rows = if parts { PIECES + ACTS } else { ACTS }
     // From the screen's lower edge to the row of the actions.
     let below = a.bottom + a.foot_height(place) + out - FOOT_TOP - rows
     let (acts, wide) = a.act_keys(p)
     let none = p.songs.is_empty()
-    let h = if parts { UNDER_ACTS + UNDER_DOWN } else { ACTS_UP + ACTS + ACTS_DOWN }
-    v.col("press", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: below - if parts { UNDER_DOWN } else { ACTS_DOWN } } }) { mut v =>
-        v.row("acts", ui.Box { h: .Fixed(h), gap: 4.0, justify: a.near(), pad: ui.Insets.xy(CARD_SIDE - 4.0, 0.0) }) { mut v =>
+    v.col("press", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: below } }) { mut v =>
+        v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, justify: a.near(), pad: ui.Insets.xy(CARD_SIDE - 4.0, 0.0) }) { mut v =>
             for k in 0..acts.len() {
                 let act = acts[k]
                 let (name, _sign) = said(act)
-                v.stack(name, ui.Box { w: .Fixed(wide[k]), h: .Fixed(h) }) { mut v =>
-                    if !(none && (act == .Shuffle || act == .Play)) { v.button_box("press", name, .Fixed(wide[k]), .Fixed(h), look.press, .Do(act)) }
+                v.stack(name, ui.Box { w: .Fixed(wide[k]), h: .Fixed(ACTS) }) { mut v =>
+                    if !(none && (act == .Shuffle || act == .Play)) { v.button_box("press", name, .Fixed(wide[k]), .Fixed(ACTS), look.press, .Do(act)) }
                 }
             }
         }
@@ -108,7 +104,7 @@ fn foot_keys(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
     let n = std.num.max<u64>(p.pieces.len(), 1).to_f32()
     let w = std.num.max<f32>(a.width - 2.0 * CARD_SIDE + 8.0, 0.0) / n
     let tall = PIECES_UP + PIECES
-    v.col("parts", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: below + UNDER_ACTS } }) { mut v =>
+    v.col("parts", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: below + ACTS } }) { mut v =>
         v.row("pieces", ui.Box { h: .Fixed(tall), pad: ui.Insets.xy(CARD_SIDE - 4.0, 0.0) }) { mut v =>
             for k in 0..p.pieces.len() {
                 let piece = p.pieces[a.nth(k, p.pieces.len())]

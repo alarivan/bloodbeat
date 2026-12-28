@@ -21,7 +21,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - **Everything is dense** (the owner's choice of drawing B, `build/design/dense/`), from one table of measures
   (`core/measures.blood`). Letters in dp: a page's name 24 bold, an artist's 30, an album's 22, a part's 16, a row's name 14, its
   second line and the words of the places 12, buttons and small words 12, a line of the lyrics 23; never under 12. Rows are 48 high with a cover of 36,
-  a part's row and a sheet's 44, what can be done with a page shows 28 (36 in the player), what plays is 52 with a cover of 40,
+  a part's row and a sheet's 44, what can be done with a page shows 28 (36 in the player) in a row 48 high, all of it pressed, what plays is 52 with a cover of 40,
   the places are 48, the search's field 44, the card of Undo 48, the player's cover 300 at the most. 14 dp stay free at the sides.
 - **One space between things,** the one between two covers in Search's rows (12 dp; the owner, 27 December): between Home's cards,
   down and across, between Library's rows and its covers, between covers side by side anywhere, and under a cover's words.

@@ -361,7 +361,7 @@ fn App.foot_height(a: App, place: Place) -> f32 {
     if of_song(place) { return a.controls() + if place is .Words && a.height >= LOW { FOLD_ROW } else { 0.0 } }
     let field: f32 = if place is .Search { FIELD } else { 0.0 }
     if a.aside(place) { return FOOT_TOP + field }
-    let acts: f32 = if a.filtered(place) { FILTERS } else if !acted(place) { 0.0 } else if a.artist_page(place) { PIECES + UNDER_ACTS } else { ACTS }
+    let acts: f32 = if a.filtered(place) { FILTERS } else if !acted(place) { 0.0 } else if a.artist_page(place) { PIECES + ACTS } else { ACTS }
     let card: f32 = if a.playing is .Some(_) { CARD } else { 0.0 }
     // With the places away what plays keeps clear of the edge, where a slide would be Android's.
     let edge = std.num.max<f32>(KEEP - a.bottom, 0.0) * (1.0 - a.nav.at)
@@ -376,7 +376,7 @@ fn acted(place: Place) -> bool { place is .Album(_) | .Artist(_) | .List(_) | .F
 
 /// How far what is pressed on the foot reaches up over the page, which stands clear of it.
 fn App.reach(a: App, place: Place) -> f32 {
-    if a.filtered(place) { FILTERS_UP } else if !acted(place) || a.aside(place) { 0.0 } else if a.artist_page(place) { PIECES_UP } else { ACTS_UP }
+    if a.filtered(place) { FILTERS_UP } else if a.artist_page(place) && !a.aside(place) { PIECES_UP } else { 0.0 }
 }
 
 /// The height a page has over the foot.
