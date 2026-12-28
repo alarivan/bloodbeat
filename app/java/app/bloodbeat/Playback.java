@@ -443,6 +443,7 @@ final class Playback {
         while (named < source.length && (source[named] & 0xC0) == 0x80) named--;
         // Nothing comes after it; one repeated comes again, and `hasNextMediaItem` does not count that.
         // Or it had come there when it was written down, and nothing was done with it since.
+        if (player.getPlaybackState() != Player.STATE_IDLE) stoodEnded = false;
         boolean ended = player.getPlaybackState() == Player.STATE_ENDED || stoodEnded && player.getPlaybackState() == Player.STATE_IDLE
                 && !player.hasNextMediaItem() && player.getCurrentPosition() == 0;
         boolean last = player.getRepeatMode() != Player.REPEAT_MODE_ONE && !player.hasNextMediaItem();

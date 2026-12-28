@@ -69,12 +69,12 @@ fn App.unfolds(mut a: App, still: bool) -> bool {
     // It comes as it is to be; only what is seen of it moves.
     let at_once = still || !on || !a.unfold.there
     a.unfold.there = on
-    if a.unfold.still() { a.past = .None; return false }
+    if a.unfold.still() { a.past = []; return false }
     let q = if at_once { 1.0 } else { std.num.min<f32>(a.clock.saturating_sub(a.unfold.since).to_f32() / UNFOLD_NS.to_f32(), 1.0) }
     let k = 1.0 - (1.0 - q) * (1.0 - q) * (1.0 - q)
     let from = a.unfold.from
     a.unfold.now = if q >= 1.0 { to } else { Opened { words: from.words + (to.words - from.words) * k, queue: from.queue + (to.queue - from.queue) * k } }
-    if a.unfold.still() { a.past = .None }
+    if a.unfold.still() { a.past = [] }
     true
 }
 
@@ -137,7 +137,7 @@ fn App.queue_page(a: App) -> Option<view Page> from { a } {
         if a.pages[n].place is .Queue { return .Some(a.pages[n]) }
         if a.pages[n].place is .Player | .Words { break }
     }
-    if a.past is .Some(p) { .Some(p) } else { .None }
+    if a.past.is_empty() { .None } else { .Some(a.past[0]) }
 }
 
 /// The player. A row of it opens where it stands: the cover makes way for what is in it, and stays small beside the names.

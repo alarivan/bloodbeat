@@ -200,3 +200,33 @@ test "a frame waits for the line's next step only where nothing else moves" {
     reports_at(mut a, 0, 1.0)
     assert a.frame_wait() == 1_000
 }
+
+test "an artist's part has its own songs: playing Popular says nothing of Yours, and back" {
+    let a = holding([own(1, "Jóga", "Björk", 180_000), own(2, "Hunter", "Björk", 250_000)])?
+    a.go(.Artist("Björk"))
+    bjork_works(mut a)
+    later(mut a, 16)
+    does(mut a, .Piece(.Popular))
+    later(mut a, 16)
+    does(mut a, .Do(.Play))
+    later(mut a, 16)
+    assert a.moves.here
+    does(mut a, .Piece(.Yours))
+    later(mut a, 16)
+    assert !a.moves.here && !a.moves.sounds
+    does(mut a, .Piece(.Popular))
+    later(mut a, 16)
+    assert a.moves.here && a.moves.sounds
+}
+
+test "with motion off and the keyboard up nothing asks for frames" {
+    let a = holding(made(1, 3))?
+    does(mut a, .Do(.Search))
+    a.fit(412.0, 900.0, 40.0, 320.0)
+    seek(mut a, "song")
+    does(mut a, .Song(0))
+    let _ = a.now(Now { id: a.queue[0].clone(), at: 0, ms: 0, length: 200_000, on: true, last: true, advances: true })
+    assert a.plays_on()
+    a.reduced = true
+    assert !a.plays_on()
+}

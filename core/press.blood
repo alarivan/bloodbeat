@@ -8,10 +8,6 @@ const FRAME_NS: u64 = 40_000_000
 /// The soonest a frame that may wait comes: the first after this many ms is 33 on, 30 a second.
 const FRAME_MS: u64 = 30
 
-/// Whether the queue was the page's, and of which `renewed`, queue length and playing song that was found.
-@derive(Copy)
-struct Matched { renewed: u64 = 0, len: u64 = 0, playing: u64 = 0, is_queue: bool = false }
-
 /// What the row shows of the page on top and since when, and the finger on it. A time is none for what has not changed.
 struct Moves {
     under: Option<Act> = .None
@@ -24,7 +20,6 @@ struct Moves {
     sounds: bool = false
     mixed: bool = false
     saved: bool = false
-    matched: Matched = Matched {}
     hued: Option<u64> = .None
     sounded: Option<u64> = .None
     shuffled: Option<u64> = .None
@@ -34,23 +29,16 @@ struct Moves {
 /// Notes what changed on the page that is drawn, under the player where that is up. A page come to stands as it is,
 /// without motion.
 fn App.moves_seen(mut a: App) -> bool {
-    let p = a.pages.view_of()[a.under()]
+    let n = a.under()
+    let here = acted(a.pages[n].place) && a.queue_matches(n)
+    let p = a.pages.view_of()[n]
     let same = a.moves.place is .Some(seen) && seen == p.place
-    // Looked through again only when the page, the queue or what plays is another: it may be thousands long.
-    let found = a.moves.matched
-    let matched = if !acted(p.place) || a.playing is .None { Matched {} }
-        else if same && found.renewed == a.renewed && found.len == a.queue.len() && a.playing == .Some(found.playing) { found }
-        else {
-            let playing = a.playing ?? 0
-            Matched { renewed: a.renewed, len: a.queue.len(), playing, is_queue: a.page_queue(p) }
-        }
-    let here = matched.is_queue
     let sounds = here && !a.paused
     let mixed = here && a.order is .Some(_)
     let saved = acted(p.place) && a.save_page(p.place) == .Some(.Saved)
     let now = a.clock
     if !same {
-        a.moves = Moves { place: .Some(p.place.clone()), here, sounds, mixed, saved, matched }
+        a.moves = Moves { place: .Some(p.place.clone()), here, sounds, mixed, saved }
         return false
     }
     let changed = here != a.moves.here || sounds != a.moves.sounds || mixed != a.moves.mixed || saved != a.moves.saved
@@ -62,7 +50,6 @@ fn App.moves_seen(mut a: App) -> bool {
     a.moves.sounds = sounds
     a.moves.mixed = mixed
     a.moves.saved = saved
-    a.moves.matched = matched
     changed
 }
 

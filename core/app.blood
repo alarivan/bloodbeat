@@ -348,8 +348,8 @@ pub struct App {
     commanded: u64 = 0
     /// As `Now.ended`.
     ended: bool = false
-    /// Counts the queues that took another's place and the times pages were laid anew: what `App.queue_matches` found
-    /// no longer holds then. Songs put into the queue or taken out show in its length.
+    /// Counts the queues that took another's place: what `App.queue_matches` found no longer holds then. Songs put into
+    /// the queue or taken out show in its length.
     renewed: u64 = 1
     pub added: Vec<str> = []
     ms: u64 = 0
@@ -437,7 +437,7 @@ pub struct App {
 
     /// How far the lyrics and what comes next are open in the player, and the queue's page while it folds up.
     unfold: Unfold = Unfold {}
-    past: Option<Page> = .None
+    past: Vec<Page> = []
     finger: Finger = .Off
     /// The finger has a song by its handle.
     grips: bool = false
@@ -845,7 +845,7 @@ pub fn App.busy(a: App) -> bool {
 }
 
 /// Whether nothing but a playing song asks for frames: its bars and its line, at most 30 a second.
-pub fn App.plays_on(a: App) -> bool { a.advancing() && (!a.aside(a.top_place()) || a.bars_shown()) }
+pub fn App.plays_on(a: App) -> bool { a.advancing() && (!a.aside(a.top_place()) || (!a.reduced && a.bars_shown())) }
 
 /// While `plays_on`: how long the next frame may wait, in ms, for nothing it shows to have changed. What happens
 /// meanwhile, the player's report among it, draws at once.
@@ -1133,6 +1133,22 @@ fn App.page_queue(a: App, p: Page) -> bool {
 fn App.acting_on_queue(a: App) -> bool {
     let p = a.pages.view_of()[a.pages.len() - 1]
     acted(p.place) && a.held.is_none() && !a.ended && a.page_queue(p)
+}
+
+/// `page_queue` of the page at `n`, looked through again only when the page, the queue or what plays is another: a queue
+/// may be thousands long.
+fn App.queue_matches(mut a: App, n: u64) -> bool {
+    let .Some(playing) = a.playing else { return false }
+    let len = a.queue.len()
+    if a.pages[n].matched_renewed == a.renewed && a.pages[n].matched_len == len && a.pages[n].matched_playing == playing {
+        return a.pages[n].matched
+    }
+    let now = a.page_queue(a.pages.view_of()[n])
+    a.pages[n].matched = now
+    a.pages[n].matched_renewed = a.renewed
+    a.pages[n].matched_len = len
+    a.pages[n].matched_playing = playing
+    now
 }
 
 fn App.start_mixed(mut a: App, move songs: Vec<u64>) {

@@ -91,6 +91,12 @@ struct Page {
     list: ui.VList
     /// The height of each row as it is now.
     talls: Vec<f32> = []
+    /// Whether the queue was found to be this page's, and of which `App.renewed`, queue length and playing song that was.
+    /// A page made anew, by whatever way, knows nothing yet.
+    matched: bool = false
+    matched_renewed: u64 = 0
+    matched_len: u64 = 0
+    matched_playing: u64 = 0
     sects: Vec<Sect> = []
     /// Of an artist: the part shown, those there are, whether all of one's own are, and the line under the name.
     piece: Piece = .Popular
@@ -407,7 +413,6 @@ fn App.filled(_a: App, p: Page) -> f32 {
 
 /// Lays every page anew, each at the row it was; one whose thing is gone is left out.
 fn App.lay(mut a: App) {
-    a.renewed += 1
     let old = std.mem.take(mut a.pages)
     for p in mut old {
         let .Some(fresh) = a.page_as(p.place, p.piece, p.whole) else { continue }
@@ -471,7 +476,6 @@ fn App.hold_song(_a: App, old: Page, mut fresh: Page, from: u64, offset: i64) ->
 
 /// An answer changes one page; a held search result remains the same song.
 fn App.repage(mut a: App, place: Place, reset: bool) {
-    a.renewed += 1
     let top = a.pages.len() - 1
     for n in 0..a.pages.len() {
         if a.pages[n].place != place { continue }
@@ -529,7 +533,7 @@ fn of_song(place: Place) -> bool { place is .Player | .Queue | .Words }
 /// The page on top goes. The queue is still to be seen while it folds up.
 fn App.pops(mut a: App) {
     let p = a.pages.pop() catch { std.NotFound { .. } => return }
-    if p.place is .Queue { a.past = .Some(move p) }
+    if p.place is .Queue { a.past = [move p] }
 }
 
 fn App.leave(mut a: App) {
