@@ -235,7 +235,7 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
         }
         .Saved => {
             p.rows.push(.Title)
-            p.songs = [a.places.lookup(s.id) ?? GONE for s in a.kept.songs]
+            p.songs = a.saved_once.clone()
             a.offered(mut p.songs)
             for i in 0..p.songs.len() { p.rows.push(.Song(i)) }
         }

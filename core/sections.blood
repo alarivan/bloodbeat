@@ -164,7 +164,7 @@ fn App.long(a: App, songs: [u64]) -> str {
 /// begins, with its name and what it is remembered by. One of them alone needs no name.
 fn App.by_day(a: App) -> (Vec<u64>, Vec<(u64, str, str)>) {
     let groups: Vec<(str, str, Vec<u64>)> = [("songs:saved", "Saved", []), ("songs:week", "Added this week", []), ("songs:month", "Earlier this month", []), ("songs:before", "Before that", [])]
-    for i in a.in_library {
+    for i in a.songs_once {
         let k: u64 = if i >= a.phone_count { 0 } else {
             let ago = a.today.saturating_sub(a.tracks[i].added)
             if a.today == 0 || ago > MONTH_S { 3 } else if ago > WEEK_S { 2 } else { 1 }

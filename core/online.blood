@@ -849,6 +849,7 @@ fn App.to_who(mut a: App, who: Who) {
         .Song(i) => if i < p.songs.len() && p.songs[i] != GONE { .Some(p.songs[i]) } else { .None }
         .Recent(x) => {
             let found = if a.kept.lately[x].kind == "song" { a.find(late_song(a.kept.lately.view_of()[x])) } else { GONE }
+            let found = if found == GONE { GONE } else { a.stands(found) }
             if found == GONE { .None } else { .Some(found) }
         }
         _ => .None
@@ -1144,7 +1145,8 @@ fn App.save_target(a: App) -> Option<ToSave> {
     let .Some(i) = a.held else { return .None }
     if p.place is .Settings || i >= p.songs.len() { return .None }
     let song = p.songs[i]
-    if song != GONE && !phone_id(a.tracks[song].id) && !is_cast(a.tracks[song].id) { .Some(ToSave.Song(song)) } else { .None }
+    // A file of the phone has it only where a copy is saved, which is then to be taken out.
+    if song != GONE && !is_cast(a.tracks[song].id) && (!phone_id(a.tracks[song].id) || a.is_saved(.Song(song))) { .Some(ToSave.Song(song)) } else { .None }
 }
 
 /// What the page's own Save saves: an album or an artist at a source.
@@ -1160,10 +1162,19 @@ fn App.target_at(a: App, place: Place) -> Option<ToSave> {
 
 fn App.is_saved(a: App, item: ToSave) -> bool {
     match item {
-        .Song(i) => a.kept.songs.any({ x => x.id == a.tracks[i].id })
-        .Album(id) => a.kept.albums.any({ x => x.id == id })
-        .Artist(id) => a.kept.artists.any({ x => x.id == id })
+        .Song(i) => a.saved_once.contains(a.stands(i)) || a.kept.songs.any({ x => x.id == a.tracks[i].id })
+        .Album(id) => a.kept.albums.any({ x => a.saved_as_album(x, id) })
+        .Artist(id) => a.kept.artists.any({ x => a.saved_as_artist(x, id) })
     }
+}
+
+/// Whether the saved `x` is the album at `id`: that one, or another source's copy of it.
+fn App.saved_as_album(a: App, x: bloodbeat.sources.Album, id: str) -> bool {
+    x.id == id || (a.shelves.get_view(id) is .Some(s) && source_of(x.id) != source_of(id) && record_key(x.artist, x.title) == record_key(s.by, s.name))
+}
+
+fn App.saved_as_artist(a: App, x: bloodbeat.sources.Artist, id: str) -> bool {
+    x.id == id || (a.shelves.get_view(id) is .Some(s) && same_act(x, bloodbeat.sources.Artist { id: id.clone(), name: s.name.clone() }))
 }
 
 fn App.save_act(a: App) -> Option<Act> {
@@ -1186,20 +1197,34 @@ fn App.save(mut a: App, item: ToSave) {
     match item {
         .Song(i) => {
             let song = a.tracks.view_of()[i].clone()
-            if saved { a.kept.songs.retain({ x => x.id != song.id }) } else {
+            if saved {
+                // Every saved copy goes.
+                let one = a.stands(i)
+                let copies: Set<str> = Set.new()
+                for x in a.kept.songs { if a.places.lookup(x.id) is .Some(j) && a.stands(j) == one { let _ = copies.insert(x.id.clone()) } }
+                a.kept.songs.retain({ x => x.id != song.id && !copies.contains(x.id) })
+            } else {
                 // The address of its sound does not hold and may carry a key: it is asked for again.
                 song.url = ""
                 to_front(mut a.kept.songs, move song)
             }
         }
         .Album(id) => {
-            if saved { a.kept.albums.retain({ x => x.id != id }) }
+            if saved {
+                let copies: Set<str> = Set.new()
+                for x in a.kept.albums { if a.saved_as_album(x, id) { let _ = copies.insert(x.id.clone()) } }
+                a.kept.albums.retain({ x => !copies.contains(x.id) })
+            }
             else if a.shelves.get_view(id) is .Some(s) {
                 to_front(mut a.kept.albums, bloodbeat.sources.Album { id: id.clone(), title: s.name.clone(), artist: s.by.clone(), artist_id: s.by_id.clone(), cover: s.cover.clone(), year: s.year, added: a.today })
             }
         }
         .Artist(id) => {
-            if saved { a.kept.artists.retain({ x => x.id != id }) }
+            if saved {
+                let copies: Set<str> = Set.new()
+                for x in a.kept.artists { if a.saved_as_artist(x, id) { let _ = copies.insert(x.id.clone()) } }
+                a.kept.artists.retain({ x => !copies.contains(x.id) })
+            }
             else if a.shelves.get_view(id) is .Some(s) {
                 to_front(mut a.kept.artists, bloodbeat.sources.Artist { id: id.clone(), name: s.name.clone(), cover: s.cover.clone(), added: a.today })
             }

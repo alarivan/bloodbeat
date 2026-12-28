@@ -26,7 +26,7 @@ fn App.thing_under(a: App, p: Page, t: Tile, short: bool) -> (str, bool, str) {
         .FarAlbum(x) => ("Album", p.albums[x].artist.clone(), phone_id(p.albums[x].id))
         .FarList(x) => ("Playlist", p.lists[x].by.clone(), false)
         .Artist(_) | .FarArtist(_) => ("Artist", "", false)
-        .Saved => ("Saved songs", count(a.kept.songs.len(), "song"), false)
+        .Saved => ("Saved songs", count(a.saved_once.len(), "song"), false)
         .Dir(x) => ("Podcast", count(a.casts.dirs[x].count, "episode"), false)
         .Episode(x) => ("Episode", a.casts.episodes[x].status(), false)
         .Gap | .New => ("", "", false)

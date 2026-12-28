@@ -60,7 +60,8 @@ fn App.played_from_search(mut a: App, i: u64) {
 /// What Recent shows, the newest first: where each is in `Kept.lately`, and a song's place among the tracks.
 fn App.recents(a: App) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
-    for at in 0..std.num.min<u64>(a.recent_most(), a.kept.lately.len()) {
+    for at in 0..a.kept.lately.len() {
+        if out.len() == a.recent_most() { break }
         let x = a.kept.lately.view_of()[at]
         let song = GONE
         // A phone's album whose files are gone would open nothing.
@@ -69,10 +70,24 @@ fn App.recents(a: App) -> Vec<(u64, u64)> {
             song = a.find(late_song(x))
             // As everywhere: a song that is gone, or that nothing on can play, is not offered; a saved one stays.
             if song == GONE || !(a.playable(song) || a.kept.songs.any({ s => s.id == a.tracks[song].id })) { continue }
+            // The phone's copy stands for what was played from a source.
+            song = a.stands(song)
         }
+        if out.any({ o => a.same_recent(x, song, a.kept.lately.view_of()[o.0], o.1) }) { continue }
         out.push((at, song))
     }
     out
+}
+
+/// Whether two of what was played stand as one row: the same thing from two places.
+fn App.same_recent(_a: App, x: Late, x_song: u64, y: Late, y_song: u64) -> bool {
+    if x.kind != y.kind { return false }
+    match x.kind {
+        "song" => x_song == y_song
+        "album" => source_of(x.id) != source_of(y.id) && record_key(x.by, x.name) == record_key(y.by, y.name)
+        "artist" => source_of(x.id) != source_of(y.id) && same_name(x.name, y.name)
+        _ => false
+    }
 }
 
 fn App.recent_cover(a: App, at: u64, song: u64) -> str {
@@ -149,7 +164,7 @@ fn App.recent_tap(mut a: App, at: u64) {
     }
     let song = a.find(late_song(x))
     if song == GONE { return }
-    a.start([song], 0)
+    a.start([a.stands(song)], 0)
     a.to_recent(move x)
     a.settles = a.clock + SETTLE_NS
 }
@@ -157,8 +172,20 @@ fn App.recent_tap(mut a: App, at: u64) {
 /// The cross: out at once, for good. No Undo (the owner's wish).
 fn App.unrecent(mut a: App, at: u64) {
     // What was past the last one shown (main kept nine and showed eight) must not come in where one was taken out.
-    a.kept.lately.truncate(a.recent_most())
-    let _ = a.kept.lately.remove(at) catch { std.NotFound { .. } => return }
+    let shown = a.recents()
+    let song = GONE
+    for o in shown { if o.0 == at { song = o.1 } }
+    if at >= a.kept.lately.len() { return }
+    if shown.len() > 0 { a.kept.lately.truncate(shown[shown.len() - 1].0 + 1) }
+    let x = a.kept.lately.view_of()[at].clone()
+    // Its twins go with it: one of them would come up in its place.
+    let left: Vec<Late> = []
+    for k in 0..a.kept.lately.len() {
+        let y = a.kept.lately.view_of()[k]
+        let y_song = if y.kind == "song" && a.find(late_song(y)) != GONE { a.stands(a.find(late_song(y))) } else { GONE }
+        if k != at && !a.same_recent(x, song, y, y_song) { left.push(y.clone()) }
+    }
+    a.kept.lately = move left
     a.settles = a.clock + SETTLE_NS
     a.wishes.push(.Keep)
     a.repage(.Search, false)

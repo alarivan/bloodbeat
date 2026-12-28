@@ -11,6 +11,9 @@ fn artist_key(artist: str) -> str { sound_word(bloodbeat.sources.lrclib.plain(bl
 /// Whether a title says more than the song's name: an edition, a version, a guest.
 fn noted(title: str) -> bool { title.contains("(") || title.contains("[") || title.contains(" - ") }
 
+/// What a song is looked up by among those that stand for others.
+fn song_key(s: bloodbeat.sources.Song) -> str { "${artist_key(s.artist)}\t${title_key(s.title)}" }
+
 /// The label's code decides where both have one. Else one artist and one title, and lengths that agree; with a length
 /// unknown, only where neither title says more than the name.
 fn same_song(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {

@@ -508,5 +508,8 @@ fn App.mixes(a: App) -> bool { a.playing is .Some(i) && !is_cast(a.tracks[i].id)
 
 /// Whether what plays is saved; none when it cannot be, being on the phone.
 fn App.saves_playing(a: App) -> Option<bool> {
-    if a.playing is .Some(i) && !phone_id(a.tracks[i].id) && !is_cast(a.tracks[i].id) { .Some(a.is_saved(.Song(i))) } else { .None }
+    let .Some(i) = a.playing else { return .None }
+    if is_cast(a.tracks[i].id) { return .None }
+    let saved = a.is_saved(.Song(i))
+    if saved || !phone_id(a.tracks[i].id) { .Some(saved) } else { .None }
 }

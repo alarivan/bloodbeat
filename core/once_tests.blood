@@ -1,0 +1,60 @@
+namespace bloodbeat.core
+
+/// A phone with "Teardrop" and "Hunter", and saved: "Teardrop" from two sources, "Jóga" from two sources.
+fn twice() -> App fails { std.json.Bad } {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000), own(2, "Hunter", "Björk", 250_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:j", "Joga", "Bjork", 300_000),
+        far("youtube:t", "Teardrop", "Massive Attack", 331_000), far("eclipse:shop:j", "Jóga", "Björk", 301_000), far("eclipse:shop:t", "Teardrop", "Massive Attack", 329_000)] }))
+    a
+}
+
+fn named(a: App, songs: [u64]) -> Vec<str> { [a.tracks[i].id.clone() for i in songs] }
+
+test "Songs and Saved show each song once, the phone's copy where there is one" {
+    let a = twice()?
+    does(mut a, .Part(.Songs))
+    assert named(a, a.pages[top(a)].songs) == ["youtube:j", "phone:1", "phone:2"] || named(a, a.pages[top(a)].songs) == ["youtube:j", "phone:2", "phone:1"]
+    a.go(.Saved)
+    assert named(a, a.pages[top(a)].songs) == ["youtube:j", "phone:1"]
+    // Their album pages keep every file.
+    a.go(.Album("phone:1"))
+    assert named(a, a.pages[top(a)].songs) == ["phone:1"]
+}
+
+test "a song saved from anywhere reads saved, and taking it out takes every saved copy, which one Undo returns" {
+    let a = twice()?
+    does(mut a, .Do(.Search))
+    seek(mut a, "joga")
+    answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:other", "Jóga", "Björk", 299_000)] })
+    let other = a.places.lookup("youtube:other") ?? GONE
+    assert a.is_saved(.Song(a.places.lookup("eclipse:shop:j") ?? GONE))
+    assert other != GONE && a.is_saved(.Song(other))
+    a.save(.Song(a.places.lookup("eclipse:shop:j") ?? GONE))
+    assert [s.id.clone() for s in a.kept.songs] == ["youtube:t", "eclipse:shop:t"]
+    assert !a.is_saved(.Song(other))
+    does(mut a, .Undo)
+    assert a.kept.songs.len() == 4
+}
+
+test "a phone song with a saved copy reads Saved in its sheet, and pressing that takes the saved copies out" {
+    let a = twice()?
+    does(mut a, .Part(.Songs))
+    let i: u64 = 0
+    while a.tracks[a.pages[top(a)].songs[i]].id != "phone:1" { i += 1 }
+    options(mut a, i)
+    assert a.sheet_acts().contains(Act.Saved)
+    does(mut a, .Do(.Saved))
+    assert [s.id.clone() for s in a.kept.songs] == ["youtube:j", "eclipse:shop:j"]
+}
+
+test "what was played from two sources has one row of Recent, and its cross takes both" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Teardrop", "Massive Attack", 330_000), far("eclipse:shop:t", "Teardrop", "Massive Attack", 329_000)], lately: [
+        Late { kind: "song", id: "youtube:t", name: "Teardrop", by: "Massive Attack" }, Late { kind: "album", id: "youtube:A", name: "Mezzanine", by: "Massive Attack" },
+        Late { kind: "song", id: "eclipse:shop:t", name: "Teardrop", by: "Massive Attack" }, Late { kind: "album", id: "eclipse:shop:A", name: "Mezzanine", by: "Massive Attack" }] }))
+    does(mut a, .Do(.Search))
+    let shown = a.recents()
+    assert shown.len() == 2 && shown[0].0 == 0 && shown[1].0 == 1
+    a.unrecent(0)
+    assert [x.id.clone() for x in a.kept.lately] == ["youtube:A"]
+}

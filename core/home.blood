@@ -499,7 +499,7 @@ fn App.play_tile(mut a: App, k: u64) {
             a.play_artist(bloodbeat.sources.Artist { id: "", name })
         }
         .Saved => {
-            let songs = [a.places.lookup(s.id) ?? GONE for s in a.kept.songs]
+            let songs = a.saved_once.clone()
             a.play_held(move songs, "Saved songs", .None)
         }
         .Dir(x) => a.play_dir(x)
