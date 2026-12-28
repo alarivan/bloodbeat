@@ -661,6 +661,18 @@ test "an artist's page has the top songs, his own apart, and the records he has 
     assert a.questions.get_view(asked(a, "deezer", "album")) is .Some(q) && q.text == "deezer:1"
 }
 
+test "an artist keeps dated and undated albums of one title in either source order" {
+    for years in [[1991u64, 0, 1994], [0u64, 1994, 1991]] {
+        let a = holding([own(1, "One", "Seal", 180_000)])?
+        a.go(.Artist("Seal"))
+        let records = [bloodbeat.sources.Album { id: "deezer:${i + 1}", title: "Seal", artist: "Seal", year: years[i] } for i in 0..years.len()]
+        answer(mut a, asked(a, "deezer", "works"), bloodbeat.sources.Found { albums: move records })
+        does(mut a, .Piece(.Albums))
+        let p = a.pages[1]
+        assert [p.albums[k].year for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))] == [1994u64, 1991, 0]
+    }
+}
+
 test "an album at a source has his own copy in its track's place, before it answers too" {
     let song = own(1, "Jóga", "Björk", 180_000)
     song.record = "Homogenic"

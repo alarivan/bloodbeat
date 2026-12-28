@@ -161,7 +161,7 @@ fn App.shelf_rows(a: App, mut p: Page, s: Shelf) {
 fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.Album>) -> (Vec<Tile>, Vec<Tile>, Vec<u64>) {
     let seen: Set<str> = Set.new()
     let found = a.finds_named()
-    // As written and with the year: two of one name from different years are two records.
+    // As written and with the year: a missing year does not identify a dated edition.
     let written: Set<str> = Set.new()
     let dated: Set<str> = Set.new()
     for x in all {
@@ -169,10 +169,11 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
         if !((found || !catalogue_id(x.id)) && (a.opens("album", x.id) || a.kept.albums.any({ y => y.id == x.id }))) { continue }
         let kind = if x.kind == .Single { "s" } else { "a" }
         let named = "$kind${name_word(x.title)}"
-        let other = x.year > 0 && written.contains(named) && !dated.contains("$named\t${x.year}")
+        let edition = "$named\t${x.year}"
+        let other = written.contains(named) && !dated.contains(edition)
         if seen.insert("$kind${title_key(x.title)}") || other {
             p.albums.push(x.clone())
-            let _ = dated.insert("$named\t${x.year}")
+            let _ = dated.insert(move edition)
             let _ = written.insert(move named)
         }
     }

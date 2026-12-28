@@ -356,7 +356,7 @@ fn found_thing(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: Look)
         }
         .FarAlbum(x) => {
             let y = p.albums.view_of()[x]
-            Card { cover: y.cover.clone(), sort: .Album, name: y.title.clone(), under: if y.artist.is_empty() { "Album" } else { y.artist.clone() }, who: if y.artist.is_empty() { .None } else { .Some(.Who(.Tile(k))) }, phone: phone_id(y.id), tap: .Tile(k), held: y.id.clone() }
+            Card { cover: y.cover.clone(), sort: .Album, name: y.title.clone(), under: if y.artist.is_empty() { "Album" } else { y.artist.clone() }, who: if y.artist.is_empty() { .None } else { .Some(.Who(.Tile(k))) }, phone: a.album_on_phone(y.id), tap: .Tile(k), held: y.id.clone() }
         }
         .FarList(x) => {
             let y = p.lists.view_of()[x]

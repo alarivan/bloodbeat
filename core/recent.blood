@@ -120,7 +120,7 @@ fn recent_row(a: App, mut v: ui.View<Msg>, r: u64, at: u64, song: u64, look: Loo
     // A playlist's `by` is whoever made it, not an artist with a page.
     let artist_by = !x.by.is_empty() && (x.kind == "album" || x.kind == "song")
     let phone = if x.kind == "song" { song != GONE && phone_id(a.tracks[song].id) }
-        else if x.kind == "album" { phone_id(x.id) }
+        else if x.kind == "album" { a.album_on_phone(x.id) }
         else { x.kind == "artist" && x.id.is_empty() && a.on_phone(x.name) }
     let under: str = if x.kind == "artist" || x.by.is_empty() { said_sort(sort).0 } else { x.by.clone() }
     let held: str = if x.kind == "artist" { "artist:${x.name}" } else if x.kind == "song" { "" } else { x.id.clone() }

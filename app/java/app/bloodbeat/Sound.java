@@ -7,8 +7,10 @@ import android.net.Uri;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.PlaybackException;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSourceException;
 import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
@@ -66,13 +68,19 @@ final class Sound {
 
     private Sound() {}
 
-    static final class Failure extends IOException {
-        final boolean offline, noStream;
+    static final class Failure extends DataSourceException {
+        final boolean noStream;
 
         Failure(boolean offline, boolean noStream) {
-            super(offline ? "No network for audio" : noStream ? "No stream for song" : "Audio could not be opened");
-            this.offline = offline;
+            super(offline ? "No network for audio" : noStream ? "No stream for song" : "Audio could not be opened",
+                    offline ? PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED : PlaybackException.ERROR_CODE_IO_UNSPECIFIED);
             this.noStream = noStream;
+        }
+
+        Failure(IOException error) {
+            // Keep the reason, not the URL, headers or raw exception that the player would log.
+            super("Audio I/O failed", error instanceof DataSourceException data ? data.reason : PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED);
+            noStream = false;
         }
     }
 
@@ -304,9 +312,10 @@ final class Sound {
             } catch (Http.Refused e) {
                 // The addon sent the phone where it may not go: that is no sound, and asking again changes nothing.
                 throw new Failure(false, true);
-            } catch (IOException | IllegalArgumentException e) {
-                // No answer at all: most likely there is no net.
-                throw new Failure(true, false);
+            } catch (IOException e) {
+                throw new Failure(e);
+            } catch (IllegalArgumentException e) {
+                throw new Failure(false, false);
             }
             long total = total();
             long had = ContentMetadata.getContentLength(cache(app).getContentMetadata(id));
@@ -339,7 +348,7 @@ final class Sound {
             try {
                 got = from.read(bytes, at, length);
             } catch (IOException e) {
-                throw new Failure(true, false);
+                throw new Failure(e);
             }
             if (pieces && got != C.RESULT_END_OF_INPUT) {
                 done += got;
@@ -353,7 +362,7 @@ final class Sound {
             try {
                 from.close();
             } catch (IOException e) {
-                throw new Failure(true, false);
+                throw new Failure(e);
             }
         }
 

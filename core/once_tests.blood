@@ -320,13 +320,18 @@ test "a saved album hides no file of the phone that its page would not have" {
     }
 }
 
-test "holding a saved album whose files are all on the phone plays them at once, its source off or not" {
-    let a = holding([on_record_of(1, "One", "A", "X"), on_record_of(2, "Two", "A", "X")])?
-    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, albums: [saved_album("youtube:M", "X", "A")] }))
-    does(mut a, .Part(.Albums))
-    let p = a.pages.view_of()[top(a)]
-    for k in 0..p.tiles.len() { if p.tiles[k] is .FarAlbum(_) { a.play_tile(k); break } }
-    assert a.queue == ["phone:1", "phone:2"]
+test "holding a covered saved album queues only phone files, even with a saved online song first" {
+    for youtube in [false, true] {
+        let a = holding([on_record_of(1, "Teardrop", "Massive Attack", "Mezzanine"), on_record_of(2, "Inertia Creeps", "Massive Attack", "Mezzanine")])?
+        let angel = far("youtube:angel", "Angel", "Massive Attack", 360_000)
+        angel.album = "youtube:M"
+        angel.record = "Mezzanine"
+        let _ = a.recall(std.json.encode<Kept>(Kept { youtube, songs: [move angel], albums: [saved_album("youtube:M", "Mezzanine", "Massive Attack")] }))
+        assert named(a, a.songs_on("Mezzanine", "Massive Attack"))[0] == "youtube:angel"
+        does(mut a, .Part(.Albums))
+        a.play_tile(tile_of(a, .FarAlbum(0)))
+        assert a.queue == ["phone:1", "phone:2"] && a.at == 0 && !a.waits
+    }
 }
 
 test "a record of the phone does not hide either of two a source has under its name" {
@@ -358,16 +363,17 @@ test "a single opened without knowing it is one is saved as one once its source 
 }
 
 test "with several copies of a file on the phone the card offers each once, then the sources" {
-    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000), own(2, "Teardrop", "Massive Attack", 330_000), own(3, "Teardrop", "Massive Attack", 330_000)])?
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000), own(2, "Teardrop", "Massive Attack", 330_000), own(3, "Teardrop", "Massive Attack", 330_000), own(4, "Hunter", "Björk", 250_000)])?
     for i in 1..3 { a.tracks[i].record = a.tracks[0].record.clone() }
     let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true }))
-    a.start([a.places.lookup("phone:1") ?? GONE], 0)
+    a.start([a.places.lookup("phone:1") ?? GONE, a.places.lookup("phone:4") ?? GONE], 0)
     let offered: Vec<str> = []
     for _n in 0..3 {
         a.silent(a.queue[0])
         assert a.undo is .Some(u) && u.other is .Some(o)
         offered.push(if a.undo is .Some(u) && u.other is .Some(o) { "${o.says} ${o.copy}" } else { "" })
         does(mut a, .Offered)
+        assert a.at == 0 && a.queue.len() == 2 && a.queue[1] == "phone:4"
     }
     assert offered == ["another file phone:2", "another file phone:3", "YouTube Music phone:3"]
 }

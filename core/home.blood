@@ -529,6 +529,8 @@ fn App.play_found_album(mut a: App, y: bloodbeat.sources.Album) {
     // Every file of it is on the phone: they play at once, whether or not its source answers.
     if a.covering.contains(y.id) {
         let songs = a.songs_on(y.title, y.artist)
+        let phone = a.phone_count
+        songs.retain({ i => i < phone })
         if !a.shelves.contains(y.id) { a.shelves.insert(y.id.clone(), album_shelf(y)) }
         let from = a.list_played(.Far(y.id.clone()))
         return a.play_held(move songs, y.title, move from)

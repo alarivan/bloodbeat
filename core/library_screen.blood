@@ -22,8 +22,8 @@ fn App.thing_name(a: App, p: Page, t: Tile) -> str {
 fn App.thing_under(a: App, p: Page, t: Tile, short: bool) -> (str, bool, str) {
     let (kind, more, phone): (str, str, bool) = match t {
         .List(x) => ("Playlist", count(a.kept.lists[x].songs.len(), "song"), false)
-        .Album(x) => ("Album", a.albums[x].artist.clone(), phone_id(a.albums[x].id))
-        .FarAlbum(x) => ("Album", p.albums[x].artist.clone(), phone_id(p.albums[x].id) || a.covering.contains(p.albums[x].id))
+        .Album(x) => ("Album", a.albums[x].artist.clone(), a.album_on_phone(a.albums[x].id))
+        .FarAlbum(x) => ("Album", p.albums[x].artist.clone(), a.album_on_phone(p.albums[x].id))
         .FarList(x) => ("Playlist", p.lists[x].by.clone(), false)
         .Artist(_) | .FarArtist(_) => ("Artist", "", false)
         .Saved => ("Saved songs", count(a.saved_once.len(), "song"), false)

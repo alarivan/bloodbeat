@@ -361,6 +361,9 @@ fn App.covers(mut a: App, phones: Map<str, (Vec<str>, Vec<u64>)>) {
     }
 }
 
+/// A phone album or a saved album that stands for the phone's copy.
+fn App.album_on_phone(a: App, id: str) -> bool { phone_id(id) || a.covering.contains(id) }
+
 /// The song that stands for the one at `i`: itself where nothing else does.
 fn App.stands(a: App, i: u64) -> u64 {
     // One's own songs were looked through as the library was gathered.

@@ -156,8 +156,9 @@ single, a live or remixed take) or artist, from whatever source; two of one name
 row beside a third of the name. Where in doubt, two: two numbers of one record; songs under 90 s unless their lengths are within
 2 s; a song without a length where songs of its name have different lengths; anything by "Unknown Artist" or "Various Artists";
 names of nothing but signs that differ. A saved album of the name of one on the phone stands for it where every file of that
-record is on its page, in its track's place, with Saved there to take it out; held, it plays the files at once. Where a file
-would not be there, both stand. On an artist's page two records of one name are two where their years differ.
+record is on its page, in its track's place, with Saved there to take it out. It has the phone sign in Library, Home, Search
+and Recent; held, it plays and queues only those files, even if other songs from the album were saved online. Where a file
+would not be there, both stand. On an artist's page two records of one name stay separate where their years differ or only one is dated.
 Songs, Saved songs and Recent show one row for it too. It reads Saved while any copy is saved, and taking it out takes every
 saved copy, which one Undo returns. An album's own page keeps every file. An artist's page has each popular song and each album once; a deluxe edition is its
 own album. A record there is the phone's only where the titles are the same edition.
@@ -260,7 +261,7 @@ A song's own sheet also has Remove; held and moved, it changes place, and Order 
 - **Asked by itself** for an online song: TorBox (with a key), then the song's own source. YouTube by the song's names, addons
   that find it, and another source's copy are asked only at a press. A song from a catalogue (Deezer) has no source of its own:
   there the first that has it plays, and the player names it. A TorBox file that will not play gives way to the song's own
-  source by itself, as that is the order.
+  source by itself, as that is the order. A failed or timed-out connection stops playback without passing over TorBox on retry.
 - A song that will not play stops there: no other is started or asked for, and the card says "Could not play …". Play tries the
   same song again. Where there is another way to it the card has **Play from** and the source's name, one press, and stands ten
   seconds; if that does not play either, it offers the next.
