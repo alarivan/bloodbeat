@@ -1,0 +1,47 @@
+/// What is one thing though it came from several places: the one rule for a song, an album and an artist. Where it is in
+/// doubt they are two, since a wrong join hides music and a repeat does not.
+namespace bloodbeat.core
+
+/// A title as it is compared: a remaster or guest note aside, without case, accents, spaces or punctuation.
+fn title_key(title: str) -> str { sound_word(bloodbeat.sources.lrclib.titled(title)) }
+
+/// The first artist a text names, compared the same way.
+fn artist_key(artist: str) -> str { sound_word(bloodbeat.sources.lrclib.plain(bloodbeat.sources.deezer.lead(artist))).replace(" ", "") }
+
+/// Whether a title says more than the song's name: an edition, a version, a guest.
+fn noted(title: str) -> bool { title.contains("(") || title.contains("[") || title.contains(" - ") }
+
+/// The label's code decides where both have one. Else one artist and one title, and lengths that agree; with a length
+/// unknown, only where neither title says more than the name.
+fn same_song(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {
+    if !a.isrc.is_empty() && !b.isrc.is_empty() { return a.isrc == b.isrc }
+    let who = artist_key(a.artist)
+    if who.is_empty() || who != artist_key(b.artist) || title_key(a.title) != title_key(b.title) { return false }
+    if a.ms > 0 && b.ms > 0 { bloodbeat.sources.deezer.near(a.ms, b.ms) } else { !noted(a.title) && !noted(b.title) }
+}
+
+/// One artist and one title of the same edition.
+fn same_names(title: str, artist: str, x: bloodbeat.sources.Album) -> bool {
+    artist_key(artist) == artist_key(x.artist) && title_key(title) == title_key(x.title)
+}
+
+/// Two records of sources: a single is not the album of its name.
+fn same_album(a: bloodbeat.sources.Album, b: bloodbeat.sources.Album) -> bool { a.kind == b.kind && same_names(a.title, a.artist, b) }
+
+/// Whether a source's record is the one the phone has `files` of. The phone does not say what a single is.
+fn phone_album(x: bloodbeat.sources.Album, title: str, artist: str, files: u64) -> bool {
+    same_names(title, artist, x) && !(x.kind == .Single && files >= 4)
+}
+
+/// Whose an id is: the source, of an addon the addon.
+fn source_of(id: str) -> str {
+    if bloodbeat.sources.eclipse.parts(id) is .Some((addon, _)) { return "eclipse:$addon" }
+    id.split(":")[0].clone()
+}
+
+/// One name, unless one source has both under two ids. Which of those a third belongs to cannot be told by name: the
+/// grouping leaves it apart.
+fn same_act(a: bloodbeat.sources.Artist, b: bloodbeat.sources.Artist) -> bool {
+    if a.id != b.id && !a.id.is_empty() && !b.id.is_empty() && source_of(a.id) == source_of(b.id) { return false }
+    sound_word(bloodbeat.sources.lrclib.plain(a.name)) == sound_word(bloodbeat.sources.lrclib.plain(b.name))
+}
