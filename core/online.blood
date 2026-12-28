@@ -2,7 +2,6 @@
 namespace bloodbeat.core
 
 const TYPE_NS: u64 = 250_000_000
-const NEAR_MS: u64 = 5000
 
 /// One source's search results, in the order the sources were asked.
 struct SearchBatch {
@@ -205,26 +204,58 @@ fn name_fit(folded: str, query: str, words: [str]) -> u64 {
     2
 }
 
+/// What of one's own fits the words, the phone's first: what stands for a thing that is also saved from a source.
 fn App.own_hits(a: App, words: [str]) -> bloodbeat.sources.Found {
     let found = bloodbeat.sources.Found {}
-    for i in a.in_library {
-        if word_fit(a.search_words[i], words) { found.songs.push(a.tracks.view_of()[i].clone()) }
-    }
-    for x in a.kept.albums {
-        if word_fit(sound_word("${x.title} ${x.artist}"), words) { found.albums.push(x.clone()) }
+    for phones in [true, false] {
+        for i in a.in_library {
+            if phone_id(a.tracks[i].id) == phones && word_fit(a.search_words[i], words) { found.songs.push(a.tracks.view_of()[i].clone()) }
+        }
     }
     for x in a.albums {
-        if x.id.is_empty() || a.kept.albums.any({ y => y.id == x.id }) || !word_fit(sound_word("${x.title} ${x.artist}"), words) { continue }
+        if x.id.is_empty() || !word_fit(sound_word("${x.title} ${x.artist}"), words) { continue }
         found.albums.push(bloodbeat.sources.Album { id: x.id.clone(), title: x.title.clone(), artist: x.artist.clone(), cover: x.cover.clone(), year: x.year })
     }
-    for x in a.kept.artists { if word_fit(sound_word(x.name), words) { found.artists.push(x.clone()) } }
+    for x in a.kept.albums {
+        if word_fit(sound_word("${x.title} ${x.artist}"), words) && !a.has_record(found.albums, x) { found.albums.push(x.clone()) }
+    }
     for x in a.artists {
         if word_fit(sound_word(x.name), words) {
             // Phone artists have no source id; their names open the local page.
             found.artists.push(bloodbeat.sources.Artist { id: "", name: x.name.clone(), cover: a.albums[x.albums[0]].cover.clone() })
         }
     }
+    for x in a.kept.artists { if word_fit(sound_word(x.name), words) { found.artists.push(x.clone()) } }
     found
+}
+
+/// Whether `x` stands among `them` already: by its id, as a record the phone has, or as another source's.
+fn App.has_record(a: App, them: [bloodbeat.sources.Album], x: bloodbeat.sources.Album) -> bool {
+    for y in them {
+        if y.id == x.id { return true }
+        if !phone_id(y.id) {
+            if same_album(y, x) { return true }
+            continue
+        }
+        let files: u64 = 0
+        for own in a.albums { if own.id == y.id { files = own.songs.len() } }
+        if phone_album(x, y.title, y.artist, files) { return true }
+    }
+    false
+}
+
+/// One row for each artist. The phone's, whose id is empty, stand for a source's of the same name, unless that source has
+/// two of the name: which is meant cannot be told.
+fn one_of_each(them: [bloodbeat.sources.Artist]) -> Vec<bloodbeat.sources.Artist> {
+    let out: Vec<bloodbeat.sources.Artist> = []
+    for x in them {
+        if x.id.is_empty() { out.push(x.clone()); continue }
+        if out.any({ y => y.id == x.id }) { continue }
+        let twin = them.any({ y => !y.id.is_empty() && y.id != x.id && source_of(y.id) == source_of(x.id) && same_name(x.name, y.name) })
+        // Beside a twin no row stands for it: neither the phone's nor another source's.
+        if twin || !out.any({ y => same_act(y, x) }) { out.push(x.clone()) }
+    }
+    out
 }
 
 fn App.clear_search(mut a: App) {
@@ -335,29 +366,21 @@ fn append_hits(mut to: bloodbeat.sources.Found, from: bloodbeat.sources.Found) {
     for x in from.lists { to.lists.push(x.clone()) }
 }
 
-/// Equal recording numbers win; otherwise the names and length must agree.
-fn recordings(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {
-    if !a.isrc.is_empty() && !b.isrc.is_empty() { return a.isrc == b.isrc }
-    a.ms == 0 || b.ms == 0 || std.num.max<u64>(a.ms, b.ms) - std.num.min<u64>(a.ms, b.ms) <= NEAR_MS
-}
-
 /// Adds what of `songs` is not there yet. `folded` has each one's title and artist as they are compared.
 fn merge_songs(mut out: Vec<bloodbeat.sources.Song>, mut folded: Vec<(str, str)>, mut ids: Set<str>, mut codes: Set<str>, mut names: Map<str, Vec<u64>>, songs: Vec<bloodbeat.sources.Song>) {
     for s in songs {
         if s.id.is_empty() || !ids.insert(s.id.clone()) || (!s.isrc.is_empty() && codes.contains(s.isrc)) { continue }
-        let title = sound_word(s.title)
-        let artist = sound_word(s.artist)
-        let name = name_key(title, artist)
+        let name = name_key(title_key(s.title), artist_key(s.artist))
         let same = false
         if names.get_view(name) is .Some(at) {
-            for k in 0..at.len() { if recordings(s, out.view_of()[at[k]]) { same = true; break } }
+            for k in 0..at.len() { if same_song(s, out.view_of()[at[k]]) { same = true; break } }
         }
         if same { continue }
         if !s.isrc.is_empty() { let _ = codes.insert(s.isrc.clone()) }
         let at = names.remove(name) ?? []
         at.push(out.len())
         names.insert(move name, move at)
-        folded.push((move title, move artist))
+        folded.push((sound_word(s.title), sound_word(s.artist)))
         out.push(s.clone())
     }
 }
@@ -378,16 +401,17 @@ fn App.merge_hits(mut a: App, more: bool) {
     // What stands already is not given up for another source's copy of it that comes later.
     if more { merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, a.hits.songs) }
     out.albums = own.albums.clone()
-    out.artists = own.artists.clone()
+    let artists = own.artists.clone()
     for batch in a.batches {
         // Of one that is off, only what another that is on can play or open.
         let on = a.batch_on(batch)
         if on && !batch.more.is_empty() && out.more.is_empty() { out.more = batch.more.clone() }
         merge_songs(mut out.songs, mut folded, mut ids, mut codes, mut names, [s.clone() for s in batch.found.songs if on || (a.places.lookup(s.id) is .Some(i) && a.playable(i))])
-        for x in batch.found.albums { if (on || a.opens("album", x.id)) && !out.albums.any({ y => y.id == x.id }) { out.albums.push(x.clone()) } }
-        for x in batch.found.artists { if (on || (!x.id.is_empty() && a.opens("artist", x.id))) && !out.artists.any({ y => y.id == x.id }) { out.artists.push(x.clone()) } }
+        for x in batch.found.albums { if (on || a.opens("album", x.id)) && !a.has_record(out.albums, x) { out.albums.push(x.clone()) } }
+        for x in batch.found.artists { if on || (!x.id.is_empty() && a.opens("artist", x.id)) { artists.push(x.clone()) } }
         for x in batch.found.lists { if (on || a.opens("list", x.id)) && !out.lists.any({ y => y.id == x.id }) { out.lists.push(x.clone()) } }
     }
+    out.artists = one_of_each(artists)
     a.hits = move out
     a.rank(folded, old, more)
 }

@@ -43,5 +43,7 @@ fn source_of(id: str) -> str {
 /// grouping leaves it apart.
 fn same_act(a: bloodbeat.sources.Artist, b: bloodbeat.sources.Artist) -> bool {
     if a.id != b.id && !a.id.is_empty() && !b.id.is_empty() && source_of(a.id) == source_of(b.id) { return false }
-    sound_word(bloodbeat.sources.lrclib.plain(a.name)) == sound_word(bloodbeat.sources.lrclib.plain(b.name))
+    same_name(a.name, b.name)
 }
+
+fn same_name(a: str, b: str) -> bool { sound_word(bloodbeat.sources.lrclib.plain(a)) == sound_word(bloodbeat.sources.lrclib.plain(b)) }
