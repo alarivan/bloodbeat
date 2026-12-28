@@ -339,8 +339,9 @@ final class Podcasts {
                 long ms = known != null && known.stamp.equals(e.stamp) ? known.ms : 0;
                 long mark = mark(app, e.id, sizes.get(e.id));
                 times.put(e.id, ms);
+                long changed = Long.parseLong(e.stamp.substring(0, e.stamp.indexOf(' ')));
                 list.put(new JSONObject().put("id", e.id).put("title", e.title).put("dir", e.dir).put("ms", ms)
-                        .put("at", Math.max(0, mark)).put("heard", mark == Rules.HEARD));
+                        .put("at", Math.max(0, mark)).put("heard", mark == Rules.HEARD).put("added", Math.max(0, changed / 1000)));
                 found.put(e.id, new MediaItem.Builder().setMediaId(e.id).setUri(uri(of, e.id))
                         .setMediaMetadata(new MediaMetadata.Builder().setTitle(e.title).setArtist(names.getOrDefault(e.dir, folder)).build()).build());
             }

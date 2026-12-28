@@ -293,8 +293,8 @@ fn App.ordered(a: App, p: Page, move them: Vec<Tile>) -> Vec<Tile> {
                 (a.artists[x].name.clone(), dated(latest, undated))
             }
             .FarArtist(x) => (p.artists[x].name.clone(), dated(p.artists[x].added, undated))
-            .Dir(x) => (a.casts.dirs[x].name.clone(), 0)
-            .Episode(x) => (a.casts.episodes[x].title.clone(), 0)
+            .Dir(x) => (a.casts.dirs[x].name.clone(), a.casts.dirs[x].added)
+            .Episode(x) => (a.casts.episodes[x].title.clone(), a.casts.episodes[x].added)
             _ => ("", 0)
         }
         let at = if a.tile_late(p, t) is .Some(x) { started.lookup(late_key(x)) ?? std.u64.MAX } else { std.u64.MAX }

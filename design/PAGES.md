@@ -111,8 +111,8 @@ Android made the screen anew. The eight before them are under
 stand the catalogs of the addons that are on, one part each in the addons' order, with the addon's name beside the catalog's,
 folded until they are opened.
 - **Started** is what he began himself and then sounded: an album (from its page, with Play, Shuffle or a song), a playlist, an
-  artist. A single song from Search or Songs starts nothing. Podcasts never. What 0.7 beta 3 and before wrote (every song's album
-  and artist) loads and stands as started.
+  artist. A single song from Search or Songs starts nothing. Podcasts never stand on Home. What 0.7 beta 3 and before wrote
+  (every song's album and artist) loads and stands as started.
 - **Nothing reorders while Home is looked at;** what was started meanwhile stands first when it is come to again.
 - **Holding** an album or a playlist plays it, an artist his songs on the phone, else his top songs. A source's album is fetched
   whole, also where some of its songs are saved. What has to be fetched first leaves what plays alone until it comes, with Search's
@@ -206,6 +206,8 @@ at once: a folder of episodes plays the one last heard part of, else the first n
   are kept, and the one chosen is ticked. **Nothing reorders while Library is looked at;** what was started meanwhile stands first
   when it is come to again. A saved album or artist is added the day it is saved; what was saved before that was written down
   stands after what the last month added, the last saved first. By name, Ё is Е.
+- **A podcast's top folder** counts as started when an episode in it sounds, and rises in Lately played. It is added on the
+  date of its newest file, as an episode of its own list is on its file's.
 - Where there is nothing, the page says why, with a button to choose the folder and one for a new playlist.
 Songs has a place of its own, in parts by when they came: Saved, Added this week, Earlier this month, Before that. What was saved
 last comes first, the phone's songs go by name. Where all came at one time there are no parts.

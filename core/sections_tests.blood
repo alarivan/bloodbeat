@@ -650,3 +650,37 @@ test "covers of Library mark what plays, and an episode of its own list is marke
     a.playing = a.places.lookup("cast:x.mp3")
     assert a.tile_plays(a.pages.view_of()[0], .Episode(0))
 }
+
+test "a podcast folder rises in Library once an episode in it sounds, and Home's grid has no place for it" {
+    let a = holding(made(3, 1))?
+    hears_of(mut a, Podcasts { folder: "Talks", dirs: [Dir { id: "Show", name: "Show" }, Dir { id: "S1", name: "Season 1", within: "Show" }], episodes: [episode("Show/S1/a.mp3", "a", "S1")] })?
+    assert library(a)[0] != "Show"
+    a.nothing_kept()
+    a.turn_home()
+    let grid = a.pages[0].tiles.len()
+    a.playing = .Some(a.places.lookup("cast:Show/S1/a.mp3") ?? 0)
+    a.queue = ["cast:Show/S1/a.mp3"]
+    a.now(Now { id: "cast:Show/S1/a.mp3", at: 0, ms: 0, length: 1000, on: true, last: true })
+    does(mut a, .Part(.All))
+    assert library(a)[0] == "Show"
+    a.turn_home()
+    assert a.pages[0].tiles.len() == grid
+    // It is written down and read again.
+    let b = holding(made(3, 1))?
+    assert b.recall(a.written())
+    assert b.kept.played.len() == 1
+}
+
+test "Lately added has a podcast folder by its newest file, also one below it" {
+    let a = holding(made(3, 1))?
+    for t in mut a.tracks { t.added = 1000 + t.added }
+    a.today = 10_000_000
+    let old = episode("Show/a.mp3", "a", "Show")
+    old.added = 1
+    let new = episode("Show/S1/b.mp3", "b", "S1")
+    new.added = 9_000_000
+    hears_of(mut a, Podcasts { folder: "Talks", dirs: [Dir { id: "Show", name: "Show" }, Dir { id: "S1", name: "Season 1", within: "Show" }], episodes: [old, new] })?
+    does(mut a, .Sorted(.Added))
+    does(mut a, .Part(.All))
+    assert library(a)[0] == "Show"
+}
