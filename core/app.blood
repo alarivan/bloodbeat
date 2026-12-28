@@ -1334,7 +1334,7 @@ impl ui.App<Msg> for App {
             .Shut => if a.open() { a.shut() }
             .Part(part) => a.turn_to(if a.top_place() is .Library && a.part == part && part != .Songs { .All } else { part })
             .Sort => if a.open() { a.shut() } else { a.moved_on(); a.sorting = true; a.fold.go(1.0, a.clock) }
-            .Sorted(order) => { a.kept.order = order; a.wishes.push(.Keep); a.shut(); a.lay(); a.to_top() }
+            .Sorted(order) => { a.kept.order = order; a.wishes.push(.Keep); a.shut(); a.see_played(); a.lay(); a.to_top() }
             .Covers(covers) => { a.kept.covers = covers; a.wishes.push(.Keep); a.shut(); a.lay(); a.to_top() }
             .Do(act) => a.act(act)
             .Named => a.named()

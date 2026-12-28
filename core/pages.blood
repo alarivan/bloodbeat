@@ -434,7 +434,12 @@ fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
     let from_end = old.list.offset() - offset
     // Search is read from its end, where the best is; scrolled away from it, the row at the top stays where it is.
     if !reset && fresh.place is .Search && from_end != 0 && a.hold_row(old, mut fresh, was.anchor, offset) { return }
-    // Home is read from its end too, where the grid stays put whatever opens or comes above it.
+    // Home is read from its end while its grid is in view, which stays put whatever opens or comes above it; further up,
+    // the part at the top does.
+    if !reset && fresh.place is .Home && !grid_in_view(old, from_end) {
+        if !a.hold_part(old, mut fresh, was.anchor, offset) { let _ = fresh.list.scroll_to(offset) }
+        return
+    }
     if reset || fresh.place is .Search | .Home {
         let _ = fresh.list.scroll_by(1.0e7)
         if !reset { let _ = fresh.list.scroll_to(fresh.list.offset() - from_end) }
@@ -591,7 +596,7 @@ fn App.reroom(mut a: App, foot: bool) {
     if end { let _ = p.list.scroll_by(1.0e7) }
     let from_end = p.list.offset() - at
     a.measure(mut p, a.room(p.place))
-    if end {
+    if end && !(p.place is .Home && !grid_in_view(p, from_end)) {
         let _ = p.list.scroll_by(1.0e7)
         let _ = p.list.scroll_to(p.list.offset() - from_end)
     } else { let _ = p.list.scroll_to(at) }

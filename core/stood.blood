@@ -23,6 +23,8 @@ struct Stop {
     whole: bool = false
     /// What a source's page is of, so that it can be asked for again.
     shelf: Option<Late> = .None
+    /// Home, with its grid in view.
+    end: bool = false
 }
 
 /// To be written down by the screen that goes.
@@ -37,7 +39,8 @@ pub fn App.stood(a: App) -> str {
         }
         let was = p.list.shown()
         let (row, into) = p.to ?? (was.anchor, ui.engine.height_units(-was.top))
-        out.pages.push(Stop { place: p.place.clone(), row, into, piece: p.piece, whole: p.whole, shelf: move shelf })
+        let end = p.place is .Home && grid_in_view(p, a.below(p))
+        out.pages.push(Stop { place: p.place.clone(), row, into, piece: p.piece, whole: p.whole, shelf: move shelf, end })
     }
     std.json.encode<Stood>(out)
 }
@@ -74,7 +77,8 @@ pub fn App.go_back(mut a: App) -> bool {
         }
         let n = a.pages.len() - 1
         // What it was of may be gone.
-        if a.pages[n].place != stop.place { continue }
+        // A Home that stood at its end is left where `go` put it, whatever fits now.
+        if a.pages[n].place != stop.place || stop.end { continue }
         if stop.place is .Search {
             // Read from its end, where the best is; the answers come again.
             a.query.set(s.query.clone(), s.query.len(), s.query.len())

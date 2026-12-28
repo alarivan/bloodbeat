@@ -106,9 +106,10 @@ A note whose head is a drop of blood, on Bloodypipe's water with its reflection.
 What was started last stands lowest, right over what plays, in a grid of eight cards, two across: a square picture flush at the
 card's edge (a circle for an artist) and the name beside it, on two lines where it needs them. Newest top left. A tap opens, a
 hold plays at once; over the one that plays stand bars, and its name has the cover's colour, also after the app was closed or
-Android made the screen anew. The eight before them are under
-**Earlier**, folded, over the grid; the grid does not fold and stays where it is, whatever comes or opens over it. Over Earlier
-stand the catalogs of the addons that are on, one part each in the addons' order, with the addon's name beside the catalog's,
+Android made the screen anew; only while one of the songs it was started with plays. The eight before them are under
+**Earlier**, folded, over the grid; the grid does not fold, and while it is in view it stays where it is, whatever comes or
+opens over it. Scrolled further up, what is read stays where it is. A screen made anew finds the grid at the end again. Over
+Earlier stand the catalogs of the addons that are on, one part each in the addons' order, with the addon's name beside the catalog's,
 folded until they are opened.
 - **Started** is what he began himself and then sounded: an album (from its page, with Play, Shuffle or a song), a playlist, an
   artist. A single song from Search or Songs starts nothing. Podcasts never stand on Home. What 0.7 beta 3 and before wrote
@@ -205,7 +206,7 @@ at once: a folder of episodes plays the one last heard part of, else the first n
   last), Lately added, By name; as a list or as covers, four across; and, lowest, New playlist. The order and the way of showing
   are kept, and the one chosen is ticked. **Nothing reorders while Library is looked at;** what was started meanwhile stands first
   when it is come to again. A saved album or artist is added the day it is saved; what was saved before that was written down
-  stands after what the last month added, the last saved first. By name, Ё is Е.
+  stands after what the last month added, the last saved first; a playlist without a date too. By name, Ё is Е.
 - **A podcast's top folder** counts as started when an episode in it sounds, and rises in Lately played. It is added on the
   date of its newest file, as an episode of its own list is on its file's.
 - Where there is nothing, the page says why, with a button to choose the folder and one for a new playlist.

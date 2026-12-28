@@ -68,6 +68,7 @@ fn App.sounds(mut a: App, now: Now) {
         let from = b.clone()
         a.begun = .None
         a.kept.going = .Some(from.clone())
+        a.kept.going_songs = a.queue.clone()
         let _ = a.note_played(move from)
         a.wishes.push(.Keep)
     }
@@ -133,11 +134,11 @@ fn App.tile_late(a: App, p: Page, t: Tile) -> Option<Late> {
     }
 }
 
-/// Whether what a tile stands for is what was started and now plays; an episode, whether it is what plays.
+/// Whether what a tile stands for was started and one of its songs now plays; an episode, whether it is what plays.
 fn App.tile_plays(a: App, p: Page, t: Tile) -> bool {
     let .Some(i) = a.playing else { return false }
     if t is .Episode(x) { return a.tracks[i].id == a.casts.episodes[x].id }
-    a.kept.going is .Some(x) && a.tile_late(p, t) is .Some(y) && one_tile(x, y)
+    a.kept.going is .Some(x) && a.tile_late(p, t) is .Some(y) && one_tile(x, y) && a.kept.going_songs.contains(a.tracks[i].id)
 }
 
 /// Home or Library is come to: what was played stands as it is now until it is left.
@@ -274,6 +275,38 @@ fn App.own_album(a: App, x: Late) -> Option<u64> {
         for i in 0..a.albums.len() { if a.albums[i].title == x.name && a.albums[i].artist == x.by { return .Some(i) } }
     }
     .None
+}
+
+/// Whether Home's grid is in view with `below` of the page still under the screen's foot: then Home is held at its end.
+fn grid_in_view(p: Page, below: i64) -> bool {
+    let grid: i64 = 0
+    for r in 0..p.rows.len() {
+        if p.rows[r] is .Cards(_) { grid += ui.engine.height_units(p.talls[r]) } else { grid = 0 }
+    }
+    below <= 0 || below < grid
+}
+
+/// How much of the page lies under the screen's foot.
+fn App.below(a: App, p: Page) -> i64 {
+    let below: i64 = 0 - ui.engine.height_units(a.room(p.place)) - p.list.offset()
+    for r in 0..p.rows.len() { below += ui.engine.height_units(p.talls[r]) }
+    below
+}
+
+/// Holds the part at the top of the screen where it is; false when the page has no part there.
+fn App.hold_part(_a: App, old: Page, mut fresh: Page, top: u64, offset: i64) -> bool {
+    let found: Option<u64> = .None
+    for i in 0..old.sects.len() { if old.sects[i].at <= top { found = .Some(i) } }
+    let .Some(i) = found else { return false }
+    for s in fresh.sects {
+        if s.id != old.sects[i].id { continue }
+        let y = offset
+        for r in 0..old.sects[i].at { y -= ui.engine.height_units(old.talls[r]) }
+        for r in 0..s.at { y += ui.engine.height_units(fresh.talls[r]) }
+        let _ = fresh.list.scroll_to(y)
+        return true
+    }
+    false
 }
 
 /// What Home shows of what was started, as tiles; what is not there now is left out.

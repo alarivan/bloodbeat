@@ -684,3 +684,22 @@ test "Lately added has a podcast folder by its newest file, also one below it" {
     does(mut a, .Part(.All))
     assert library(a)[0] == "Show"
 }
+
+test "a playlist without a date stands after the last weeks' too, not under all there is" {
+    let a = holding(made(3, 1))?
+    a.today = 100_000_000
+    for t in mut a.tracks { t.added = 1000 + t.added }
+    with_list(mut a, [0])
+    does(mut a, .Sorted(.Added))
+    does(mut a, .Part(.All))
+    assert library(a)[0] == "Mix"
+}
+
+test "choosing Lately played takes what was played by now" {
+    let a = holding(made(3, 1))?
+    does(mut a, .Sorted(.Name))
+    does(mut a, .Part(.All))
+    a.note_played(Late { kind: "album", id: "al0", name: "Record 0", by: "Artist 0" })
+    does(mut a, .Sorted(.Played))
+    assert library(a)[0] == "Record 0"
+}

@@ -602,3 +602,54 @@ test "what plays has its sign after the screen or the app is made anew" {
     let p = b.pages.view_of()[0]
     assert b.tile_plays(p, p.tiles[cards(b, "Albums")[0].1])
 }
+
+fn rolls(mut a: App) {
+    for _step in 0..30 {
+        a.clock += 30_000_000
+        let _ = a.tick(false)
+    }
+}
+
+test "with the grid out of sight, what opens leaves the part he reads where it is" {
+    let a = at_home(made(12, 1))?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, addons: [Source { addon: radio() }] }))
+    for i in 0..12 { start_album(mut a, i) }
+    a.fit(412.0, 440.0, 40.0, 20.0)
+    a.turn_home()
+    for part in ["Top", "Hits"] {
+        does(mut a, .Sect(part_of(a, part)))
+        rolls(mut a)
+    }
+    let _ = a.pages[0].list.scroll_to(0)
+    let at = row_top(a, 0)
+    does(mut a, .Sect(part_of(a, "New")))
+    rolls(mut a)
+    assert (row_top(a, 0) - at).abs() < 1.0
+}
+
+test "a Home that stood at its end stands there on a screen made anew, though it no longer fits" {
+    let a = at_home(made(12, 1))?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false }))
+    for i in 0..8 { start_album(mut a, i) }
+    a.turn_home()
+    let b = at_home(made(12, 1))?
+    let _ = b.recall(a.written())
+    b.fit(412.0, 300.0, 40.0, 20.0)
+    b.stand(a.stood())
+    assert b.go_back()
+    let back = grid_at(b)
+    b.turn_home()
+    assert (grid_at(b) - back).abs() < 1.0
+}
+
+test "the bars leave an album when another song than its own plays" {
+    let a = at_home(made(2, 2))?
+    start_album(mut a, 0)
+    a.turn_home()
+    let p = a.pages.view_of()[0]
+    let t = p.tiles[cards(a, "Albums")[0].1]
+    assert a.tile_plays(p, t)
+    let other = a.queue.contains("phone:2")
+    a.now(Now { id: if other { "phone:0" } else { "phone:2" }, at: 0, ms: 0, length: 1000, on: true, last: false })
+    assert !a.tile_plays(a.pages.view_of()[0], t)
+}

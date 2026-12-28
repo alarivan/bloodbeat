@@ -281,7 +281,7 @@ fn App.ordered(a: App, p: Page, move them: Vec<Tile>) -> Vec<Tile> {
     let undated = a.today.saturating_sub(MONTH_S)
     for t in them {
         let (name, added): (str, u64) = match t {
-            .List(x) => (a.kept.lists[x].name.clone(), a.kept.lists[x].added)
+            .List(x) => (a.kept.lists[x].name.clone(), dated(a.kept.lists[x].added, undated))
             .Album(x) => (a.albums[x].title.clone(), dated(a.albums[x].added, undated))
             .FarAlbum(x) => (p.albums[x].title.clone(), dated(p.albums[x].added, undated))
             .Artist(x) => {
@@ -444,9 +444,10 @@ fn App.fold_tap(mut a: App, i: u64) {
     if i >= a.pages[n].sects.len() { return }
     let (id, open) = (a.pages[n].sects[i].id.clone(), a.pages[n].sects[i].open)
     let to = !a.opened(id, open)
+    // With its grid in view Home holds on to its end: what opens over it goes up, out of the way of nothing.
+    let held = a.pages[n].place is .Home && grid_in_view(a.pages.view_of()[n], a.below(a.pages.view_of()[n]))
     a.unrolls([id.clone()], to)
-    // Home holds on to its grid at the end: what opens over it goes up, out of the way of nothing.
-    if !to || a.pages[n].place is .Home { return }
+    if !to || held { return }
     // What opens comes into view, but its own row stays.
     let p = a.pages.view_of()[n]
     for s in p.sects {
@@ -475,11 +476,13 @@ fn App.unrolls(mut a: App, move ids: Vec<str>, open: bool) {
 }
 
 /// Lays the pages anew, the one on top scrolled to `at`: what is over a part does not move with it, on Search neither.
-/// Home stays at its end, where `lay` puts it.
+/// A Home with its grid in view stays at its end, where `lay` puts it.
 fn App.relay(mut a: App, at: i64) {
+    let n = a.pages.len() - 1
+    let held = a.pages[n].place is .Home && grid_in_view(a.pages.view_of()[n], a.below(a.pages.view_of()[n]))
     a.lay()
     let n = a.pages.len() - 1
-    if !(a.pages[n].place is .Home) { let _ = a.pages[n].list.scroll_to(at) }
+    if !held { let _ = a.pages[n].list.scroll_to(at) }
 }
 
 /// The page's own parts, and those of them that stand open.
