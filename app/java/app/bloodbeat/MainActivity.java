@@ -1,8 +1,11 @@
 package app.bloodbeat;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Region;
 import android.net.Uri;
 import android.media.MediaRouter2;
@@ -53,8 +56,19 @@ public final class MainActivity extends Activity {
         Video.on(whole);
         this.whole = whole;
         setContentView(whole);
+        askForNotifications();
         // Once it is attached, and ahead of the first read of the music.
         screen.post(() -> Kept.read(getApplicationContext()));
+    }
+
+    private void askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        if (prefs.getBoolean("askedForNotifications", false)) return;
+        prefs.edit().putBoolean("askedForNotifications", true).apply();
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 0);
+        }
     }
 
     /** Read again each time it is shown: songs may have come or gone. */

@@ -348,7 +348,7 @@ final class Playback {
         return id.equals(stoodId) ? stoodLength : 0;
     }
 
-    /** Swiped away from the recent apps while nothing plays. */
+    /** Save the queue's place when the session ends. */
     static void end() {
         main.removeCallbacks(telling);
         if (main.hasCallbacks(keeping)) keepQueue();
