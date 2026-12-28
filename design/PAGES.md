@@ -100,7 +100,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   the place of its number, and its name in the page's colour. The bars move while it sounds and come to rest when it pauses.
   An album's numbers stand 4 from the edge in a column of 16, the names at 30; three figures widen it. Mirrored in the left hand.
 - **The line of progress** moves by itself with the song, at the player's speed, and stands while it is paused or waits. Frames are
-  asked for no more than 30 a second for it and the bars, and none when neither is seen.
+  asked for no more than 30 a second for it and the bars, only as often as the line moves where it moves alone, and none when
+  neither is seen.
 - **An artist's name opens the artist's page wherever it stands:** in the player, on what plays, in the lists, on albums and under
   their covers. Back returns. Where there are several, a sheet offers them. In a list the rest of the row still plays the song.
   Where the page has to be looked for at a source and he goes on to something else meanwhile, it does not open over that.

@@ -20,7 +20,7 @@ final class Phone {
             REFUSED = 10, KEYBOARD = 11, TODAY = 12;
     /** What it asks. */
     private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7, JUMP = 8, REPEAT = 9,
-            AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14, ASKED = 15;
+            AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14, ASKED = 15, WAIT = 16;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static volatile BloodView view;
     /** Kept after the screen is gone: what Blood still has to write must get written. */
@@ -144,6 +144,12 @@ final class Phone {
         // Not through the main thread: it has to stay ahead of what is written next.
         if (what == ASIDE) {
             Kept.aside(app);
+            return;
+        }
+        // Nor this: the view reads it as the event that says it returns.
+        if (what == WAIT) {
+            BloodView on = view;
+            if (on != null) on.slowWait(value);
             return;
         }
         main.post(() -> {

@@ -96,6 +96,8 @@ const ASK_PODCASTS: i32 = 13
 const VIDEO: i32 = 14
 /// `App.progress_stamp`, after the commands it stands for.
 const ASKED: i32 = 15
+/// `App.frame_wait`, before a frame that may wait is asked for.
+const WAIT: i32 = 16
 
 /// Added to `REQ_WANTS_FRAME`: the frame may wait, at most 30 a second. The host's `BLOOD_ANDROID_REQ_SLOW`.
 const REQ_SLOW: u32 = 128
@@ -330,9 +332,12 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
         let asked = p.surface.requests(if typing { 1 } else { 0 }, false)
         // Nothing but a song playing: its bars and line wait their turn, unless the screen itself has a frame due.
         let slow = if asked & ui.android.REQ_WANTS_FRAME == 0 { REQ_SLOW } else { 0 }
+        let busy = p.app.busy()
+        let plays = !busy && p.app.plays_on()
+        if plays && slow != 0 { Bridge.command(WAIT, p.app.frame_wait()) }
         asked | capture
             | (if p.app.deep() { ui.android.REQ_BACK } else { 0 })
-            | (if p.app.busy() { ui.android.REQ_WANTS_FRAME } else if p.app.plays_on() { ui.android.REQ_WANTS_FRAME | slow } else { 0 })
+            | (if busy { ui.android.REQ_WANTS_FRAME } else if plays { ui.android.REQ_WANTS_FRAME | slow } else { 0 })
     }
 }
 

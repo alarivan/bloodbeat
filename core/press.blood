@@ -5,6 +5,8 @@ namespace bloodbeat.core
 const PRESS_NS: u64 = 520_000_000
 /// About a frame.
 const FRAME_NS: u64 = 40_000_000
+/// The soonest a frame that may wait comes: the first after this many ms is 33 on, 30 a second.
+const FRAME_MS: u64 = 30
 
 /// Whether the queue was the page's, and of which `renewed`, queue length and playing song that was found.
 @derive(Copy)

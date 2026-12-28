@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Parcelable;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Choreographer;
 import android.view.DisplayCutout;
@@ -46,12 +47,17 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
     private static final int BLUR = 12, FOCUS = 13;
     private static final int EDGES = 257, PINCH = 259;
     private static final int FRAME = 1, SNAPSHOT = 4, DRAGGING = 16, BACK = 32, CAPTURE = 64;
-    // Bloodbeat's own, not in Blood 0.0.22: with FRAME, the frame may wait; at most 30 a second.
+    // Bloodbeat's own, not in Blood 0.0.22: with FRAME, the frame may wait as long as `wait` says.
     private static final int SLOW = 128;
-    /** Vsyncs come every 8 to 17 ms: the first after 30 ms is the one 33 ms on. */
-    private static final long SLOW_MS = 30;
-    /** The scheduled frame is a delayed one. */
+    private volatile long wait;
+    /** The scheduled frame is a delayed one, due at `due` of `SystemClock.uptimeMillis`. */
     private boolean slow;
+    private long due;
+
+    /** How long a frame flagged SLOW may wait, told while the event that asks for it is handled. */
+    public void slowWait(long ms) {
+        wait = ms;
+    }
     private static final int BEGAN = 2, CHANGED = 3, ENDED = 5, CANCELLED = 6;
     private static final int PRECISE = 1 << 22;
     private final Choreographer clock = Choreographer.getInstance();
@@ -489,7 +495,7 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
         }
         if ((flags & FRAME) != 0) post(() -> {
             if (worker != owner) return;
-            if ((flags & SLOW) != 0) schedule(SLOW_MS);
+            if ((flags & SLOW) != 0) schedule(wait);
             else requestFrame();
         });
         return flags;
@@ -527,12 +533,14 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
         schedule(0);
     }
 
-    /** A frame asked for at once takes the place of one that was to come later. */
+    /** A frame asked for sooner takes the place of one that was to come later. */
     private void schedule(long delay) {
-        if (!visible || !ready || inFlight || scheduled && !(slow && delay == 0)) return;
+        long at = delay == 0 ? 0 : SystemClock.uptimeMillis() + delay;
+        if (!visible || !ready || inFlight || scheduled && !(slow && at < due)) return;
         if (scheduled) clock.removeFrameCallback(frame);
         scheduled = true;
         slow = delay > 0;
+        due = at;
         if (slow) clock.postFrameCallbackDelayed(frame, delay);
         else clock.postFrameCallback(frame);
     }
@@ -577,7 +585,7 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
                 }
                 inFlight = false;
                 if (pending || moving || (flags & (FRAME | SLOW)) == FRAME) requestFrame();
-                else if ((flags & FRAME) != 0) schedule(SLOW_MS);
+                else if ((flags & FRAME) != 0) schedule(wait);
             });
         });
     }

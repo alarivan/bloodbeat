@@ -847,6 +847,19 @@ pub fn App.busy(a: App) -> bool {
 /// Whether nothing but a playing song asks for frames: its bars and its line, at most 30 a second.
 pub fn App.plays_on(a: App) -> bool { a.advancing() && (!a.aside(a.top_place()) || a.bars_shown()) }
 
+/// While `plays_on`: how long the next frame may wait, in ms, for nothing it shows to have changed. What happens
+/// meanwhile, the player's report among it, draws at once.
+pub fn App.frame_wait(a: App) -> u64 {
+    // Bars are to move 30 times a second.
+    if !a.reduced && a.bars_shown() { return FRAME_MS }
+    if a.length == 0 || !(a.speed > 0.0) { return 1_000 }
+    // Else it is the line alone, drawn anew as it gains half a dp.
+    let step = a.length.to_f64() / (a.width.to_f64() * 2.0)
+    let now = a.ms_now().to_f64()
+    let next = (std.f64.floor(now / step) + 1.0) * step
+    std.num.clamp<u64>(std.f64.ceil((next - now) / a.speed.to_f64()).to_u64() + 1, FRAME_MS, 1_000)
+}
+
 /// Whether bars that were drawn are on their way to rest.
 fn App.bars_settling(a: App) -> bool {
     !a.reduced && a.bars_stopped is .Some(t) && a.clock.saturating_sub(t) < BARS_SETTLE_NS + FRAME_NS && a.bars_shown()
