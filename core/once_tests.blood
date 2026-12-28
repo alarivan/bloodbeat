@@ -261,3 +261,16 @@ test "another file of the phone is a way too, and no way is without a name" {
     does(mut b, .Do(.From(0)))
     assert b.ways().all({ o => !o.says.is_empty() })
 }
+
+test "Add to list says a song is already there from another source, and a second press adds it" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, next: 2, lists: [Playlist { id: 1, name: "Mix", songs: [Entry { id: "youtube:t", title: "Teardrop", artist: "Massive Attack", ms: 331_000 }] }] }))
+    does(mut a, .Part(.Songs))
+    options(mut a, 0)
+    does(mut a, .Do(.AddTo))
+    later(mut a, 320)
+    does(mut a, .To(0))
+    assert a.kept.lists[0].songs.len() == 1 && a.picking is .Some(_) && a.warned == .Some(0)
+    does(mut a, .To(0))
+    assert a.kept.lists[0].songs.len() == 2 && a.picking is .None
+}

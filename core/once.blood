@@ -134,3 +134,16 @@ fn App.play_offered(mut a: App) {
     }
     a.play_other(at, move other)
 }
+
+/// Whether playlist `at` has one of `songs` already, as another source's copy of it. What he put there twice stays twice,
+/// so this is only said, once.
+fn App.has_copy(a: App, at: u64, songs: [u64]) -> bool {
+    for e in a.kept.lists[at].songs {
+        let j = a.find(e.clone())
+        if j == GONE { continue }
+        for i in songs {
+            if i != GONE && a.tracks[i].id != e.id && same_song(a.tracks.view_of()[i], a.tracks.view_of()[j]) { return true }
+        }
+    }
+    false
+}

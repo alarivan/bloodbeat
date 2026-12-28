@@ -154,6 +154,7 @@ fn App.let_go(mut a: App) {
     a.chosen = .None
     a.held = .None
     a.picking = .None
+    a.warned = .None
     // The pages were not laid anew while a name was typed.
     if a.naming is .Some(_) {
         a.naming = .None

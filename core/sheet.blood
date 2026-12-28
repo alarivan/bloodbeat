@@ -276,7 +276,7 @@ fn picking(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
             v.stack_ix(r, ui.Box { h: .Fixed(ITEM) }) { mut v =>
                 match p.tiles[r] {
                     .New => sheet_row(mut v, a.kept.left, "row", "New playlist", "", a.width, .To(r), false, look) { mut v => sign_in(mut v, .Plus, ICON_ROW, WHITE) }
-                    .List(x) => sheet_row(mut v, a.kept.left, "row", a.kept.lists[x].name, count(a.kept.lists[x].songs.len(), "song"), a.width, .To(r), false, look) { mut v =>
+                    .List(x) => sheet_row(mut v, a.kept.left, "row", a.kept.lists[x].name, if a.warned == .Some(x) { "Already there · press again to add" } else { count(a.kept.lists[x].songs.len(), "song") }, a.width, .To(r), false, look) { mut v =>
                         v.stack("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v => covers(a, mut v, .Row, a.list_covers(x), COVER, look) }
                     }
                     .FarArtist(x) => sheet_row(mut v, a.kept.left, "row", p.artists[x].name, "", a.width, .To(r), false, look) { mut v => round_cover(a, mut v, p.artists[x].cover, COVER, look) }
