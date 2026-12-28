@@ -255,7 +255,10 @@ test "a catalog that did not come says so, and Try again asks for it alone" {
     fails(mut a, row_asked(a, "catalog", "hits"), "offline")
     assert a.pages[0].sects[part_of(a, "Hits")].many == "not reached" && a.undo is .None
     folds(mut a, "Hits")
-    assert a.pages[0].rows.contains(Row.Unreached(1)) && a.pages[0].rows.contains(Row.Again(1))
+    let r = a.pages[0].sects[part_of(a, "Hits")].at + 1
+    // A long addon's name may wrap to three lines before Try again.
+    assert a.pages[0].rows[r] == Row.Unreached(1) && a.pages[0].talls[r] == 60.0
+    assert a.pages[0].rows[r + 1] == Row.Again(1)
     does(mut a, .Again(1))
     assert a.questions.len() == 1 && row_asked(a, "catalog", "hits") != std.u64.MAX
     assert a.pages[0].sects[part_of(a, "Hits")].many == "radio" && a.queue.is_empty()

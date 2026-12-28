@@ -324,8 +324,8 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .More(_) | .Longer(_) => KEY
         .Order => ROW
         // Home's words take up to three lines.
-        .Says => if p.place is .Home { 60.0 } else { ROW }
-        .Wait | .Empty | .Unreached(_) => ROW
+        .Says | .Unreached(_) => if p.place is .Home { 60.0 } else { ROW }
+        .Wait | .Empty => ROW
         .Press | .Find | .Again(_) => KEY + PAD
         .Set(_) | .Pick(_) => ITEM
     }

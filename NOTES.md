@@ -1,5 +1,5 @@
-- The menu at the bottom is see-through: the list runs on behind it, darker towards the foot
-- The menu is a little taller, 60 high
+- The menu at the bottom is evenly see-through: the list runs on behind it to the screen’s edge
+- The menu is a little taller, at 60 dp
 - One padding of 12 dp everywhere, measured to what is seen
 - What plays and the row above it are a little taller, and Library's filters and Search's field
 - Left, right and the gaps between blocks line up now

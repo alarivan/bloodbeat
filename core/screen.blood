@@ -231,7 +231,7 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Rail(i) => rail_row(a, mut v, p, r, i, look)
         .Song(i) => track_row(a, mut v, p, r, i, phones, look)
         .Empty => says_row(a, mut v, p, r, a.cast_says(), look)
-        .About(_) => about_row(a, mut v, p, r, look)
+        .About(tall) => about_row(a, mut v, p, r, tall.to_f32(), look)
         .Tiles { at, across } => tile_row(a, mut v, p, r, at, across, look)
         .Squares(across) => squares_row(a, mut v, p, r, across, look)
         .Word => word_row(a, mut v, p, r, look)
@@ -457,10 +457,11 @@ fn artist_line(mut v: ui.View<Msg>, name: str, phone: bool, w: f32, look: Look) 
 }
 
 /// What else is known of an album: read, not tapped.
-fn about_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
+fn about_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, tall: f32, look: Look) {
     let lines = a.about_lines(p.place)
     let text = ink(mut v, look.ink.soft, T_NAME, ui.FACE_REGULAR, .Left)
-    v.col_ix(r, ui.Box { gap: 4.0, pad: ui.Insets { left: SIDES, top: 2.0, right: SIDES, bottom: 12.0 }, style: look.row }) { mut v =>
+    // The scroll list and the paint behind the foot use the same reserved height.
+    v.col_ix(r, ui.Box { h: .Fixed(tall), gap: 4.0, pad: ui.Insets { left: SIDES, top: 2.0, right: SIDES, bottom: 12.0 }, style: look.row }) { mut v =>
         for i in 0..lines.len() { v.row_ix(i, ui.Box {}) { mut v => v.text_box("line", lines[i], .Fill, .Hug, text) } }
     }
 }
@@ -790,7 +791,7 @@ fn wait_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
 /// Why there is nothing here.
 fn says_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, says: str, look: Look) {
     let left = if within(p, r) is .Some(i) && p.sects[i].dir { inset(p.sects[i].deep + 1) } else { SIDES }
-    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, .Says)), align: .Center, pad: ui.Insets { left, top: 0.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
+    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), align: .Center, pad: ui.Insets { left, top: 0.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
         let style = ink(mut v, look.ink.soft, T_NAME, ui.FACE_REGULAR, .Left)
         v.text_box("says", says, .Fill, .Hug, style)
     }
