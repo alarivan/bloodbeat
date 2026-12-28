@@ -90,10 +90,16 @@ fn record_key(artist: str, title: str) -> str { "${artist_key(artist)}\t${title_
 /// What an artist is known by.
 fn name_word(name: str) -> str { key_of(bloodbeat.sources.lrclib.plain(name)) }
 
+/// A record's key can match a different source only if its artist is known.
+fn named_record_key(artist: str, title: str) -> Option<str> {
+    let who = artist_key(artist)
+    if who.is_empty() || nobody(who) { .None } else { .Some("$who\t${title_key(title)}") }
+}
+
 /// Two records of sources: a single is not the album of its name, and two of one name at one source are two.
 fn same_album(a: bloodbeat.sources.Album, b: bloodbeat.sources.Album) -> bool {
-    if twins(a, b) { return false }
-    a.kind == b.kind && !nobody(artist_key(a.artist)) && record_key(a.artist, a.title) == record_key(b.artist, b.title)
+    if twins(a, b) || a.kind != b.kind { return false }
+    named_record_key(a.artist, a.title) is .Some(key) && key == record_key(b.artist, b.title)
 }
 
 /// Two records one source has under one name: which of them another's copy is cannot be told.

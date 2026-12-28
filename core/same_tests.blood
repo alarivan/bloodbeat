@@ -49,6 +49,11 @@ test "which two albums are one" {
     assert !same_album(plain, record("Mezzanine (Karaoke Version)", "Massive Attack", .Album))
     assert !same_album(plain, record("Mezzanine", "Massive Attack", .Single))
     assert !same_album(plain, record("Mezzanine", "Another", .Album))
+    for who in ["Various Artists", "Unknown Artist", ""] {
+        let other = record("Greatest Hits", who, .Album)
+        other.id = "eclipse:shop:hits"
+        assert !same_album(record("Greatest Hits", who, .Album), other)
+    }
 }
 
 fn act(id: str, name: str) -> bloodbeat.sources.Artist { bloodbeat.sources.Artist { id: id.clone(), name: name.clone() } }

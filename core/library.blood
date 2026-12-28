@@ -285,7 +285,7 @@ fn App.gather(mut a: App) {
     }
     let records: Map<str, Vec<(str, bool)>> = Map.new()
     for x in a.kept.albums {
-        let key = record_key(x.artist, x.title)
+        let .Some(key) = named_record_key(x.artist, x.title) else { continue }
         let them = records.remove(key) ?? []
         them.push((source_of(x.id), x.kind == .Single))
         records.insert(move key, move them)

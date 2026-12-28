@@ -160,6 +160,24 @@ test "where a source has two of one name, each of that name has its row" {
 
 fn saved_album(id: str, title: str, artist: str) -> bloodbeat.sources.Album { bloodbeat.sources.Album { id: id.clone(), title: title.clone(), artist: artist.clone() } }
 
+test "saving and unsaving albums with no known artist leaves other sources alone" {
+    for who in ["Various Artists", "Unknown Artist", ""] {
+        let a = holding([])?
+        let first = saved_album("youtube:hits", "Greatest Hits", who)
+        let second = saved_album("eclipse:shop:hits", "Greatest Hits", who)
+        let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [first.clone()] }))
+        a.open_shelf(album_shelf(second))
+        assert !a.is_saved(.Album(second.id.clone()))
+        a.save(.Album(second.id.clone()))
+        does(mut a, .Do(.Search))
+        seek(mut a, "greatest hits")
+        assert found_rows(a, .Album) == 2
+        a.open_shelf(album_shelf(second))
+        a.save(.Album(second.id.clone()))
+        assert [x.id.clone() for x in a.kept.albums] == [first.id.clone()]
+    }
+}
+
 test "a saved album with a track on the phone stays in Library and Search, with the file in its place" {
     let song = own(1, "Teardrop", "Massive Attack", 330_000)
     song.record = "Mezzanine"

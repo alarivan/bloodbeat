@@ -1242,7 +1242,8 @@ fn App.saved_elsewhere(a: App, id: str) -> bool {
     let .Some(s) = a.shelves.get_view(id) else { return false }
     let from = source_of(id)
     if s.kind == "album" {
-        a.saved_records.get_view(record_key(s.by, s.name)) is .Some(them) && them.any({ x => x.0 != from && x.1 == s.single })
+        let .Some(key) = named_record_key(s.by, s.name) else { return false }
+        a.saved_records.get_view(key) is .Some(them) && them.any({ x => x.0 != from && x.1 == s.single })
     } else {
         let word = name_word(s.name)
         !nobody(word) && a.saved_names.get_view(word) is .Some(them) && them.any({ x => x != from })
@@ -1251,7 +1252,10 @@ fn App.saved_elsewhere(a: App, id: str) -> bool {
 
 /// Whether the saved `x` is the album at `id`: that one, or another source's copy of it.
 fn App.saved_as_album(a: App, x: bloodbeat.sources.Album, id: str) -> bool {
-    x.id == id || (a.shelves.get_view(id) is .Some(s) && source_of(x.id) != source_of(id) && (x.kind == .Single) == s.single && record_key(x.artist, x.title) == record_key(s.by, s.name))
+    if x.id == id { return true }
+    let .Some(s) = a.shelves.get_view(id) else { return false }
+    source_of(x.id) != source_of(id) && (x.kind == .Single) == s.single &&
+        named_record_key(s.by, s.name) is .Some(key) && key == record_key(x.artist, x.title)
 }
 
 fn App.saved_as_artist(a: App, x: bloodbeat.sources.Artist, id: str) -> bool {
