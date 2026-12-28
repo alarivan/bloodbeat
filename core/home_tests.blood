@@ -693,3 +693,37 @@ test "a new start lets go of the songs of what was started before" {
     a.start([0], 0)
     assert a.kept.going_songs.is_empty()
 }
+
+/// Home longer than the screen, with a long part to open.
+fn long_home() -> App fails { std.json.Bad } {
+    let a = at_home(made(12, 1))?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, addons: [Source { addon: radio() }] }))
+    for i in 0..12 { start_album(mut a, i) }
+    a.fit(412.0, 440.0, 40.0, 20.0)
+    a.turn_home()
+    does(mut a, .Sect(part_of(a, "Hits")))
+    rolls(mut a)
+    answer(mut a, row_asked(a, "catalog", "hits"), bloodbeat.sources.Found { songs: far_songs("h", 0, 5) })
+    let _ = a.pages[0].list.scroll_by(1.0e7)
+    a
+}
+
+test "a Home a little above its end stays there when Earlier opens" {
+    let a = long_home()?
+    let _ = a.pages[0].list.scroll_to(a.pages[0].list.offset() - ui.engine.height_units(100.0))
+    let at = grid_at(a)
+    does(mut a, .Sect(part_of(a, "Earlier")))
+    assert (grid_at(a) - at).abs() < 1.0
+    rolls(mut a)
+    assert (grid_at(a) - at).abs() < 1.0
+}
+
+test "what is read stays when he scrolls away while a part opens over the grid" {
+    let a = long_home()?
+    does(mut a, .Sect(part_of(a, "Earlier")))
+    later(mut a, 30)
+    let _ = a.pages[0].list.scroll_to(0)
+    let at = row_top(a, 0)
+    rolls(mut a)
+    assert (row_top(a, 0) - at).abs() < 1.0
+}

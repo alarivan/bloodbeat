@@ -447,7 +447,7 @@ fn App.fold_tap(mut a: App, i: u64) {
     let (id, open) = (a.pages[n].sects[i].id.clone(), a.pages[n].sects[i].open)
     let to = !a.opened(id, open)
     // With its grid in view Home holds on to its end: what opens over it goes up, out of the way of nothing.
-    let held = a.pages[n].place is .Home && grid_in_view(a.pages.view_of()[n], a.below(a.pages.view_of()[n]))
+    let held = a.holds_end()
     a.unrolls([id.clone()], to)
     if !to || held { return }
     // What opens comes into view, but its own row stays.
@@ -478,18 +478,19 @@ fn App.unrolls(mut a: App, move ids: Vec<str>, open: bool) {
     a.relay(at, held)
 }
 
-/// Whether the page on top is a Home held at its end.
+/// Whether the page on top is a Home held at its end: its grid is in view, and while a part opens or folds, was so when
+/// that began.
 fn App.holds_end(a: App) -> bool {
     let p = a.pages.view_of()[a.pages.len() - 1]
-    p.place is .Home && if a.unroll.ids.is_empty() { grid_in_view(p, a.below(p)) } else { a.unroll.held }
+    p.place is .Home && grid_in_view(p, a.below(p)) && (a.unroll.ids.is_empty() || a.unroll.held)
 }
 
 /// Lays the pages anew, the one on top scrolled to `at`: what is over a part does not move with it, on Search neither.
-/// A Home that is `held` stays at its end, where `lay` puts it.
+/// A Home that is `held` keeps its distance from the end, as `lay` has it.
 fn App.relay(mut a: App, at: i64, held: bool) {
     a.lay()
     let n = a.pages.len() - 1
-    if held { let _ = a.pages[n].list.scroll_by(1.0e7) } else { let _ = a.pages[n].list.scroll_to(at) }
+    if !held { let _ = a.pages[n].list.scroll_to(at) }
 }
 
 /// The page's own parts, and those of them that stand open.

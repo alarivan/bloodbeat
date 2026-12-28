@@ -596,8 +596,8 @@ fn App.reroom(mut a: App, foot: bool) {
     if end { let _ = p.list.scroll_by(1.0e7) }
     let from_end = p.list.offset() - at
     a.measure(mut p, a.room(p.place))
-    // While a part opens or folds, Home keeps to what it did when that began.
-    if end && !(p.place is .Home && !(if a.unroll.ids.is_empty() { grid_in_view(p, from_end) } else { a.unroll.held })) {
+    // While a part opens or folds, Home holds its end only if it did when that began, and still has its grid in view.
+    if end && !(p.place is .Home && !(grid_in_view(p, from_end) && (a.unroll.ids.is_empty() || a.unroll.held))) {
         let _ = p.list.scroll_by(1.0e7)
         let _ = p.list.scroll_to(p.list.offset() - from_end)
     } else { let _ = p.list.scroll_to(at) }
