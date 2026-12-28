@@ -111,11 +111,11 @@ test "carrying near an edge moves the list on, scrolled or not, to its end" {
     for r in 0..a.pages[1].rows.len() { if row_top(a, r) > 100.0 { first = r; break } }
     hold(mut a, first - 1)
     drag(mut a, a.height - a.bottom - a.foot_height(.List(1)) - 10.0)
-    for _step in 0..300 { later(mut a, 16) }
+    for _step in 0..160 { later(mut a, 16) }
     assert a.pages[1].list.offset() > at && a.held == .Some(29)
     agrees(a)
     drag(mut a, 50.0)
-    for _step in 0..300 { later(mut a, 16) }
+    for _step in 0..160 { later(mut a, 16) }
     assert a.pages[1].list.offset() == 0 && a.held == .Some(0)
     agrees(a)
     let _ = a.up()

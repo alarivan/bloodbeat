@@ -1,0 +1,379 @@
+/// A page's row of actions: Back, Save, Shuffle and Play, how each answers a finger, and what shows of the queue.
+namespace bloodbeat.core
+
+/// The longest of these motions: the change of Play's colour. Frames are asked for this long after anything changed.
+const PRESS_NS: u64 = 520_000_000
+/// About a frame.
+const FRAME_NS: u64 = 40_000_000
+
+/// What the row shows of the page on top and since when, and the finger on it. A time is none for what has not changed.
+struct Moves {
+    under: Option<Act> = .None
+    /// `under` as the last frame drew it.
+    shown: Option<Act> = .None
+    let_go: Option<(Act, u64)> = .None
+    place: Option<Place> = .None
+    /// The queue holds this page's songs; they sound; they are shuffled. The page is saved.
+    here: bool = false
+    sounds: bool = false
+    mixed: bool = false
+    saved: bool = false
+    hued: Option<u64> = .None
+    sounded: Option<u64> = .None
+    shuffled: Option<u64> = .None
+    kept: Option<u64> = .None
+}
+
+/// Notes what changed on the page on top. A page come to stands as it is, without motion.
+fn App.moves_seen(mut a: App) -> bool {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    let here = a.acting_on_queue()
+    let sounds = here && !a.paused
+    let mixed = here && a.order is .Some(_)
+    let saved = acted(p.place) && a.save_page(p.place) == .Some(.Saved)
+    let now = a.clock
+    let same = a.moves.place is .Some(seen) && seen == p.place
+    if !same {
+        a.moves = Moves { place: .Some(p.place.clone()), here, sounds, mixed, saved }
+        return false
+    }
+    let changed = here != a.moves.here || sounds != a.moves.sounds || mixed != a.moves.mixed || saved != a.moves.saved
+    if here != a.moves.here { a.moves.hued = .Some(now) }
+    if sounds != a.moves.sounds { a.moves.sounded = .Some(now) }
+    if mixed != a.moves.mixed { a.moves.shuffled = .Some(now) }
+    if saved != a.moves.saved { a.moves.kept = .Some(now) }
+    a.moves.here = here
+    a.moves.sounds = sounds
+    a.moves.mixed = mixed
+    a.moves.saved = saved
+    changed
+}
+
+/// Whether something of the row is still on its way.
+fn App.moving(a: App) -> bool {
+    if a.reduced { return false }
+    a.lately(a.moves.hued) || a.lately(a.moves.sounded) || a.lately(a.moves.shuffled) || a.lately(a.moves.kept)
+        || (a.moves.let_go is .Some(g) && a.clock.saturating_sub(g.1) < PRESS_NS)
+}
+
+fn App.lately(a: App, since: Option<u64>) -> bool { since is .Some(t) && a.clock.saturating_sub(t) < PRESS_NS }
+
+/// How far a motion of `ms` begun at `since` has come, 0 to 1; 1 where nothing moves.
+fn App.part(a: App, since: Option<u64>, ms: u64) -> f32 {
+    let .Some(t) = since else { return 1.0 }
+    if a.reduced { return 1.0 }
+    std.num.min<f32>((a.clock.saturating_sub(t) / 1_000).to_f32() / (ms * 1_000).to_f32(), 1.0)
+}
+
+/// CSS's cubic-bezier(x1, y1, x2, y2) at time `t`.
+fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+    let lo: f32 = 0.0
+    let hi: f32 = 1.0
+    for _ in 0..20 {
+        let u = (lo + hi) / 2.0
+        let r = 1.0 - u
+        if 3.0 * r * r * u * x1 + 3.0 * r * u * u * x2 + u * u * u < t { lo = u } else { hi = u }
+    }
+    let u = (lo + hi) / 2.0
+    let r = 1.0 - u
+    3.0 * r * r * u * y1 + 3.0 * r * u * u * y2 + u * u * u
+}
+
+fn out(t: f32) -> f32 { bezier(0.2, 0.8, 0.3, 1.0, t) }
+
+fn mix_to(a: f32, b: f32, q: f32) -> f32 { a + (b - a) * q }
+
+/// From `from` over `peak` at `at` of the way to `to`.
+fn over(t: f32, from: f32, peak: f32, at: f32, to: f32) -> f32 {
+    if t < at { mix_to(from, peak, out(t / at)) } else { mix_to(peak, to, out((t - at) / (1.0 - at))) }
+}
+
+/// The size of a button's sign and word: less under the finger, and past its own as the finger leaves.
+fn App.posed(a: App, act: Act) -> f32 {
+    if a.reduced { return 1.0 }
+    if a.moves.under == .Some(act) { return 0.82 }
+    if a.moves.let_go is .Some(g) && g.0 == act {
+        let t = a.part(.Some(g.1), 260)
+        if t < 1.0 { return over(t, 0.82, 1.1, 0.55, 1.0) }
+    }
+    1.0
+}
+
+/// The action of the page's row at this point of the screen.
+fn App.act_at(a: App, x: f32, y: f32) -> Option<Act> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    if !acted(p.place) || a.aside(p.place) || a.sheeted() || a.open() { return .None }
+    let parts = a.artist_page(p.place)
+    let rows = if parts { PIECES + ACTS } else { ACTS }
+    let low = a.height - (a.bottom + a.foot_height(p.place) - FOOT_TOP - rows)
+    if y < low - ACTS || y >= low { return .None }
+    let (acts, wide) = a.act_keys(p)
+    let total = 4.0 * acts.len().saturating_sub(1).to_f32()
+    for w in wide { total += w }
+    let left: f32 = CARD_SIDE - 4.0
+    if !a.kept.left { left = a.width - left - total }
+    for k in 0..acts.len() {
+        if x >= left && x < left + wide[k] {
+            let off = p.songs.is_empty() && (acts[k] == .Shuffle || acts[k] == .Play)
+            return if off { .None } else { .Some(acts[k]) }
+        }
+        left += wide[k] + 4.0
+    }
+    .None
+}
+
+/// A finger came down on the row: the pose is there at once.
+fn App.press_down(mut a: App, y: f32) {
+    a.moves.under = a.act_at(a.x, y)
+}
+
+/// The finger left; `did` where it pressed, not where a scroll took it.
+fn App.press_up(mut a: App, did: bool) {
+    let .Some(act) = a.moves.under else { return }
+    a.moves.under = .None
+    if did { a.moves.let_go = .Some((act, a.clock)) }
+}
+
+/// What can be done with the page: the way back, and at the thumb's end Play. `lit` is the page's colour, for what Play
+/// and a save show of it. Only what is seen: what is pressed is drawn by `foot_keys`.
+fn acts_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look, lit: u32) {
+    let (acts, wide) = a.act_keys(p)
+    let none = p.songs.is_empty()
+    v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, justify: a.near(), pad: ui.Insets.xy(CARD_SIDE - 4.0, 0.0) }) { mut v =>
+        for k in 0..acts.len() {
+            let act = acts[k]
+            let off = none && (act == .Shuffle || act == .Play)
+            match act {
+                .Play => play_key(a, mut v, wide[k], if off { .Some(look.ink.faint) } else { .None }, lit)
+                .Shuffle => shuffle_key(a, mut v, wide[k], if off { look.ink.faint } else { WHITE }, look)
+                .Save | .Saved => save_key(a, mut v, wide[k], act, lit)
+                _ => plain_key(a, mut v, wide[k], act)
+            }
+            v.decorative()
+        }
+    }
+}
+
+fn word_in(mut v: ui.View<Msg>, name: str, w: f32, size: f32, face: u8, rgb: u32) {
+    let style = ink(mut v, rgb, size, face, .Left)
+    v.text_box("says", name, .Fixed(w), .Fixed(L_SUB * 1.25), style)
+}
+
+fn plain_key(a: App, mut v: ui.View<Msg>, w: f32, act: Act) {
+    let (name, sign) = said(act)
+    let s = a.posed(act)
+    v.row(name, ui.Box { w: .Fixed(w), h: .Fixed(ACTS), gap: PAD - 1.0, align: .Center, justify: .Center }) { mut v =>
+        sign_in(mut v, sign, ICON_BTN * s, WHITE)
+        let wide = v.measure_text(name, ui.Font.sized(T_SMALL * s, ui.FACE_MEDIUM)) + 1.0
+        word_in(mut v, name, wide, T_SMALL * s, ui.FACE_MEDIUM, WHITE)
+    }
+}
+
+/// Shuffle. While the page's songs are shuffled its sign stands turned over in the colour of what plays, its word bold,
+/// with a line under both.
+fn shuffle_key(a: App, mut v: ui.View<Msg>, w: f32, rgb: u32, look: Look) {
+    let on = a.moves.mixed
+    let s = a.posed(.Shuffle)
+    let since = a.moves.shuffled
+    let q = bezier(0.45, 0.0, 0.25, 1.0, a.part(since, if on { 280 } else { 240 }))
+    let turn = if on { mix_to(1.0, -1.0, q) } else { mix_to(-1.0, 1.0, if since is .Some(_) { q } else { 1.0 }) }
+    let face = if on { ui.FACE_BOLD } else { ui.FACE_MEDIUM }
+    let sign_rgb = if on { look.ink.lit } else { rgb }
+    let size = ICON_BTN * s
+    v.stack("Shuffle", ui.Box { w: .Fixed(w), h: .Fixed(ACTS) }) { mut v =>
+        let word = v.measure_text("Shuffle", ui.Font.sized(T_SMALL * s, face)) + 1.0
+        v.row("mark", ui.Box { h: .Fixed(ACTS), gap: PAD - 1.0, align: .Center, justify: .Center }) { mut v =>
+            v.canvas("turned", ui.Size { w: size, h: size }) { mut c, _time => shuffle_sign(mut c, size / 24.0, turn, sign_rgb) }
+            word_in(mut v, "Shuffle", word, T_SMALL * s, face, rgb)
+        }
+        let line = bezier(0.0, 0.0, 0.58, 1.0, a.part(since, 220))
+        let part = if on { line } else if since is .Some(_) { 1.0 - line } else { 0.0 }
+        let long = (ICON_BTN + PAD - 1.0 + word) * part
+        if long > 0.5 {
+            let style = v.style(ui.Style { bg: fill(look.ink.lit), radius: 2.0 })
+            v.col("under", ui.Box { h: .Fixed(ACTS), align: .Center, pad: ui.Insets { left: 0.0, top: ACTS / 2.0 + ICON_BTN / 2.0 + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(long), h: .Fixed(3.0), style }) }
+        }
+    }
+}
+
+/// The shuffle sign, its strands `turn` high: 1 as drawn everywhere, -1 turned over.
+fn shuffle_sign(mut c: ui.canvas.Ctx, k: f32, turn: f32, rgb: u32) {
+    let pen = ui.canvas.StrokeStyle { width: 2.1 * k, ink: ui.Color.from_rgb(rgb, 1.0), caps: ui.CAP_ROUND }
+    c.line(turned(3.5, 7.0, k, turn), turned(6.5, 7.0, k, turn), pen)
+    c.cubic_bezier(turned(6.5, 7.0, k, turn), turned(11.5, 7.0, k, turn), turned(12.0, 17.0, k, turn), turned(17.0, 17.0, k, turn), pen)
+    c.line(turned(17.0, 17.0, k, turn), turned(20.5, 17.0, k, turn), pen)
+    c.line(turned(3.5, 17.0, k, turn), turned(6.5, 17.0, k, turn), pen)
+    c.cubic_bezier(turned(6.5, 17.0, k, turn), turned(8.5, 17.0, k, turn), turned(9.7, 15.5, k, turn), turned(10.7, 13.7, k, turn), pen)
+    c.cubic_bezier(turned(13.3, 10.3, k, turn), turned(14.3, 8.5, k, turn), turned(15.3, 7.0, k, turn), turned(17.0, 7.0, k, turn), pen)
+    c.line(turned(17.0, 7.0, k, turn), turned(20.5, 7.0, k, turn), pen)
+    for tip in [7.0f32, 17.0] {
+        c.line(turned(18.0, tip - 2.5, k, turn), turned(20.5, tip, k, turn), pen)
+        c.line(turned(20.5, tip, k, turn), turned(18.0, tip + 2.5, k, turn), pen)
+    }
+}
+
+fn turned(x: f32, y: f32, k: f32, turn: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x * k, (12.0 + (y - 12.0) * turn) * k) }
+
+/// Save: the plus becomes the tick and bursts; taken back, the tick turns into the plus again.
+fn save_key(a: App, mut v: ui.View<Msg>, w: f32, act: Act, lit: u32) {
+    let (name, _sign) = said(act)
+    let on = a.moves.saved
+    let since = a.moves.kept
+    let s = a.posed(act)
+    let t = a.part(since, 210)
+    let ease = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+    let tick = if on { ease } else { 1.0 - ease }
+    let turn: f32 = 0.0
+    let size: f32 = 1.0
+    let grow: f32 = 1.0
+    if since is .Some(_) {
+        if on {
+            let q = a.part(since, 330)
+            turn = over(q, -90.0, 8.0, 0.55, 0.0)
+            size = over(q, 1.0, 1.75, 0.5, 1.0)
+            let w2 = a.part(since, 320)
+            grow = over(w2, 1.0, 1.14, 0.5, 1.0)
+        } else {
+            turn = mix_to(90.0, 0.0, ease)
+            size = mix_to(0.7, 1.0, ease)
+        }
+    }
+    let rays = if on && since is .Some(_) { a.part(since, 350) } else { 1.0 }
+    v.stack(name, ui.Box { w: .Fixed(w), h: .Fixed(ACTS) }) { mut v =>
+        let font = T_SMALL * s * grow
+        let word = v.measure_text(name, ui.Font.sized(font, ui.FACE_MEDIUM)) + 1.0
+        let icon = ICON_BTN * s
+        let left = (w - icon - (PAD - 1.0) - word) / 2.0
+        let cx = left + icon / 2.0
+        v.canvas("sign", ui.Size { w, h: ACTS }) { mut c, _time =>
+            let k = icon * size / 24.0
+            save_sign(mut c, cx, ACTS / 2.0, k, tick, turn)
+            if rays < 1.0 { burst(mut c, cx, ACTS / 2.0, ICON_BTN / 24.0, rays, lit) }
+        }
+        v.col("words", ui.Box { h: .Fixed(ACTS), justify: .Center, pad: ui.Insets { left: left + icon + PAD - 1.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => word_in(mut v, name, word, font, ui.FACE_MEDIUM, WHITE) }
+    }
+}
+
+fn save_sign(mut c: ui.canvas.Ctx, x: f32, y: f32, k: f32, tick: f32, turn: f32) {
+    let pen = ui.canvas.StrokeStyle { width: (2.1 + 0.3 * tick) * k, ink: ui.Color.from_rgb(WHITE, 1.0), caps: ui.CAP_ROUND }
+    let angle = turn * std.f32.PI / 180.0
+    let (sin, cos) = (std.f32.sin(angle), std.f32.cos(angle))
+    // Each end of each stroke: where it is of the plus, and of the tick.
+    let ends: [(f32, f32, f32, f32); 4] = [(5.0, 12.0, 4.5, 12.5), (19.0, 12.0, 9.5, 17.5), (12.0, 19.0, 9.5, 17.5), (12.0, 5.0, 20.0, 7.0)]
+    let at: Vec<ui.canvas.Pt> = []
+    for (x0, y0, x1, y1) in ends {
+        let dx = (mix_to(x0, x1, tick) - 12.0) * k
+        let dy = (mix_to(y0, y1, tick) - 12.0) * k
+        at.push(ui.canvas.Pt.new(x + dx * cos - dy * sin, y + dx * sin + dy * cos))
+    }
+    c.line(at[0], at[1], pen)
+    c.line(at[2], at[3], pen)
+}
+
+/// Eight strokes that fly out from a save and fade.
+fn burst(mut c: ui.canvas.Ctx, x: f32, y: f32, k: f32, t: f32, rgb: u32) {
+    let q = bezier(0.25, 0.6, 0.4, 1.0, t)
+    let scale = if q < 0.6 { mix_to(0.5, 1.05, q / 0.6) } else { mix_to(1.05, 1.25, (q - 0.6) / 0.4) }
+    let alpha = if q < 0.6 { 1.0 } else { 1.0 - (q - 0.6) / 0.4 }
+    let pen = ui.canvas.StrokeStyle { width: 2.6 * k, ink: ui.Color.from_rgb(rgb, alpha), caps: ui.CAP_ROUND }
+    for i in 0..8 {
+        let angle = (i.to_f32() * 45.0 + 26.0 * q) * std.f32.PI / 180.0
+        let (sin, cos) = (std.f32.sin(angle), std.f32.cos(angle))
+        let far: f32 = if i % 2 == 0 { 22.0 } else { 19.0 }
+        let (near, end) = (12.0 * k * scale, far * k * scale)
+        c.line(ui.canvas.Pt.new(x + cos * near, y + sin * near), ui.canvas.Pt.new(x + cos * end, y + sin * end), pen)
+    }
+}
+
+/// The left half and the right half of Play's sign, and of Pause's, in a square of 24.
+const LEFT_PLAY: [f32; 8] = [7.0, 4.0, 14.0, 8.3, 14.0, 15.7, 7.0, 20.0]
+const LEFT_PAUSE: [f32; 8] = [6.5, 4.5, 9.5, 4.5, 9.5, 19.5, 6.5, 19.5]
+const RIGHT_PLAY: [f32; 8] = [13.6, 8.05, 20.0, 12.0, 20.0, 12.0, 13.6, 15.95]
+const RIGHT_PAUSE: [f32; 8] = [14.5, 4.5, 17.5, 4.5, 17.5, 19.5, 14.5, 19.5]
+
+/// Play or Pause: the sign alone, white, in a border and a finer outline which take the page's colour while its songs are
+/// the queue's.
+fn play_key(a: App, mut v: ui.View<Msg>, w: f32, off: Option<u32>, lit: u32) {
+    let sounds = a.moves.sounds
+    let t = a.part(a.moves.sounded, 230)
+    let ease = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+    let pause = if sounds { ease } else if a.moves.sounded is .Some(_) { 1.0 - ease } else { 0.0 }
+    let h = a.part(a.moves.hued, 500)
+    let hue = if a.moves.here { h } else if a.moves.hued is .Some(_) { 1.0 - h } else { 0.0 }
+    let lines = off ?? mixed(WHITE, lit, hue)
+    let sign = off ?? WHITE
+    // How far the outline stands outside the border.
+    let d: f32 = 4.0
+    if !a.reduced && a.moves.under == .Some(Act.Play) { d = 1.0 }
+    else if a.moves.let_go is .Some(g) && g.0 == .Play {
+        let q = a.part(.Some(g.1), 320)
+        if q < 1.0 { d = over(q, 1.0, 7.0, 0.5, 4.0) }
+    }
+    let run = a.part(a.moves.sounded, 340)
+    v.canvas("Play", ui.Size { w, h: ACTS }) { mut c, _time =>
+        let cx = w / 2.0
+        let cy = ACTS / 2.0
+        let pen = ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.from_rgb(lines, 1.0), caps: ui.CAP_ROUND }
+        round_box(mut c, cx - 25.0, cy - 14.0, 50.0, 28.0, 4.0, 1.0, pen)
+        let (ow, oh) = (52.0 + 2.0 * d, 30.0 + 2.0 * d)
+        round_box(mut c, cx - ow / 2.0, cy - oh / 2.0, ow, oh, 5.0 + d, 1.0, ui.canvas.StrokeStyle { width: 1.0, ..pen })
+        let k = 28.0 / 24.0
+        half(mut c, LEFT_PLAY, LEFT_PAUSE, pause, cx - 14.0, cy - 14.0, k, sign)
+        half(mut c, RIGHT_PLAY, RIGHT_PAUSE, pause, cx - 14.0, cy - 14.0, k, sign)
+        if run < 1.0 {
+            let alpha = if run < 0.75 { 1.0 } else { (1.0 - run) * 4.0 }
+            let from = if sounds { run } else { 1.0 - run - 0.22 }
+            light(mut c, cx - ow / 2.0, cy - oh / 2.0, ow, oh, 5.0 + d, from, 0.22, alpha)
+        }
+    }
+}
+
+fn half(mut c: ui.canvas.Ctx, play: [f32; 8], pause: [f32; 8], q: f32, x: f32, y: f32, k: f32, rgb: u32) {
+    let ink = ui.Color.from_rgb(rgb, 1.0)
+    let p: Vec<ui.canvas.Pt> = []
+    for i in 0..4 { p.push(ui.canvas.Pt.new(x + mix_to(play[2 * i], pause[2 * i], q) * k, y + mix_to(play[2 * i + 1], pause[2 * i + 1], q) * k)) }
+    c.tri_solid(p[0], p[1], p[2], ink, 0)
+    c.tri_solid(p[0], p[2], p[3], ink, 0)
+    let pen = ui.canvas.StrokeStyle { width: 1.8 * k, ink, caps: ui.CAP_ROUND }
+    for i in 0..4 { c.line(p[i], p[(i + 1) % 4], pen) }
+}
+
+/// A white stroke `long` of the way round the outline, from `from` of it, clockwise from its top left.
+fn light(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, r: f32, from: f32, long: f32, alpha: f32) {
+    let pts: Vec<(f32, f32)> = [(x + r, y), (x + w - r, y)]
+    let q = std.f32.PI / 2.0
+    corner(mut pts, x + w - r, y + r, r, -q)
+    pts.push((x + w, y + h - r))
+    corner(mut pts, x + w - r, y + h - r, r, 0.0)
+    pts.push((x + r, y + h))
+    corner(mut pts, x + r, y + h - r, r, q)
+    pts.push((x, y + r))
+    corner(mut pts, x + r, y + r, r, 2.0 * q)
+    let whole: f32 = 0.0
+    for i in 1..pts.len() { whole += std.f32.hypot(pts[i].0 - pts[i - 1].0, pts[i].1 - pts[i - 1].1) }
+    let pen = ui.canvas.StrokeStyle { width: 2.5, ink: ui.Color.from_rgb(WHITE, alpha), caps: ui.CAP_ROUND }
+    // The window may run past the start: it is drawn as the two it then is.
+    let begin = (if from < 0.0 { from + 1.0 } else { from }) * whole
+    for (a0, a1) in [(begin, begin + long * whole), (begin - whole, begin - whole + long * whole)] {
+        let along: f32 = 0.0
+        for i in 1..pts.len() {
+            let len = std.f32.hypot(pts[i].0 - pts[i - 1].0, pts[i].1 - pts[i - 1].1)
+            let s0 = std.num.max<f32>(a0, along)
+            let s1 = std.num.min<f32>(a1, along + len)
+            if s1 > s0 && len > 0.0 {
+                let (f0, f1) = ((s0 - along) / len, (s1 - along) / len)
+                c.line(ui.canvas.Pt.new(mix_to(pts[i - 1].0, pts[i].0, f0), mix_to(pts[i - 1].1, pts[i].1, f0)),
+                    ui.canvas.Pt.new(mix_to(pts[i - 1].0, pts[i].0, f1), mix_to(pts[i - 1].1, pts[i].1, f1)), pen)
+            }
+            along += len
+        }
+    }
+}
+
+/// A quarter of a circle put after `pts`, from the angle `from`.
+fn corner(mut pts: Vec<(f32, f32)>, x: f32, y: f32, r: f32, from: f32) {
+    for i in 1..7 {
+        let a = from + std.f32.PI / 2.0 * i.to_f32() / 6.0
+        pts.push((x + r * std.f32.cos(a), y + r * std.f32.sin(a)))
+    }
+}

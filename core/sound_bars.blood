@@ -1,0 +1,79 @@
+/// The three bars of what plays, in its number's place or over its cover.
+namespace bloodbeat.core
+
+const BARS_SETTLE_NS: u64 = 200_000_000
+const BARS_WIDE: f32 = 16.0
+const BARS_HIGH: f32 = 14.0
+const BARS_REST: [f32; 3] = [6.0, 11.0, 8.0]
+
+fn bars_wave(ns: u64, period: u64, phase: f64) -> f64 {
+    std.f64.sin(std.f64.TAU * (ns % period).to_f64() / period.to_f64() + phase)
+}
+
+fn bars_height(ns: u64, a: u64, b: u64, p: f64, q: f64) -> f32 {
+    BARS_HIGH * std.num.clamp<f64>(0.67 + 0.25 * bars_wave(ns, a, p) + 0.16 * bars_wave(ns, b, q), 0.35, 1.0).to_f32()
+}
+
+fn bars_at(ns: u64) -> [f32; 3] {
+    [bars_height(ns, 2_300_000_000, 1_430_000_000, 0.0, 1.9),
+     bars_height(ns, 1_900_000_000, 1_150_000_000, 2.1, 0.4),
+     bars_height(ns, 2_700_000_000, 1_310_000_000, 4.0, 3.3)]
+}
+
+fn bars_pose(ns: u64, advancing: bool, stopped: Option<u64>, reduced: bool) -> [f32; 3] {
+    if reduced { return BARS_REST }
+    if advancing { return bars_at(ns) }
+    let .Some(stop) = stopped else { return BARS_REST }
+    let elapsed = ns.saturating_sub(stop)
+    if elapsed >= BARS_SETTLE_NS { return BARS_REST }
+    let t = elapsed.to_f32() / BARS_SETTLE_NS.to_f32()
+    let from = bars_at(stop)
+    [from[0] + (BARS_REST[0] - from[0]) * t,
+     from[1] + (BARS_REST[1] - from[1]) * t,
+     from[2] + (BARS_REST[2] - from[2]) * t]
+}
+
+/// The bars where they are now. Where they stand in a page is what `App.bars_shown` says.
+fn sound_bars(a: App, mut v: ui.View<Msg>, rgb: u32) {
+    v.canvas("bars", ui.Size { w: BARS_WIDE, h: BARS_HIGH }) { mut c, _time =>
+        let height = bars_pose(a.clock, a.advancing(), a.bars_stopped, a.reduced)
+        let pen = ui.canvas.StrokeStyle { width: 3.2, ink: ui.Color.from_rgb(rgb, 1.0), caps: ui.CAP_ROUND }
+        let x: [f32; 3] = [1.6, 8.0, 14.4]
+        for i in 0..3 { c.line(at(x[i], 12.4, 1.0), at(x[i], 15.6 - height[i], 1.0), pen) }
+    }
+}
+
+/// Whether what plays has its bars among the rows in view.
+fn App.bars_shown(a: App) -> bool {
+    if a.playing is .None { return false }
+    // The player covers the page: of its own only Up next has them, at what plays.
+    if of_song(a.top_place()) { return a.queue_page() is .Some(q) && a.unfold.to.queue > 0.0 && q.list.offset() == 0 }
+    let p = a.pages.view_of()[a.under()]
+    let room = a.room(p.place) - a.page_gap(p)
+    let y = -ui.engine.points(p.list.offset())
+    let shown = p.list.shown()
+    for r in 0..shown.end {
+        if y >= room { break }
+        if y + p.talls[r] > 0.0 && a.row_plays(p, p.rows[r]) { return true }
+        y += p.talls[r]
+    }
+    false
+}
+
+fn App.row_plays(a: App, p: Page, r: Row) -> bool {
+    let .Some(playing) = a.playing else { return false }
+    let (from, to) = match r {
+        .Song(i) => return p.songs[i] == playing
+        .Recent { song, .. } => return song == playing
+        .Tiles { at, across } => (at, at + across)
+        .Cards(at) => (at, at + 2)
+        .Item(k) => (k, k + 1)
+        .Rail(i) => {
+            let (first, end) = a.rail_shown(p.sects[i])
+            (p.sects[i].from + first, p.sects[i].from + end)
+        }
+        _ => return false
+    }
+    for k in from..std.num.min<u64>(to, p.tiles.len()) { if a.tile_plays(p, p.tiles[k]) { return true } }
+    false
+}

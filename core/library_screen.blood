@@ -61,14 +61,14 @@ fn thing_art(a: App, mut v: ui.View<Msg>, p: Page, t: Tile, size: Size, side: f3
                 }
             }
         }
-        if lit { bars(mut v, side, round, look) }
+        if lit { bars(a, mut v, side, round, look) }
     }
 }
 
 /// Over a picture `side` square: what it stands for plays.
-fn bars(mut v: ui.View<Msg>, side: f32, round: bool, look: Look) {
+fn bars(a: App, mut v: ui.View<Msg>, side: f32, round: bool, look: Look) {
     let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.6))), radius: if round { side / 2.0 } else { CORNER } })
-    v.col("plays", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: dark }) { mut v => sign_in(mut v, .Bars, ICON_ROW, look.ink.lit) }
+    v.col("plays", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: dark }) { mut v => sound_bars(a, mut v, look.ink.lit) }
     v.decorative()
 }
 

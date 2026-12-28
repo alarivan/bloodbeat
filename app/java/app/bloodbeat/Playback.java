@@ -39,6 +39,8 @@ final class Playback {
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final Runnable telling = Playback::tell, keeping = Playback::keepQueue;
     private static long kept;
+    /** Blood's stamp of the last pause, going on or seek; NOW says it back, so that older reports are let go. */
+    private static long asked;
     /** The song that stood when the queue was taken up, and its length then: the player has it only once it is prepared. */
     private static String stoodId = "";
     private static long stoodLength;
@@ -122,9 +124,9 @@ final class Playback {
         repeatFor(all[at]);
     }
 
-    static void start(Context context, String[] songs, int at) {
+    static void start(Context context, String[] songs, int at, String[] order) {
         if (player == null) make(context);
-        unshuffled = new String[0];
+        unshuffled = order;
         player.setMediaSources(items(songs), at, 0);
         repeatFor(player.getCurrentMediaItem().mediaId);
         player.prepare();
@@ -296,6 +298,11 @@ final class Playback {
         if (player != null) player.seekTo(ms);
     }
 
+    static void asked(long stamp) {
+        asked = stamp;
+        tell();
+    }
+
     /** Nothing is left to play: the player stops, its notification goes, and NOW says there is nothing. */
     private static void clear() {
         unshuffled = new String[0];
@@ -420,8 +427,8 @@ final class Playback {
         if (player == null) return;
         MediaItem song = player.getCurrentMediaItem();
         if (song == null) {
-            // All zeros and no id: nothing plays.
-            Phone.tell(Phone.NOW, new byte[28]);
+            // No id: nothing plays.
+            Phone.tell(Phone.NOW, ByteBuffer.allocate(40).order(ByteOrder.LITTLE_ENDIAN).putLong(32, asked).array());
             return;
         }
         boolean on = !Util.shouldShowPlayButton(player);
@@ -433,12 +440,13 @@ final class Playback {
         while (named < source.length && (source[named] & 0xC0) == 0x80) named--;
         // Nothing comes after it; one repeated comes again, and `hasNextMediaItem` does not count that.
         boolean last = player.getRepeatMode() != Player.REPEAT_MODE_ONE && !player.hasNextMediaItem();
-        Phone.tell(Phone.NOW, ByteBuffer.allocate(28 + named + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
+        Phone.tell(Phone.NOW, ByteBuffer.allocate(40 + named + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
                 .putLong(Math.max(0, player.getCurrentPosition())).putLong(length(song.mediaId))
                 // Whether it has a picture, decoded or not, rides with whether it plays.
-                .put((byte) ((on ? 1 : 0) | (player.getCurrentTracks().containsType(C.TRACK_TYPE_VIDEO) ? 2 : 0)))
+                .put((byte) ((on ? 1 : 0) | (player.getCurrentTracks().containsType(C.TRACK_TYPE_VIDEO) ? 2 : 0) | (player.isPlaying() ? 4 : 0)))
                 .put((byte) (last ? 1 : 0)).put((byte) (waits ? 1 : 0))
-                .put((byte) named).put(source, 0, named).put(id).array());
+                .put((byte) named).putFloat(player.getPlaybackParameters().speed).putLong(asked)
+                .put(source, 0, named).put(id).array());
         if (player.isPlaying()) {
             if (SystemClock.elapsedRealtime() - kept >= KEEP_MS) keepPlace();
             main.postDelayed(telling, TELL_MS);

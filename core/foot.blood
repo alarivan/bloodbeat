@@ -9,7 +9,7 @@ const SOURCE: f32 = 110.0
 @derive(Copy, Eq)
 enum Spot { Home, Search, Library, Songs, More }
 
-fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
+fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look, lit: u32) {
     let place = p.place
     let out = if a.sheeted() { 0.0 } else { a.out() }
     let tall = a.foot_height(place) + out + a.bottom
@@ -22,7 +22,7 @@ fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
                 if place is .Search { field_ground(a, mut v, look) }
                 if a.aside(place) { return }
                 if a.artist_page(place) { pieces_row(a, mut v, p, look) }
-                if acted(place) { acts_row(a, mut v, p, look) }
+                if acted(place) { acts_row(a, mut v, p, look, lit) }
                 if a.filtered(place) { filters_row(a, mut v, look) }
                 if a.playing is .Some(_) { card(a, mut v, look) }
                 if out > 0.0 { menu(a, mut v, out, look) }
@@ -52,30 +52,6 @@ fn App.act_keys(a: App, p: Page) -> (Vec<Act>, Vec<f32>) {
         wide.push(if act == .Play { one * 1.4 } else { one })
     }
     (move out, move wide)
-}
-
-/// What can be done with the page: the way back, and the one filled button at the thumb's end, Play. Only what is seen:
-/// what is pressed is drawn by `foot_keys`.
-fn acts_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
-    let (acts, wide) = a.act_keys(p)
-    let none = p.songs.is_empty()
-    v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, justify: a.near(), pad: ui.Insets.xy(CARD_SIDE - 4.0, ACTS_TOP) }) { mut v =>
-        for k in 0..acts.len() {
-            let act = acts[k]
-            let (name, sign) = said(act)
-            let off = none && (act == .Shuffle || act == .Play)
-            let key = act == .Play
-            let under = if key { if off { mixed(look.ink.ground, look.ink.key, 0.35) } else { look.ink.key } } else { look.ink.ground }
-            let rgb = if key { look.ink.on_key } else if off { look.ink.faint } else { WHITE }
-            let style = v.style(ui.Style { bg: fill(under), radius: CORNER })
-            v.row(name, ui.Box { w: .Fixed(wide[k]), h: .Fixed(BOX), gap: PAD - 1.0, align: .Center, justify: .Center, style }) { mut v =>
-                sign_in(mut v, sign, ICON_BTN, rgb)
-                let word = ink(mut v, rgb, T_SMALL, if key { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, .Left)
-                v.text_box("says", name, .Hug, .Fixed(L_SUB), word)
-            }
-            v.decorative()
-        }
-    }
 }
 
 /// What is pressed of the foot's rows of buttons: taller than what is seen, up over the page and down into what plays.
@@ -197,10 +173,10 @@ fn card(a: App, mut v: ui.View<Msg>, look: Look) {
     }
 }
 
-/// How far the song is, on a rail `whole` wide. While its length is still unknown a short piece breathes.
+/// How far the song is, on a rail `whole` wide. While its length is still unknown a short piece stands at its start.
 fn reached(a: App, mut v: ui.View<Msg>, whole: f32, h: f32, look: Look) {
     let at = whole * a.part_done()
-    lit_line(mut v, if a.waits && at == 0.0 { std.num.min<f32>(48.0, whole) } else { at }, h, a.waits && !a.reduced, look.ink.lit)
+    lit_line(mut v, if a.waits && at == 0.0 { std.num.min<f32>(48.0, whole) } else { at }, h, false, look.ink.lit)
 }
 
 /// The menu behind More, as much of it as is out: where else to go, and what this page can do that is not already above.

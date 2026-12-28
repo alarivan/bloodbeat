@@ -611,6 +611,7 @@ fn App.rail_shown(a: App, s: Sect) -> (u64, u64) {
 /// The finger drags, or what it dragged glides on; `dx` is to the right. A sideways row under the finger takes it, if it began
 /// more to the side than up or down. True when anything moved.
 pub fn App.pull(mut a: App, dx: f32, dy: f32) -> bool {
+    a.press_up(false)
     let first = !a.pulled && (dx != 0.0 || dy != 0.0)
     if first {
         a.pulled = true

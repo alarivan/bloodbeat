@@ -33,7 +33,7 @@ fn App.queue_rows(a: App, mut p: Page) {
 fn App.queue_tap(mut a: App, i: u64) {
     a.moved_on()
     if i == 0 {
-        if a.paused { a.paused = false; a.wishes.push(.Toggle) }
+        if a.paused { a.pause() }
         return
     }
     a.jump(a.at + i)
@@ -51,6 +51,7 @@ fn App.jump(mut a: App, to: u64) {
     a.ms = 0
     a.length = 0
     a.told = a.clock
+    a.clear_progress()
     a.paused = false
     a.waits = !phone_id(a.queue[to])
     a.source = ""

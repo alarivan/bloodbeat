@@ -3,7 +3,7 @@
 namespace bloodbeat.core
 
 @derive(Copy, Eq)
-enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Saved, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Search, Library, Settings, Menu, Wipe, Phone, Speaker, Queue, Words, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Film, Headphones, Key, Plug, Bars, FoldUp, OpenUp, Order, Grip, Home, Hand }
+enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Saved, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Search, Library, Settings, Menu, Wipe, Phone, Speaker, Queue, Words, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Film, Headphones, Key, Plug, FoldUp, OpenUp, Order, Grip, Home, Hand }
 
 /// Draws `sign`, `size` dp a side.
 fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) { sign_as(mut v, sign, size, rgb, false) }
@@ -251,11 +251,6 @@ fn sign_as(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32, solid: bool) {
             .Grip => {
                 path(mut c, [5.0, 9.5, 19.0, 9.5], k, ui.canvas.StrokeStyle { width: 2.2 * k, ..pen })
                 path(mut c, [5.0, 14.5, 19.0, 14.5], k, ui.canvas.StrokeStyle { width: 2.2 * k, ..pen })
-            }
-            .Bars => {
-                path(mut c, [6.0, 18.0, 6.0, 12.0], k, ui.canvas.StrokeStyle { width: 2.6 * k, ..pen })
-                path(mut c, [12.0, 18.0, 12.0, 6.0], k, ui.canvas.StrokeStyle { width: 2.6 * k, ..pen })
-                path(mut c, [18.0, 18.0, 18.0, 9.0], k, ui.canvas.StrokeStyle { width: 2.6 * k, ..pen })
             }
         }
     }
