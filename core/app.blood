@@ -673,7 +673,8 @@ fn App.lasts(mut a: App, now: Now) {
 /// Where the playing song's sound comes from: not always where the song was found.
 fn App.from(a: App) -> str {
     let .Some(i) = a.playing else { return "" }
-    if phone_id(a.tracks[i].id) { a.folder.clone() } else { a.source.clone() }
+    // A file of the phone played from a source he chose is that source's.
+    if phone_id(a.tracks[i].id) && !a.instead.contains(a.tracks[i].id) { a.folder.clone() } else { a.source.clone() }
 }
 
 /// With nothing playing there is no player, on top or further down.

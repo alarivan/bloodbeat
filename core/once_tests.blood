@@ -120,6 +120,9 @@ test "a song's sheet names the sources that have it and plays from the one press
     does(mut a, .Do(.From(0)))
     // The player still knows it as the song of the queue.
     assert a.queue == ["phone:1"] && sources_of(a, "phone:1")? == ["youtube"] && a.line_for("phone:1").contains("\"id\":\"phone:1\"")
+    // Where it plays from is not the phone's folder.
+    a.folder = "Music"
+    assert a.from() == a.source
     // And back to the file, from the queue.
     a.go(.Queue)
     options(mut a, 0)
