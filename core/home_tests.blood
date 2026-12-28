@@ -653,3 +653,43 @@ test "the bars leave an album when another song than its own plays" {
     a.now(Now { id: if other { "phone:0" } else { "phone:2" }, at: 0, ms: 0, length: 1000, on: true, last: false })
     assert !a.tile_plays(a.pages.view_of()[0], t)
 }
+
+test "a part folded from just above the grid does not slide down as the grid comes into view" {
+    for still in [false, true] {
+        let a = at_home(made(12, 1))?
+        let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, addons: [Source { addon: radio() }] }))
+        for i in 0..12 { start_album(mut a, i) }
+        a.fit(412.0, 440.0, 40.0, 20.0)
+        a.turn_home()
+        does(mut a, .Sect(part_of(a, "Hits")))
+        rolls(mut a)
+        answer(mut a, row_asked(a, "catalog", "hits"), bloodbeat.sources.Found { songs: far_songs("h", 0, 5) })
+        let grid: i64 = 0
+        for r in 0..a.pages[0].rows.len() { if a.pages[0].rows[r] is .Cards(_) { grid += ui.engine.height_units(a.pages[0].talls[r]) } }
+        let _ = a.pages[0].list.scroll_to(a.pages[0].list.offset() - grid - 40)
+        let n = part_of(a, "Hits")
+        let at = row_top(a, a.pages[0].sects[n].at)
+        does(mut a, .Sect(n))
+        for _step in 0..30 {
+            a.clock += 30_000_000
+            let _ = a.tick(still)
+        }
+        assert (row_top(a, a.pages[0].sects[part_of(a, "Hits")].at) - at).abs() < 1.0
+    }
+}
+
+test "a Home still on its way back is not written down as at its end" {
+    let a = at_home(made(2, 2))?
+    start_album(mut a, 0)
+    a.turn_home()
+    a.pages[0].to = .Some((0, 0))
+    assert !a.stood().contains("\"end\":true")
+}
+
+test "a new start lets go of the songs of what was started before" {
+    let a = at_home(made(2, 2))?
+    start_album(mut a, 0)
+    assert !a.kept.going_songs.is_empty()
+    a.start([0], 0)
+    assert a.kept.going_songs.is_empty()
+}

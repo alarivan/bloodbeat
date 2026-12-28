@@ -39,7 +39,8 @@ pub fn App.stood(a: App) -> str {
         }
         let was = p.list.shown()
         let (row, into) = p.to ?? (was.anchor, ui.engine.height_units(-was.top))
-        let end = p.place is .Home && grid_in_view(p, a.below(p))
+        // One still on its way goes by its row.
+        let end = p.to is .None && p.place is .Home && grid_in_view(p, a.below(p))
         out.pages.push(Stop { place: p.place.clone(), row, into, piece: p.piece, whole: p.whole, shelf: move shelf, end })
     }
     std.json.encode<Stood>(out)

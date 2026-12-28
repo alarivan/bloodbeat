@@ -989,7 +989,10 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     a.unawait()
     let place = a.top_place().to_owned()
     a.begun = a.list_played(place)
-    if std.mem.replace<Option<Late>>(mut a.kept.going, .None).is_some() { a.wishes.push(.Keep) }
+    if std.mem.replace<Option<Late>>(mut a.kept.going, .None).is_some() {
+        a.kept.going_songs = []
+        a.wishes.push(.Keep)
+    }
     // What was to play next is gone with the old queue, and so is the way back from it.
     a.forget({ u => u.added is .Some(_) || u.queue is .Some(_) })
     a.queue = [a.tracks[i].id.clone() for i in songs]

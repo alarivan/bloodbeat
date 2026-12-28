@@ -208,7 +208,8 @@ at once: a folder of episodes plays the one last heard part of, else the first n
   when it is come to again. A saved album or artist is added the day it is saved; what was saved before that was written down
   stands after what the last month added, the last saved first; a playlist without a date too. By name, Ё is Е.
 - **A podcast's top folder** counts as started when an episode in it sounds, and rises in Lately played. It is added on the
-  date of its newest file, as an episode of its own list is on its file's.
+  date of its newest file, as an episode of its own list is on its file's; without a date they stand where other undated
+  things do.
 - Where there is nothing, the page says why, with a button to choose the folder and one for a new playlist.
 Songs has a place of its own, in parts by when they came: Saved, Added this week, Earlier this month, Before that. What was saved
 last comes first, the phone's songs go by name. Where all came at one time there are no parts.

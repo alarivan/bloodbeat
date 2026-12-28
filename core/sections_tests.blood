@@ -703,3 +703,14 @@ test "choosing Lately played takes what was played by now" {
     does(mut a, .Sorted(.Played))
     assert library(a)[0] == "Record 0"
 }
+
+test "a podcast folder and an episode without a date stand after the last weeks' too" {
+    let a = holding(made(3, 1))?
+    a.today = 100_000_000
+    for x in mut a.albums { x.added = 1000 + x.added }
+    hears_of(mut a, Podcasts { folder: "Talks", dirs: [Dir { id: "Show", name: "Show" }], episodes: [episode("Show/a.mp3", "a", "Show"), episode("b.mp3", "Loose", "")] })?
+    does(mut a, .Sorted(.Added))
+    does(mut a, .Part(.All))
+    let all = library(a)
+    assert all[0] == "Show" && all[1] == "Loose"
+}

@@ -55,6 +55,8 @@ struct Unroll {
     /// Where the page scrolls meanwhile.
     from: i64 = 0
     to: i64 = 0
+    /// Home held its end when this began, and does so until it is over: the grid coming into view moves nothing.
+    held: bool = false
 }
 
 /// Whether the part `id` stands open, or is on its way there.
@@ -293,8 +295,8 @@ fn App.ordered(a: App, p: Page, move them: Vec<Tile>) -> Vec<Tile> {
                 (a.artists[x].name.clone(), dated(latest, undated))
             }
             .FarArtist(x) => (p.artists[x].name.clone(), dated(p.artists[x].added, undated))
-            .Dir(x) => (a.casts.dirs[x].name.clone(), a.casts.dirs[x].added)
-            .Episode(x) => (a.casts.episodes[x].title.clone(), a.casts.episodes[x].added)
+            .Dir(x) => (a.casts.dirs[x].name.clone(), dated(a.casts.dirs[x].added, undated))
+            .Episode(x) => (a.casts.episodes[x].title.clone(), dated(a.casts.episodes[x].added, undated))
             _ => ("", 0)
         }
         let at = if a.tile_late(p, t) is .Some(x) { started.lookup(late_key(x)) ?? std.u64.MAX } else { std.u64.MAX }
@@ -470,19 +472,24 @@ fn App.unrolls(mut a: App, move ids: Vec<str>, open: bool) {
     for id in ids { a.keep_open(id, open) }
     a.wishes.push(.Keep)
     let at = a.pages[a.pages.len() - 1].list.offset()
-    a.unroll = Unroll { ids: move ids, at: Fold {}, from: at, to: at }
+    let held = a.holds_end()
+    a.unroll = Unroll { ids: move ids, at: Fold {}, from: at, to: at, held }
     a.unroll.at.go(1.0, a.clock)
-    a.relay(at)
+    a.relay(at, held)
+}
+
+/// Whether the page on top is a Home held at its end.
+fn App.holds_end(a: App) -> bool {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    p.place is .Home && if a.unroll.ids.is_empty() { grid_in_view(p, a.below(p)) } else { a.unroll.held }
 }
 
 /// Lays the pages anew, the one on top scrolled to `at`: what is over a part does not move with it, on Search neither.
-/// A Home with its grid in view stays at its end, where `lay` puts it.
-fn App.relay(mut a: App, at: i64) {
-    let n = a.pages.len() - 1
-    let held = a.pages[n].place is .Home && grid_in_view(a.pages.view_of()[n], a.below(a.pages.view_of()[n]))
+/// A Home that is `held` stays at its end, where `lay` puts it.
+fn App.relay(mut a: App, at: i64, held: bool) {
     a.lay()
     let n = a.pages.len() - 1
-    if !held { let _ = a.pages[n].list.scroll_to(at) }
+    if held { let _ = a.pages[n].list.scroll_by(1.0e7) } else { let _ = a.pages[n].list.scroll_to(at) }
 }
 
 /// The page's own parts, and those of them that stand open.
@@ -523,13 +530,15 @@ fn App.fold_all(mut a: App) {
     let _ = a.pages[n].list.scroll_to(0)
     a.unroll.from = 0
     a.unroll.to = 0
+    a.unroll.held = false
 }
 
 /// What moves is at its end at once, as when the page is left meanwhile.
 fn App.rolled(mut a: App) {
     if a.unroll.ids.is_empty() { return }
+    let held = a.holds_end()
     a.unroll = Unroll {}
-    if a.naming is .None { a.relay(a.pages[a.pages.len() - 1].list.offset()) }
+    if a.naming is .None { a.relay(a.pages[a.pages.len() - 1].list.offset(), held) }
 }
 
 /// A frame of it. True while anything moves.
@@ -537,8 +546,9 @@ fn App.unrolling(mut a: App, still: bool) -> bool {
     if !a.unroll.at.tick(a.clock, still) { return false }
     if a.unroll.at.still() {
         let to = if a.unroll.to != a.unroll.from { a.unroll.to } else { a.pages[a.pages.len() - 1].list.offset() }
+        let held = a.holds_end()
         a.unroll = Unroll {}
-        if a.naming is .None { a.relay(to) }
+        if a.naming is .None { a.relay(to, held) }
         return true
     }
     a.reroom(false)
