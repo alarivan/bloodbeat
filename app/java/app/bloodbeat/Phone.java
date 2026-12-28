@@ -38,7 +38,7 @@ final class Phone {
     static void shownOn(MainActivity activity, BloodView its) {
         app = activity.getApplicationContext();
         screen = activity;
-        view = its;
+        replaceView(its);
         Http.keepIn(app.getCacheDir());
         // A new screen takes repeat to be off; a player that is there says its own.
         if (Playback.player() == null) Playback.repeat(0);
@@ -48,7 +48,15 @@ final class Phone {
     static void gone(MainActivity activity) {
         if (screen != activity) return;
         screen = null;
-        view = null;
+        replaceView(null);
+    }
+
+    private static void replaceView(BloodView next) {
+        synchronized (lyrics) {
+            view = next;
+            for (var asked : lyrics.values()) asked.cancel(false);
+            lyrics.clear();
+        }
     }
 
     static boolean screenless() {
@@ -137,8 +145,16 @@ final class Phone {
     static void find(long n, byte[] question, boolean words) {
         BloodView to = view;
         if (to == null) return;
-        var asked = Talks.ask(question);
-        if (words) lyrics.put(n, asked);
+        CompletableFuture<JSONObject> asked;
+        if (words) {
+            synchronized (lyrics) {
+                if (view != to) return;
+                asked = Talks.ask(question);
+                lyrics.put(n, asked);
+            }
+        } else {
+            asked = Talks.ask(question);
+        }
         asked.whenComplete((answer, error) -> {
             if (words) lyrics.remove(n, asked);
             if (error != null || view != to) return;

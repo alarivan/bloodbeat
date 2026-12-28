@@ -341,7 +341,10 @@ test "the compact player keeps the lyrics switch at the thumb with equal side pa
             let _ = a.tick(true)
             assert a.shared().sung == thumb.h && a.shared().words > 0.0 && over_foot(a) == all
             does(mut a, .LyricsToggle)
-            let _ = a.tick(true)
+            later(mut a, 0)
+            later(mut a, 100)
+            assert a.shared().words > 0.0 && (over_foot(a) - all).abs() < 0.1 && a.sung_says() == ("", false)
+            later(mut a, 300)
             assert a.shared().sung == thumb.h && a.shared().next == FOLD_ROW && a.shared().words == 0.0 && over_foot(a) == all
         }
     }

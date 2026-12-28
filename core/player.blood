@@ -154,10 +154,11 @@ fn player_page(a: App, mut v: ui.View<Msg>, look: Look) {
         if s.names > 0.0 { v.stack("who", ui.Box { h: .Fixed(s.names), style: clip }) { mut v => names_row(a, mut v, t, small, look) } }
         if s.sound > 0.0 { audio_only(a, mut v, look) }
         if s.sung > 0.0 && a.rows_two() { v.stack("sung", ui.Box { h: .Fixed(s.sung), style: clip }) { mut v => lyrics_row(a, mut v, words, look) } }
-        if s.words > 0.0 && a.words_on() {
-            // Laid out for all its room, and seen as far as it is open. A gap over the row of what comes next, as between the two.
-            let h = std.num.max<f32>(a.shares(.Words).words - TOOLS - if s.next > 0.0 { 2.0 } else { 0.0 }, 0.0)
+        if s.words > 0.0 {
             v.stack("words", ui.Box { h: .Fixed(s.words), style: clip }) { mut v =>
+                // Keep its space as the cover takes it back, but hide the lyrics at once.
+                if !a.words_on() { return }
+                let h = std.num.max<f32>(a.shares(.Words).words - TOOLS - if s.next > 0.0 { 2.0 } else { 0.0 }, 0.0)
                 v.col("all", ui.Box {}) { mut v =>
                     tools_row(a, mut v, [Act.Earlier, .Later], look)
                     v.stack("list", ui.Box { h: .Fixed(h), style: bed }) { mut v => words_page(a, mut v, h, look) }
