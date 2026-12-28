@@ -16,8 +16,8 @@ android {
         applicationId = "app.bloodbeat"
         minSdk = 30
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.7-beta.4"
+        versionCode = 12
+        versionName = "0.7-beta.5"
         ndk { abiFilters += "arm64-v8a" }
         manifestPlaceholders["label"] = "Bloodbeat"
     }
