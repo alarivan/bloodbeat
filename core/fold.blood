@@ -196,7 +196,7 @@ fn App.zone(a: App, y: f32) -> Option<Zone> {
     }
     // A sheet on its way down is not caught again.
     if a.naming is .Some(_) { return .None }
-    if place is .Player { return if y < edge - a.controls() { .Some(.Player) } else { .None } }
+    if place is .Player { return if !a.video_fullscreen() && y < edge - a.controls() { .Some(.Player) } else { .None } }
     if of_song(place) || a.aside(place) { return .None }
     let card: f32 = if a.playing is .Some(_) { CARD } else { 0.0 }
     let nav = NAV * a.nav.at + std.num.max<f32>(KEEP - a.bottom, 0.0) * (1.0 - a.nav.at)

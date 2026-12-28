@@ -100,6 +100,7 @@ pub enum Msg {
     Speaker
     /// A video episode heard only, or watched again.
     AudioOnly
+    VideoControls
     /// All of the song's words, or away again.
     Words
     /// Lyrics for the current song only.
@@ -348,6 +349,9 @@ pub struct App {
     bottom: f32 = 0.0
     width: f32 = 0.0
     height: f32 = 0.0
+    /// The physical left and right insets, used by landscape video and its controls.
+    pub video_edges: ui.Insets = ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+    video_controls: bool = false
     /// The time of what happens now, in nanoseconds; set before anything is told.
     pub clock: u64 = 0
     reduced: bool = false
@@ -536,6 +540,7 @@ pub fn App.fit(mut a: App, width: f32, height: f32, top: f32, bottom: f32) {
     a.height = height
     a.top = top
     a.bottom = bottom
+    if width <= height { a.video_controls = false }
     // The keyboard covers the page; it need not move.
     if a.naming is .Some(_) && !first { return }
     a.lay()
@@ -671,6 +676,7 @@ pub fn App.now(mut a: App, now: Now) {
     // Shuffle's row is not there for an episode, and this takes its place: the pages make room.
     let watched = a.watches()
     a.picture = now.picture
+    if !a.watches() { a.video_controls = false }
     if a.watches() != watched { a.lay() }
     // It sounds after all: that it could not is not said any more.
     if now.on && !now.waits { a.after.retain({ x => x.0 != now.id }) }
@@ -1658,6 +1664,7 @@ impl ui.App<Msg> for App {
                 a.kept.sound_only = !a.kept.sound_only
                 a.wishes.push(.Keep)
             }
+            .VideoControls => if a.landscape_video() { a.video_controls = !a.video_controls }
         }
         a.aim()
         // The keyboard comes with the field, and goes as the menu goes.

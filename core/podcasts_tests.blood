@@ -247,6 +247,7 @@ test "an episode's directory is opened from what plays" {
 test "an episode's picture has a place only on the player, and gives way to the menu" {
     let a = casting("Show")?
     does(mut a, .Song(place_of(a, "cast:Show/Ep 9")))
+    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 0, length: 1_800_000, on: false, last: true, picture: true })
     a.fit(400.0, 900.0, 30.0, 20.0)
     assert a.video_at() == 0
     a.go(.Player)
@@ -262,6 +263,72 @@ test "an episode's picture has a place only on the player, and gives way to the 
     does(mut a, .Fold)
     assert a.video_at() == at && !a.open()
     assert a.down(300.0) && a.moved(340.0) && a.video_at() == 0
+}
+
+fn video_rect(a: App) -> (u64, u64, u64, u64) {
+    let n = a.video_at()
+    (n & 0xffff, (n >> 16) & 0xffff, (n >> 32) & 0xffff, n >> 48)
+}
+
+test "landscape video fills its safe area and keeps the episode's place through rotation" {
+    let a = casting("Show")?
+    a.fit(410.0, 900.0, 30.0, 24.0)
+    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 35_000, length: 1_800_000, on: false, last: true, picture: true })
+    does(mut a, .Open)
+    later(mut a, 0)
+    later(mut a, 400)
+    let portrait = a.video_at()
+    assert portrait != 0 && !a.video_fullscreen()
+    a.wishes.clear()
+    a.video_edges.left = 48.0
+    a.video_edges.right = 20.0
+    a.fit(900.0, 410.0, 24.0, 20.0)
+    assert a.video_fullscreen() && video_rect(a) == (48, 24, 832, 366)
+    // Hiding the bars doesn't remove the cutout, and doesn't change the playing state.
+    a.video_edges.right = 0.0
+    a.fit(900.0, 410.0, 0.0, 0.0)
+    assert a.video_fullscreen() && video_rect(a) == (48, 0, 852, 410)
+    does(mut a, .VideoControls)
+    a.video_edges.left = 48.0
+    a.video_edges.right = 20.0
+    a.fit(900.0, 410.0, 24.0, 20.0)
+    assert !a.video_fullscreen() && video_rect(a) == (48, 24, 832, 168)
+    does(mut a, .VideoControls)
+    assert a.video_fullscreen()
+    a.video_edges.left = 0.0
+    a.video_edges.right = 0.0
+    a.fit(410.0, 900.0, 30.0, 24.0)
+    assert !a.video_fullscreen() && a.video_at() == portrait
+    assert a.ms_now() == 35_000 && a.paused && a.top_place() is .Player && a.wishes.is_empty()
+}
+
+test "landscape video releases the screen on Back, Audio only, and changes to audio tracks" {
+    let a = casting("Show")?
+    a.fit(800.0, 360.0, 24.0, 24.0)
+    let video = Now { id: "cast:Show/Ep 9", at: 0, ms: 0, length: 1_800_000, on: false, last: true, picture: true }
+    a.now(video)
+    does(mut a, .Open)
+    later(mut a, 0)
+    later(mut a, 400)
+    assert a.video_fullscreen()
+    does(mut a, .Back)
+    assert !a.video_fullscreen() && a.video_at() == 0
+    later(mut a, 400)
+    does(mut a, .Open)
+    later(mut a, 400)
+    assert a.video_fullscreen()
+    does(mut a, .VideoControls)
+    does(mut a, .AudioOnly)
+    assert !a.video_fullscreen() && a.video_at() == 0 && a.kept.sound_only
+    does(mut a, .AudioOnly)
+    assert a.video_fullscreen()
+    does(mut a, .VideoControls)
+    a.now(Now { id: "cast:Show/Ep 10", at: 0, ms: 0, length: 1_800_000, on: false, last: true })
+    assert a.top_place() is .Player && !a.video_fullscreen() && a.video_at() == 0 && a.player_width() == a.width
+    a.now(video)
+    assert a.video_fullscreen()
+    a.now(Now { id: "phone:0", at: 0, ms: 0, length: 60_000, on: false, last: true })
+    assert a.top_place() is .Player && !a.video_fullscreen() && a.video_at() == 0 && a.player_width() == a.width
 }
 
 test "a video episode can be heard only, and that is remembered; nothing else has the choice" {

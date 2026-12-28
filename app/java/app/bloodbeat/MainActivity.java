@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
@@ -27,6 +28,7 @@ public final class MainActivity extends Activity {
 
     private BloodView screen;
     private FrameLayout whole;
+    private int normalBarsBehavior;
     /** The screen's width in dp while the keyboard is up under a window that has the keys; else 0. */
     private int typing;
 
@@ -113,6 +115,19 @@ public final class MainActivity extends Activity {
         if (has) screen.postDelayed(() -> {
             if (hasWindowFocus() && up(screen.getRootWindowInsets())) typing = getResources().getConfiguration().screenWidthDp;
         }, 300);
+    }
+
+    void videoFullscreen(boolean on) {
+        WindowInsetsController bars = getWindow().getInsetsController();
+        if (bars == null) return;
+        if (on) {
+            normalBarsBehavior = bars.getSystemBarsBehavior();
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+        } else {
+            bars.show(WindowInsets.Type.systemBars());
+            bars.setSystemBarsBehavior(normalBarsBehavior);
+        }
     }
 
     /** Android's own choice of where this app's sound comes out. */

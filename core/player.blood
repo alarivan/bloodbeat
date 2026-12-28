@@ -6,7 +6,7 @@ namespace bloodbeat.core
 /// enough, as it is not in half of an upright screen.
 fn App.controls(a: App) -> f32 { SEEK + (if a.height < LOW { LOW_KEYS } else { KEYS }) + if a.one_row() { 0.0 } else { LAST_ROW } }
 
-fn App.one_row(a: App) -> bool { a.height < LOW && a.width >= ONE_ROW }
+fn App.one_row(a: App) -> bool { a.height < LOW && a.player_width() >= ONE_ROW }
 
 /// What of the player there is room for under the cover and the names: the row of the lyrics and that of what comes next.
 fn App.fits(a: App) -> (bool, bool) {
@@ -181,6 +181,10 @@ fn player_page(a: App, mut v: ui.View<Msg>, look: Look) {
 /// The cover, going with the finger: sideways to the song before or after, down with the player.
 /// `all`: the height it has; `much`: how much of it is still there.
 fn cover_of(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, all: f32, much: f32, look: Look) {
+    if a.landscape_video() {
+        video_tap(mut v, all, "Hide playback controls")
+        return
+    }
     let (over, side) = a.cover_place(all)
     let clip = v.style(ui.Style { clip_children: true, opacity: much })
     v.col("picture", ui.Box { h: .Fixed(all), style: clip }) { mut v =>
@@ -206,7 +210,7 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
     let saves = a.saves_playing()
     let lead = (SMALL_ART + 10.0) * small
     let buttons: f32 = if saves is .Some(_) { 2.0 * PLAYER_BTN } else { PLAYER_BTN }
-    let wide = std.num.max<f32>(a.width - SIDES - lead - buttons, 0.0)
+    let wide = std.num.max<f32>(a.player_width() - SIDES - lead - buttons, 0.0)
     v.row("names", ui.Box { h: .Fixed(NAMES), align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0) }) { mut v =>
         for part in 0..4 {
             match a.nth(part, 4) {
@@ -412,7 +416,7 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
             let h: f32 = if low { LOW_KEYS } else { KEYS }
             let one = a.one_row()
             // On a very narrow screen the buttons stand closer.
-            let w = std.num.min<f32>((a.width - PLAY_W) / 4.0, 60.0)
+            let w = std.num.min<f32>((a.player_width() - PLAY_W) / 4.0, 60.0)
             // What is at an end is seen `GAP` from the screen's edge.
             let (close, shuffle, repeat) = (
                 edge_nudge(.Down, PLAYER_ICON, PLAYER_BTN, a.kept.left),
@@ -491,7 +495,7 @@ fn switched(mut v: ui.View<Msg>, key: str, sign: Sign, on: bool, w: f32, h: f32,
 
 /// How far the song is, for a finger to move, and under it the times.
 fn track(a: App, mut v: ui.View<Msg>, look: Look) {
-    let whole = std.num.max<f32>(a.width - 2.0 * SIDES, 1.0)
+    let whole = std.num.max<f32>(a.player_width() - 2.0 * SIDES, 1.0)
     let at = whole * a.part_done()
     v.stack("line", ui.Box { h: .Fixed(SEEK) }) { mut v =>
         // Before any child, so that the whole line takes the finger.
@@ -524,17 +528,44 @@ fn App.cover_place(a: App, all: f32) -> (f32, f32) {
     ((all - held) / 2.0, held)
 }
 
-/// Where an episode's picture may be drawn over the player's cover, for the phone to do: x, y, width and height in whole
-/// dp, 16 bits each from the lowest. 0 wherever it would cover something, or there is no episode under it.
+fn App.landscape_video(a: App) -> bool {
+    a.width > a.height && a.top_place() is .Player && a.watches() && !a.kept.sound_only
+}
+
+fn App.player_width(a: App) -> f32 {
+    if a.landscape_video() { std.num.max<f32>(a.width - a.video_edges.left - a.video_edges.right, 0.0) } else { a.width }
+}
+
+fn App.video_visible(a: App) -> bool {
+    a.top_place() is .Player && a.watches() && !a.kept.sound_only && !a.sheeted_now()
+        && a.unfold.still() && a.slid == 0.0 && a.swing.at >= 1.0
+}
+
+/// The bars and player chrome are away only while the landscape picture is shown by itself.
+pub fn App.video_fullscreen(a: App) -> bool {
+    a.landscape_video() && !a.video_controls && a.undo.is_none() && a.video_visible()
+}
+
+fn video_tap(mut v: ui.View<Msg>, height: f32, name: str) {
+    let black = v.style(ui.Style { bg: fill(0) })
+    v.button_box("video", name, .Fill, .Fixed(height), black, .VideoControls)
+}
+
+/// The bounds the phone may fit the picture into: x, y, width and height in whole dp, 16 bits each from the lowest.
 pub fn App.video_at(a: App) -> u64 {
-    let .Some(i) = a.playing else { return 0 }
-    if !(a.top_place() is .Player) || !is_cast(a.tracks[i].id) || a.kept.sound_only || a.sheeted_now() || !a.unfold.still() || a.slid != 0.0 || a.swing.at < 1.0 { return 0 }
+    if !a.video_visible() { return 0 }
+    if a.landscape_video() {
+        let h = if a.video_fullscreen() { a.height - a.top - a.bottom } else { a.shares(.Player).cover }
+        return video_bounds(a.video_edges.left, a.top, a.player_width(), h)
+    }
     let (over, side) = a.cover_place(a.shares(.Player).cover)
     if side < 48.0 { return 0 }
-    let x = ((a.width - side) / 2.0).to_u64()
-    let y = (a.top + over).to_u64()
-    let s = side.to_u64()
-    x + y * 0x1_0000 + s * 0x1_0000_0000 + s * 0x1_0000_0000_0000
+    video_bounds((a.width - side) / 2.0, a.top + over, side, side)
+}
+
+fn video_bounds(x: f32, y: f32, w: f32, h: f32) -> u64 {
+    if w < 1.0 || h < 1.0 { return 0 }
+    x.to_u64() + y.to_u64() * 0x1_0000 + w.to_u64() * 0x1_0000_0000 + h.to_u64() * 0x1_0000_0000_0000
 }
 
 /// Whether a sheet is out, or on its way.
