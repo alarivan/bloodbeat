@@ -547,7 +547,7 @@ pub fn App.video_fullscreen(a: App) -> bool {
 }
 
 fn video_tap(mut v: ui.View<Msg>, height: f32, name: str) {
-    let black = v.style(ui.Style { bg: fill(0) })
+    let black = v.style(ui.Style { bg: fill(0), color: .Some(ui.Color.from_rgb(0, 0.0)) })
     v.button_box("video", name, .Fill, .Fixed(height), black, .VideoControls)
 }
 
