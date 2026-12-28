@@ -811,11 +811,15 @@ fn order_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
     }
 }
 
+fn App.piece_width(a: App, p: Page) -> f32 {
+    let n = std.num.max<u64>(p.pieces.len(), 1).to_f32()
+    std.num.max<f32>(a.width - 2.0 * CARD_SIDE, 0.0) / n
+}
+
 /// The parts of an artist, over what can be done with the page; the one that shows has a light ground. What is pressed is
 /// drawn by `foot_keys`, reaching up over the page.
 fn pieces_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
-    let n = std.num.max<u64>(p.pieces.len(), 1).to_f32()
-    let wide = std.num.max<f32>(a.width - 2.0 * CARD_SIDE, 0.0) / n
+    let wide = a.piece_width(p)
     v.row("pieces", ui.Box { h: .Fixed(PIECES), pad: ui.Insets.xy(CARD_SIDE, 0.0) }) { mut v =>
         for k in 0..p.pieces.len() {
             let piece = p.pieces[a.nth(k, p.pieces.len())]
