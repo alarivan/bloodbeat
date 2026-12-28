@@ -140,8 +140,8 @@ fn sheet(a: App, mut v: ui.View<Msg>, look: Look) {
 /// What it is about, and a way to shut it. `mark` is as large as the cover of what plays.
 @inline
 fn sheet_head(a: App, mut v: ui.View<Msg>, title: str, by: str, from: str, look: Look, mark: |mut ui.View<Msg>| -> ()) {
-    let wide = std.num.max<f32>(a.width - SIDES - CARD_COVER - 2.0 * PAD - END_KEY - 2.0, 0.0)
-    v.row("head", ui.Box { h: .Fixed(SHEET_HEAD), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 2.0, 0.0) }) { mut v =>
+    let wide = std.num.max<f32>(a.width - SIDES - CARD_COVER - 2.0 * PAD - END_KEY, 0.0)
+    v.row("head", ui.Box { h: .Fixed(SHEET_HEAD), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0) }) { mut v =>
         for k in 0..3 {
             match a.nth(k, 3) {
                 0 => v.col("mark", ui.Box { w: .Fixed(CARD_COVER), h: .Fixed(CARD_COVER), align: .Center, justify: .Center }) { mut v => mark(mut v) }
@@ -150,7 +150,7 @@ fn sheet_head(a: App, mut v: ui.View<Msg>, title: str, by: str, from: str, look:
                     if !by.is_empty() { line(mut v, "by", by, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                     if !from.is_empty() { line(mut v, "from", from, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                 }
-                _ => sign_button(mut v, "close", .Wipe, END_KEY, KEY, ICON_ROW, look.ink.soft, .Shut, "Close", look)
+                _ => nudged(mut v, "close", .Wipe, END_KEY, KEY, ICON_ROW, look.ink.soft, edge_nudge(.Wipe, ICON_ROW, END_KEY, !a.kept.left), .Shut, "Close", look)
             }
         }
     }

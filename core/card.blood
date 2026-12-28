@@ -114,7 +114,7 @@ fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
                                 v.button_box("press", "Undo", .Fixed(UNDO_KEY), .Fixed(CARD_SAYS), look.press, .Undo)
                             }
                         }
-                        _ => sign_button(mut v, "dismiss", .Wipe, CROSS, CARD_SAYS, ICON_ROW, WHITE, .Dismiss, "Dismiss", look)
+                        _ => nudged(mut v, "dismiss", .Wipe, CROSS, CARD_SAYS, ICON_ROW, WHITE, edge_nudge(.Wipe, ICON_ROW, CROSS, !a.kept.left), .Dismiss, "Dismiss", look)
                     }
                 }
             }

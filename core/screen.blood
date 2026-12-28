@@ -283,8 +283,10 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                 for k in 0..2 { v.col_ix(k, ui.Box { pad: ui.Insets { left: 0.0, top: high * 0.4, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("fade", ui.Box { h: .Fixed(high * 0.6), style: fade }) } }
             }
         } else if open > 0.0 {
-            let side = art - 14.0
-            v.col("art", ui.Box { h: .Fixed((a.top + art) * open), align: .Center, pad: ui.Insets { left: 0.0, top: a.top + 7.0, right: 0.0, bottom: 0.0 }, style: fades }) { mut v =>
+            // Under the status bar and over its names `GAP` is seen: the name's capitals begin 15 under where the
+            // picture's room ends.
+            let side = art + 15.0 - 2.0 * GAP
+            v.col("art", ui.Box { h: .Fixed((a.top + art) * open), align: .Center, pad: ui.Insets { left: 0.0, top: a.top + GAP, right: 0.0, bottom: 0.0 }, style: fades }) { mut v =>
                 v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v =>
                     if p.place is .List(_) { covers(a, mut v, .Tile, all, side, look) } else {
                         // One whose cover has not come yet is blank, not a playlist.
@@ -297,7 +299,7 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
         // The height the names take, where the small picture and the arrow stand in the middle of.
         let names = if opens { (if artist { L_ARTIST } else { L_HEAD * cut_lines(two) }) + (if by.is_empty() { 0.0 } else { L_SUB + 4.0 }) + L_SUB } else { L_NAME + 2.0 + L_SUB + if by.is_empty() { 0.0 } else { L_SUB } }
         let mid = std.num.max<f32>(names, SMALL_ART)
-        v.col("words", ui.Box { h: .Fill, justify: .End, pad: a.sided(SIDES, 0.0, 0.0, if opens { 8.0 } else { 6.0 }) }) { mut v =>
+        v.col("words", ui.Box { h: .Fill, justify: .End, pad: a.sided(SIDES, 0.0, 0.0, GAP - 7.0) }) { mut v =>
             v.row("line", ui.Box { h: .Fixed(mid), align: .Center }) { mut v =>
                 for k in 0..5 {
                     match a.nth(k, 5) {
@@ -321,7 +323,9 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                         }
                         2 => v.spacer("between", .Fill, .Fixed(1.0))
                         3 => v.stack("fold", ui.Box { w: .Fixed(END_KEY), h: .Fixed(END_KEY) }) { mut v =>
-                            v.col("mark", ui.Box { pad: ui.Insets.xy((END_KEY - ICON_ROW) / 2.0, (END_KEY - ICON_ROW) / 2.0) }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
+                            let side = (END_KEY - ICON_ROW) / 2.0
+                            let nudge = edge_nudge(.Down, ICON_ROW, END_KEY, !a.kept.left)
+                            v.col("mark", ui.Box { pad: ui.Insets { left: side + nudge, top: side, right: side - nudge, bottom: side } }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
                             v.button_box("press", if opens { "Fold the picture" } else { "Open the picture" }, .Fixed(END_KEY), .Fixed(END_KEY), look.press, .Picture)
                         }
                         _ => v.spacer("edge", .Fixed(2.0), .Fixed(1.0))
@@ -568,8 +572,10 @@ fn row_cover(a: App, mut v: ui.View<Msg>, cover: str, lit: bool, sign: Sign, loo
 fn App.dotted(a: App, p: Page, i: u64) -> bool { !(p.place is .Queue) || i > 0 || !a.leads(p.songs[i]).is_empty() }
 
 /// Opens a song's sheet; as tall as its row.
-fn dots(mut v: ui.View<Msg>, i: u64, title: str, look: Look) {
-    sign_button(mut v, "more", .Dots, END_KEY, ROW, ICON_ROW, look.ink.soft, .More(i), "Options for $title", look)
+/// `edge`: they are the last thing of the row, at the screen's edge.
+fn dots(a: App, mut v: ui.View<Msg>, i: u64, title: str, edge: bool, look: Look) {
+    let nudge = if edge { edge_nudge(.Dots, ICON_ROW, END_KEY, !a.kept.left) } else { 0.0 }
+    nudged(mut v, "more", .Dots, END_KEY, ROW, ICON_ROW, look.ink.soft, nudge, .More(i), "Options for $title", look)
 }
 
 /// What stands at a song's end: the dots, and where songs are carried by it, the handle; what plays stays where it is.
@@ -577,9 +583,11 @@ fn ending(a: App, mut v: ui.View<Msg>, p: Page, i: u64, title: str, look: Look) 
     v.row("ending", ui.Box { w: .Hug, h: .Fixed(ROW), align: .Center }) { mut v =>
         for k in 0..2 {
             if a.nth(k, 2) == 0 {
-                if p.songs[i] == GONE || a.dotted(p, i) { dots(mut v, i, title, look) } else { v.spacer("more", .Fixed(END_KEY), .Fixed(1.0)) }
+                if p.songs[i] == GONE || a.dotted(p, i) { dots(a, mut v, i, title, !a.grippy(p), look) } else { v.spacer("more", .Fixed(END_KEY), .Fixed(1.0)) }
             } else if a.grippy(p) {
-                v.col("grip", ui.Box { w: .Fixed(GRIP), h: .Fixed(ROW), align: .Center, justify: .Center }) { mut v => if !(p.place is .Queue) || i > 0 { sign_in(mut v, .Grip, ICON_ROW + 2.0, look.ink.soft) } }
+                let nudge = edge_nudge(.Grip, ICON_ROW + 2.0, GRIP, !a.kept.left)
+                let side = (GRIP - ICON_ROW - 2.0) / 2.0
+                v.col("grip", ui.Box { w: .Fixed(GRIP), h: .Fixed(ROW), justify: .Center, pad: ui.Insets { left: side + nudge, top: 0.0, right: side - nudge, bottom: 0.0 } }) { mut v => if !(p.place is .Queue) || i > 0 { sign_in(mut v, .Grip, ICON_ROW + 2.0, look.ink.soft) } }
                 v.decorative()
             }
         }

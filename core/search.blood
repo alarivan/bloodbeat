@@ -334,8 +334,8 @@ fn card_row(a: App, mut v: ui.View<Msg>, r: u64, c: Card, look: Look) {
                 }
                 _ => match c.end {
                     .None => {}
-                    .Dots(i) => dots(mut v, i, c.name, look)
-                    .Cross(at) => sign_button(mut v, "cross", .Wipe, END_KEY, ROW, ICON_ROW, look.ink.soft, .Unrecent(at), "Remove ${c.name} from Recent", look)
+                    .Dots(i) => dots(a, mut v, i, c.name, true, look)
+                    .Cross(at) => nudged(mut v, "cross", .Wipe, END_KEY, ROW, ICON_ROW, look.ink.soft, edge_nudge(.Wipe, ICON_ROW, END_KEY, !a.kept.left), .Unrecent(at), "Remove ${c.name} from Recent", look)
                 }
             }
         }

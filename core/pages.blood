@@ -358,7 +358,8 @@ fn App.head_open(a: App, place: Place) -> f32 { a.openness(a.head_id(place), tru
 /// Where a page's rows begin. Most go under the status bar.
 fn App.above(a: App, place: Place) -> f32 {
     // Library's list has no name over it that would keep it from under the clock.
-    if a.filtered(place) && a.part != .Podcasts { return a.top }
+    // Its first row holds only half the padding over its cover.
+    if a.filtered(place) && a.part != .Podcasts { return a.top + GAP / 2.0 }
     match place { .Player | .Search => a.top, .Queue | .Words => a.top + a.over_open(place), _ => 0.0 }
 }
 

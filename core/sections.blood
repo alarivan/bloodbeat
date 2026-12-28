@@ -665,7 +665,9 @@ fn sect_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
         // The name goes before what is only a hint of the rest.
         let name = std.num.min<f32>(v.measure_text(s.name, ui.Font.sized(size, ui.FACE_BOLD)) + 1.0, std.num.max<f32>(room - many - pictures - PAD, 0.0))
         let rest = std.num.max<f32>(room - name - many - PAD, 0.0)
-        let pad = ui.Insets { left: if hand { 8.0 } else { left }, top: 0.0, right: if hand { SIDES } else { 8.0 }, bottom: 0.0 }
+        // The arrow's ink, not its place, stands `GAP` from the edge.
+        let out = GAP - (arrow - ICON_ROW) / 2.0 - ink_in(.Down) * ICON_ROW / 24.0
+        let pad = ui.Insets { left: if hand { out } else { left }, top: 0.0, right: if hand { SIDES } else { out }, bottom: 0.0 }
         v.row("mark", ui.Box { h: .Fixed(h), align: .Center, pad }) { mut v =>
             if hand {
                 v.col("arrow", ui.Box { w: .Fixed(arrow), align: .Center }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
@@ -697,8 +699,12 @@ fn sect_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
         }
         v.decorative()
         let how = if to { "open" } else { "folded" }
-        v.button_box("press", if s.many.is_empty() { "${s.name}, $how" } else if s.dir { "${s.name}, ${s.many} episode${if s.many == "1" { "" } else { "s" }}, $how" } else { "${s.name}, ${s.many}, $how" }, .Fill, .Fixed(h), look.press, .Sect(i))
-        if to { v.describe(ui.EXPANDED, "") }
+        // What is pressed is never under 44: it reaches out of a lower row, over what takes no press there.
+        let pressed = std.num.max<f32>(h, KEY)
+        v.col("over", ui.Box { h: .Fixed(h), justify: .Center }) { mut v =>
+            v.button_box("press", if s.many.is_empty() { "${s.name}, $how" } else if s.dir { "${s.name}, ${s.many} episode${if s.many == "1" { "" } else { "s" }}, $how" } else { "${s.name}, ${s.many}, $how" }, .Fill, .Fixed(pressed), look.press, .Sect(i))
+            if to { v.describe(ui.EXPANDED, "") }
+        }
         if to && s.to is .Some(msg) {
             let after = if hand { end + left - SIDES + sign + name + many + 8.0 } else { 0.0 }
             v.row("all", ui.Box { h: .Fixed(h), align: .Center, justify: a.far(), pad: ui.Insets { left: after, top: 0.0, right: if hand { 0.0 } else { end + 4.0 }, bottom: 0.0 } }) { mut v =>
@@ -801,8 +807,8 @@ fn order_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
 /// drawn by `foot_keys`, reaching up over the page.
 fn pieces_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
     let n = std.num.max<u64>(p.pieces.len(), 1).to_f32()
-    let wide = std.num.max<f32>(a.width - 2.0 * CARD_SIDE + 8.0, 0.0) / n
-    v.row("pieces", ui.Box { h: .Fixed(PIECES), pad: ui.Insets.xy(CARD_SIDE - 4.0, 0.0) }) { mut v =>
+    let wide = std.num.max<f32>(a.width - 2.0 * CARD_SIDE, 0.0) / n
+    v.row("pieces", ui.Box { h: .Fixed(PIECES), pad: ui.Insets.xy(CARD_SIDE, 0.0) }) { mut v =>
         for k in 0..p.pieces.len() {
             let piece = p.pieces[a.nth(k, p.pieces.len())]
             let on = piece == p.piece

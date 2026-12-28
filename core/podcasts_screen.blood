@@ -14,7 +14,7 @@ fn episode_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look)
     v.row_at("episode", i, ui.Box { h: .Fixed(ROW), style: look.row }) { mut v =>
         for part in 0..2 {
             if a.nth(part, 2) == 1 {
-                sign_button(mut v, "bin", .Bin, END_KEY, ROW, ICON_ROW, look.ink.soft, .Erase(i), "Delete ${t.title}", look)
+                nudged(mut v, "bin", .Bin, END_KEY, ROW, ICON_ROW, look.ink.soft, edge_nudge(.Bin, ICON_ROW, END_KEY, !a.kept.left), .Erase(i), "Delete ${t.title}", look)
                 continue
             }
             v.stack("main", ui.Box { w: .Fill, h: .Fixed(ROW) }) { mut v =>

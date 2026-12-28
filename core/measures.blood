@@ -31,9 +31,14 @@ const L_SUB: f32 = 16.0
 const L_LINE: f32 = 27.0
 
 // Margins and corners.
-const SIDES: f32 = 14.0
+/// The one padding, as seen: from the screen's edges to what is drawn, between a page's blocks, from a page's end to the
+/// foot, around a row of buttons and in the card of what plays. It is also the space between things: covers in Search's
+/// rows, Home's cards, Library's covers. Rows keep their own heights.
+const GAP: f32 = 12.0
+const SIDES: f32 = GAP
 const TITLE_TOP: f32 = 8.0
-const TITLE_LOW: f32 = 4.0
+/// Almost nothing: a name's line already holds half the padding under its letters, as a row holds it over its cover.
+const TITLE_LOW: f32 = 1.0
 /// A page's name, below the status bar.
 const TITLE: f32 = TITLE_TOP + L_TITLE + TITLE_LOW
 const PAD: f32 = 6.0
@@ -42,19 +47,17 @@ const CORNER: f32 = 5.0
 // Rows and covers.
 const ROW: f32 = 48.0
 const COVER: f32 = 36.0
-/// The row a part opens with, and the covers at its end while it is folded.
-const SECT: f32 = 44.0
+/// The row a part opens with, and the covers at its end while it is folded. With what its neighbours hold over and under
+/// theirs, `GAP` is seen on both sides of its name; what is pressed of it reaches out of the row.
+const SECT: f32 = 2.0 * GAP
 /// A directory's, within another part, and how far in what is within begins.
 const SECT_IN: f32 = 44.0
 const IN: f32 = 10.0
-const PEEK: f32 = 24.0
+const PEEK: f32 = 16.0
 /// A row of a sheet and of Settings.
 const ITEM: f32 = 44.0
 /// A cover that goes sideways, the gap between two, and what stands under it: its name, and its artist as pressed.
 const WIDE: f32 = 96.0
-/// The one space between things: what stands between two covers in Search's rows. Home's cards, Library's rows and covers,
-/// and covers side by side anywhere keep it.
-const GAP: f32 = ROW - COVER
 const NAME: f32 = 21.0
 const WHOSE: f32 = 16.0
 /// How far what is pressed of that artist reaches up over the name; with the gap below it is 32 high.
@@ -88,23 +91,24 @@ const ICON_ROW: f32 = 18.0
 const FOOT_TOP: f32 = 0.0
 /// The search's field, and it with what stands over and under it.
 const FIELD_BOX: f32 = 44.0
-const FIELD: f32 = 2.0 + FIELD_BOX + 4.0
-const CARD: f32 = 52.0
+const FIELD: f32 = FIELD_BOX + 2.0 * GAP
 const CARD_COVER: f32 = 40.0
-const CARD_SIDE: f32 = 8.0
+/// What plays: its cover with the padding round it, and under that the line of how far the song is.
+const CARD_BODY: f32 = CARD_COVER + 2.0 * GAP
+const CARD: f32 = CARD_BODY + 3.0
+const CARD_SIDE: f32 = GAP
 const CARD_ICON: f32 = 24.0
 const NAV: f32 = 60.0
 const NAV_ICON: f32 = 22.0
 /// Under the places the page runs on behind a nearly black that hides this much of it, one strength from their top to the
 /// screen's foot (the drawing in build/design/nav).
 const MENU_HIDES: f32 = 0.82
-/// A row of buttons, all of it pressed, and the room over what is seen of one and under it.
-const ACTS: f32 = 48.0
-const ACTS_TOP: f32 = (ACTS - BOX) / 2.0
+/// A row of buttons, all of it pressed: the outline of Play, the tallest there, with the padding over and under it.
+const ACTS: f32 = 39.0 + 2.0 * GAP
 /// The parts of an artist, and the actions under them.
-const PIECES: f32 = 36.0
+const PIECES: f32 = BOX + GAP
 const PIECES_UP: f32 = 12.0
-const PIECES_TOP: f32 = 4.0
+const PIECES_TOP: f32 = GAP
 
 // The player.
 const COVER_MOST: f32 = 300.0
@@ -145,11 +149,11 @@ const SW_H: f32 = 22.0
 
 // Library as one list, and Home's grid.
 const LCOVER: f32 = 48.0
-const LROW: f32 = LCOVER + GAP
+const LROW: f32 = LCOVER + ROW - COVER
 const T_LIB: f32 = 15.0
 /// A card of Home's grid, two across; its cover is as high.
 const CARD_H: f32 = 44.0
 /// How far what is pressed of it reaches over it and under it: 48 high.
 const CARD_REACH: f32 = 2.0
-/// The filters' row on Library's foot: as the row of actions, its boxes `BOX` high and all of it pressed.
-const FILTERS: f32 = ACTS
+/// The filters' row on Library's foot: its boxes `BOX` high with the padding over and under them, all of it pressed.
+const FILTERS: f32 = BOX + 2.0 * GAP

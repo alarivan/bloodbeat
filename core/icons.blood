@@ -5,6 +5,31 @@ namespace bloodbeat.core
 @derive(Copy, Eq)
 enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Saved, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Search, Library, Settings, Menu, Wipe, Phone, Speaker, Queue, Words, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Film, Headphones, Key, Plug, FoldUp, OpenUp, Order, Grip, Home, Hand }
 
+/// How far in from the side of its square the ink of a sign that stands at an edge begins, in 24ths of the square.
+fn ink_in(sign: Sign) -> f32 {
+    match sign {
+        .Dots => 9.55
+        .Back => 6.45
+        .Wipe => 4.95
+        .Down | .Up => 4.45
+        .Plus => 3.95
+        .Grip => 3.9
+        .Bin => 3.45
+        .Saved => 3.3
+        .Repeat | .RepeatOne => 2.95
+        .Shuffle => 2.45
+        .AddTo => 1.95
+        _ => 0.0
+    }
+}
+
+/// How far `sign`, `size` a side, is moved from the middle of a box `w` wide at the screen's edge so that its ink stands
+/// `GAP` from that edge: toward the right edge if `right`, else toward the left.
+fn edge_nudge(sign: Sign, size: f32, w: f32, right: bool) -> f32 {
+    let n = (w - size) / 2.0 + ink_in(sign) * size / 24.0 - GAP
+    if right { n } else { 0.0 - n }
+}
+
 /// Draws `sign`, `size` dp a side.
 fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) { sign_as(mut v, sign, size, rgb, false) }
 

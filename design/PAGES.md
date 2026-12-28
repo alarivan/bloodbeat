@@ -21,11 +21,14 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - **Everything is dense** (the owner's choice of drawing B, `build/design/dense/`), from one table of measures
   (`core/measures.blood`). Letters in dp: a page's name 24 bold, an artist's 30, an album's 22, a part's 16, a row's name 14, its
   second line and the words of the places 12, buttons and small words 12, a line of the lyrics 23; never under 12. Rows are 48 high with a cover of 36,
-  a part's row and a sheet's 44, what can be done with a page shows 28 (36 in the player) in a row 48 high, all of it pressed, what plays is 52 with a cover of 40,
-  the places are 60, the search's field 44, the card of Undo 48, the player's cover 300 at the most. 14 dp stay free at the sides.
-- **One space between things,** the one between two covers in Search's rows (12 dp; the owner, 27 December): between Home's cards,
-  down and across, between Library's rows and its covers, between covers side by side anywhere, and under a cover's words.
-  At a page's end its last thing stands a full gap clear of the foot.
+  a sheet's 44, a part's name 24 (pressed 44), what can be done with a page stands in a row 63 high, all of it pressed, what plays is 67
+  with a cover of 40, the places are 60, the search's field 44, the card of Undo 48, the player's cover 300 at the most.
+- **One padding, seen** (the owner, 28 December 2026: "it should all be the same padding"; `GAP`, 12 dp, one line to change):
+  from the screen's edges to what is drawn, both alike; between a page's blocks (its name and what is under it, Home's parts);
+  from a page's end to the foot; over, under and beside the row of actions, Library's filters and Search's field; round the
+  cover of what plays. It is measured to what is seen, not to what is pressed, and it is also the space between two covers,
+  between Home's cards and Library's covers. Rows keep their own heights, and an album's numbers stay close to the edge (the
+  owner, 27 December).
 - Shape says the kind: a square is an album or a playlist, a circle an artist; on Search every cover is square and a small sign
   says the kind. A playlist shows four of its covers.
 - **The foot,** from its top: what can be done with the page; what plays; the places. What plays and the places are always there.
@@ -227,7 +230,7 @@ each, with a small cover (a circle for an artist), the name, and under it what i
 "Playlist · 9 songs", "Podcast · 4 episodes"; the phone sign before what is on the phone). **The saved songs stand first;** a tap
 opens them as a page. Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
 at once: a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
-- **Filters** lie on the foot in one 48 dp row, with the same room above and below as the actions: Playlists, Albums, Artists,
+- **Filters** lie on the foot in one 52 dp row, with the padding over and under them: Playlists, Albums, Artists,
   Podcasts. One shows only its kind; tapped again, or Back, it
   lets go. Under Podcasts the folder stands as it is on the phone, its folders opening in place.
 - **One button** at the thumb's end of that row brings up a sheet: Lately played (what was started last first, then what was added
