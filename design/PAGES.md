@@ -131,7 +131,8 @@ folded until they are opened.
 - Before anything was played it says so, with a button for the music folder, where none is chosen, and one for Search.
 
 ## 2 Search
-**What is one thing stands once,** the phone's copy where there is one: the same recording, record (not its deluxe edition, its
+**What is one thing stands once** (here, in Library and on Home; an artist spelled two ways is one, under the phone's
+spelling), the phone's copy where there is one: the same recording, record (not its deluxe edition, its
 single, a live or remixed take) or artist, from whatever source; two of one name at one source stay two. Where in doubt, two.
 Searches one's own music and online at once. The field stands at the bottom, right above the keyboard, and what was found
 stands on it in **one list**, read from the field up: no parts, no headings, nothing folds, no sideways row, nothing large.

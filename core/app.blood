@@ -277,7 +277,11 @@ pub struct App {
     /// The phone's further tracks of a title and artist that `names` has.
     twins: Map<str, Vec<u64>> = Map.new()
     albums: Vec<Album> = []
+    /// The phone's records by `record_key`.
+    records: Map<str, Record> = Map.new()
     artists: Vec<Artist> = []
+    /// Where each artist stands in `artists`, by `name_word`.
+    named: Map<str, u64> = Map.new()
     kept: Kept = Kept {}
     /// The page on top last. Never empty.
     pages: Vec<Page> = []
@@ -1329,7 +1333,7 @@ impl ui.App<Msg> for App {
                         .FarArtist(at) => {
                             let x = p.artists[at].clone()
                             // Only a name is known of one whose source gave no id.
-                            if x.id.is_empty() && !a.artists.any({ y => y.name == x.name }) { a.to_named(x) } else { let s = artist_shelf(x); a.follow(move s) }
+                            if x.id.is_empty() && a.artist_at(x.name) is .None { a.to_named(x) } else { let s = artist_shelf(x); a.follow(move s) }
                         }
                         .FarList(at) => { let s = list_shelf(p.lists[at]); a.follow(move s) }
                     }
@@ -1548,7 +1552,7 @@ fn App.head_covers(a: App, p: Page) -> Vec<str> {
             if p.songs.is_empty() { [] } else { [a.tracks[p.songs[0]].cover.clone()] }
         }
         .Artist(name) => {
-            for x in a.artists { if x.name == name { return [a.albums[x.albums[0]].cover.clone()] } }
+            if a.artist_at(name) is .Some(i) { return [a.albums[a.artists[i].albums[0]].cover.clone()] }
             []
         }
         _ => if p.songs.is_empty() { [] } else { [a.tracks[p.songs[0]].cover.clone()] }

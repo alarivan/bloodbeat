@@ -20,18 +20,14 @@ fn same_song(a: bloodbeat.sources.Song, b: bloodbeat.sources.Song) -> bool {
     if a.ms > 0 && b.ms > 0 { bloodbeat.sources.deezer.near(a.ms, b.ms) } else { !noted(a.title) && !noted(b.title) }
 }
 
-/// One artist and one title of the same edition.
-fn same_names(title: str, artist: str, x: bloodbeat.sources.Album) -> bool {
-    artist_key(artist) == artist_key(x.artist) && title_key(title) == title_key(x.title)
-}
+/// What a record is known by: its artist and its title of one edition.
+fn record_key(artist: str, title: str) -> str { "${artist_key(artist)}\t${title_key(title)}" }
+
+/// What an artist is known by.
+fn name_word(name: str) -> str { sound_word(bloodbeat.sources.lrclib.plain(name)) }
 
 /// Two records of sources: a single is not the album of its name.
-fn same_album(a: bloodbeat.sources.Album, b: bloodbeat.sources.Album) -> bool { a.kind == b.kind && same_names(a.title, a.artist, b) }
-
-/// Whether a source's record is the one the phone has `files` of. The phone does not say what a single is.
-fn phone_album(x: bloodbeat.sources.Album, title: str, artist: str, files: u64) -> bool {
-    same_names(title, artist, x) && !(x.kind == .Single && files >= 4)
-}
+fn same_album(a: bloodbeat.sources.Album, b: bloodbeat.sources.Album) -> bool { a.kind == b.kind && record_key(a.artist, a.title) == record_key(b.artist, b.title) }
 
 /// Whose an id is: the source, of an addon the addon.
 fn source_of(id: str) -> str {
@@ -46,4 +42,4 @@ fn same_act(a: bloodbeat.sources.Artist, b: bloodbeat.sources.Artist) -> bool {
     same_name(a.name, b.name)
 }
 
-fn same_name(a: str, b: str) -> bool { sound_word(bloodbeat.sources.lrclib.plain(a)) == sound_word(bloodbeat.sources.lrclib.plain(b)) }
+fn same_name(a: str, b: str) -> bool { a == b || name_word(a) == name_word(b) }

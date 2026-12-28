@@ -49,10 +49,6 @@ test "which two albums are one" {
     assert !same_album(plain, record("Mezzanine (Karaoke Version)", "Massive Attack", .Album))
     assert !same_album(plain, record("Mezzanine", "Massive Attack", .Single))
     assert !same_album(plain, record("Mezzanine", "Another", .Album))
-    // What the phone has of it: files, their record and artist. A single is not an album of several files.
-    assert phone_album(plain, "Mezzanine", "Massive Attack", 11)
-    assert phone_album(record("Teardrop", "Massive Attack", .Single), "Teardrop", "Massive Attack", 1)
-    assert !phone_album(record("Mezzanine", "Massive Attack", .Single), "Mezzanine", "Massive Attack", 4)
 }
 
 fn act(id: str, name: str) -> bloodbeat.sources.Artist { bloodbeat.sources.Artist { id: id.clone(), name: name.clone() } }
@@ -65,4 +61,12 @@ test "which two artists are one" {
     assert !same_act(act("youtube:UC1", "Nirvana"), act("youtube:UC2", "Nirvana"))
     assert !same_act(act("eclipse:shop:ar1", "Nirvana"), act("eclipse:shop:ar2", "Nirvana"))
     assert !same_act(act("", "Кино"), act("", "Kino"))
+}
+
+test "a source's single is not the phone's album of its name" {
+    let a = holding([own(1, "Mezzanine", "Massive Attack", 1000)])?
+    assert a.on_record(record("Record 1", "Massive Attack", .Album))
+    assert a.on_record(record("Record 1", "Massive Attack", .Single))
+    a.records.insert(record_key("Massive Attack", "Record 1"), Record { id: "phone:1", files: 4 })
+    assert !a.on_record(record("Record 1", "Massive Attack", .Single))
 }

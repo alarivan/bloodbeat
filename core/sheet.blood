@@ -37,7 +37,7 @@ fn App.picks(a: App, move songs: Vec<u64>) -> Page {
 fn App.choice(a: App, move artists: Vec<bloodbeat.sources.Artist>) -> Page {
     for x in mut artists {
         if !x.cover.is_empty() { continue }
-        for y in a.artists { if y.name == x.name { x.cover = a.albums[y.albums[0]].cover.clone() } }
+        if a.artist_at(x.name) is .Some(i) { x.cover = a.albums[a.artists[i].albums[0]].cover.clone() }
     }
     let p = Page { place: .Library, artists: move artists, list: empty_list() }
     for i in 0..p.artists.len() { p.tiles.push(.FarArtist(i)) }

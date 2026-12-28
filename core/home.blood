@@ -33,8 +33,8 @@ fn Catalog.empty(c: Catalog) -> bool { c.songs.is_empty() && c.albums.is_empty()
 /// Whether these two are one tile.
 fn one_tile(a: Late, b: Late) -> bool {
     a.kind == b.kind && match a.kind {
-        "artist" => a.name == b.name
-        "album" => a.id == b.id || (a.name == b.name && a.by == b.by)
+        "artist" => same_name(a.name, b.name)
+        "album" => a.id == b.id || record_key(a.by, a.name) == record_key(b.by, b.name)
         _ => a.id == b.id
     }
 }
@@ -82,10 +82,8 @@ fn App.list_played(a: App, place: Place) -> Option<Late> {
             .None
         }
         .Artist(name) => {
-            for x in a.artists {
-                if x.name == name { return .Some(Late { kind: "artist", id: "", name: name.clone(), cover: a.albums[x.albums[0]].cover.clone() }) }
-            }
-            .None
+            let .Some(at) = a.artist_at(name) else { return .None }
+            .Some(Late { kind: "artist", id: "", name: name.clone(), cover: a.albums[a.artists[at].albums[0]].cover.clone() })
         }
         .List(id) => {
             let .Some(at) = a.list_at(id) else { return .None }
@@ -312,9 +310,11 @@ fn App.hold_part(_a: App, old: Page, mut fresh: Page, top: u64, offset: i64) -> 
 /// What Home shows of what was started, as tiles; what is not there now is left out.
 fn App.started(a: App, mut p: Page) -> Vec<Tile> {
     let out: Vec<Tile> = []
+    // What was written down under two spellings before it was one card.
+    let seen: Set<str> = Set.new()
     for x in a.as_played {
         if out.len() == 2 * GRID { break }
-        if x.off { continue }
+        if !seen.insert(late_key(x)) || x.off { continue }
         match x.kind {
             "album" => {
                 // Of a source's album only some songs may be here: it is opened and played from its source.
@@ -327,13 +327,11 @@ fn App.started(a: App, mut p: Page) -> Vec<Tile> {
             "artist" => {
                 let own: Option<u64> = .None
                 let phone = a.phone_count
-                for i in 0..a.artists.len() {
-                    // With only saved songs of him here, the source that is known has the rest.
-                    if a.artists[i].name == x.name && (x.id.is_empty() || a.artists[i].songs.any({ s => s < phone })) { own = .Some(i) }
-                }
+                // With only saved songs of him here, the source that is known has the rest.
+                if a.artist_at(x.name) is .Some(i) && (x.id.is_empty() || a.artists[i].songs.any({ s => s < phone })) { own = .Some(i) }
                 if own is .Some(i) { out.push(.Artist(i)) } else {
                     let cover = x.cover.clone()
-                    for y in a.kept.artists { if y.name == x.name && !y.cover.is_empty() { cover = y.cover.clone() } }
+                    for y in a.kept.artists { if same_name(y.name, x.name) && !y.cover.is_empty() { cover = y.cover.clone() } }
                     out.push(.FarArtist(p.artists.len()))
                     p.artists.push(bloodbeat.sources.Artist { id: x.id.clone(), name: x.name.clone(), cover })
                 }

@@ -262,7 +262,7 @@ fn App.play_row(mut a: App, r: u64) {
 /// Whether one's own songs of this artist are on the phone.
 fn App.on_phone(a: App, name: str) -> bool {
     let phone = a.phone_count
-    a.artists.any({ x => x.name == name && x.songs.any({ s => s < phone }) })
+    a.artist_at(name) is .Some(i) && a.artists[i].songs.any({ s => s < phone })
 }
 
 /// What stands at a row's end.

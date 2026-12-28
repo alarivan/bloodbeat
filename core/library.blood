@@ -101,6 +101,9 @@ struct Album {
     songs: Vec<u64>
 }
 
+/// A record the phone has: its album's id, and how many files of it.
+struct Record { id: str, files: u64 }
+
 struct Artist {
     name: str
     songs: Vec<u64>
@@ -232,8 +235,12 @@ fn App.gather(mut a: App) {
     let tracks = a.tracks.view_of()
     for album in mut albums { album.songs.sort_by({ x, y => tracks[x].number.cmp(tracks[y].number) }) }
     albums.sort_by({ x, y => y.added.cmp(x.added) })
+    a.records = Map.new()
+    for x in albums {
+        if phone_id(x.id) { a.records.insert(record_key(x.artist, x.title), Record { id: x.id.clone(), files: x.songs.len() }) }
+    }
     let artists: Vec<Artist> = []
-    let who: Map<str, u64> = Map.new()
+    a.named = Map.new()
     for i in 0..albums.len() {
         for song in albums[i].songs {
             let t = tracks[song]
@@ -241,12 +248,15 @@ fn App.gather(mut a: App) {
                 else if !t.artist_id.is_empty() { [t.artist.clone()] } else { surely(t.artist) }
             for name in names {
                 if name.is_empty() { continue }
-                if who.lookup(name) is .Some(at) {
+                // However it is spelled it is one artist; the phone's spelling stands.
+                let key = name_word(name)
+                if a.named.lookup(key) is .Some(at) {
+                    if song < a.phone_count && !artists[at].songs.any({ s => s < a.phone_count }) { artists[at].name = name.clone() }
                     // Songs and albums come in order, so only the last can be this one.
                     if artists[at].songs[artists[at].songs.len() - 1] != song { artists[at].songs.push(song) }
                     if artists[at].albums[artists[at].albums.len() - 1] != i { artists[at].albums.push(i) }
                 } else {
-                    who.insert(name.clone(), artists.len())
+                    a.named.insert(move key, artists.len())
                     artists.push(Artist { name: name.clone(), songs: [song], albums: [i] })
                 }
             }
@@ -255,6 +265,9 @@ fn App.gather(mut a: App) {
     a.albums = move albums
     a.artists = move artists
 }
+
+/// The artist of this name among one's own, however it is spelled.
+fn App.artist_at(a: App, name: str) -> Option<u64> { a.named.lookup(name_word(name)) }
 
 /// Where a playlist's song is among the tracks, `GONE` when it is not.
 fn App.find(a: App, e: Entry) -> u64 {

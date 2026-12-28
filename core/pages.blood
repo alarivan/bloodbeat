@@ -251,7 +251,7 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
         }
         .Artist(name) => {
             let own: Vec<u64> = []
-            for i in 0..a.artists.len() { if a.artists[i].name == name { own = a.artists[i].songs.clone() } }
+            if a.artist_at(name) is .Some(i) { own = a.artists[i].songs.clone() }
             if own.is_empty() { return .None }
             let key = a.whole_key(place)
             let theirs = a.whole_songs(key)

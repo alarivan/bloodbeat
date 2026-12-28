@@ -201,23 +201,28 @@ fn App.songs_rows(a: App, mut p: Page) {
 fn App.own_lists(a: App) -> Vec<Tile> { [Tile.List(i) for i in 0..a.kept.lists.len()] }
 
 fn App.own_albums(a: App, mut p: Page) -> Vec<Tile> {
+    // What the phone has too is shown as the phone's.
     p.albums = a.kept.albums.clone()
+    p.albums.retain({ x => !a.on_record(x) })
     let them = [Tile.FarAlbum(i) for i in 0..p.albums.len()]
     for i in 0..a.albums.len() {
         let id = a.albums[i].id
         if id.is_empty() || p.albums.any({ x => x.id == id }) { continue }
+        if !phone_id(id) && a.records.contains(record_key(a.albums[i].artist, a.albums[i].title)) { continue }
         them.push(.Album(i))
     }
     them
 }
 
 fn App.own_artists(a: App, mut p: Page) -> Vec<Tile> {
+    // A saved one the phone has too is the phone's, unless its source has two of the name: which is meant cannot be told.
     p.artists = a.kept.artists.clone()
+    p.artists.retain({ x => !a.on_phone(x.name) || a.kept.artists.any({ y => y.id != x.id && source_of(y.id) == source_of(x.id) && same_name(x.name, y.name) }) })
     let them = [Tile.FarArtist(i) for i in 0..p.artists.len()]
     for i in 0..a.artists.len() {
         let x = a.artists.view_of()[i]
         // Saved too, and with nothing on the phone: its page at the source has it all.
-        if p.artists.any({ y => y.name == x.name }) && !x.songs.any({ s => s < a.phone_count }) { continue }
+        if p.artists.any({ y => same_name(y.name, x.name) }) && !x.songs.any({ s => s < a.phone_count }) { continue }
         them.push(.Artist(i))
     }
     them
@@ -313,8 +318,8 @@ fn App.ordered(a: App, p: Page, move them: Vec<Tile>) -> Vec<Tile> {
 /// What tells a started thing from others: an artist by his name, an album by its name and whose it is.
 fn late_key(x: Late) -> str {
     match x.kind {
-        "artist" => "a${x.name}"
-        "album" => "b${x.name} ${x.by}"
+        "artist" => "a${name_word(x.name)}"
+        "album" => "b${record_key(x.by, x.name)}"
         "mix" => "m${x.id}"
         _ => "l${x.id}"
     }

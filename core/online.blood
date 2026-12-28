@@ -229,19 +229,15 @@ fn App.own_hits(a: App, words: [str]) -> bloodbeat.sources.Found {
     found
 }
 
+/// Whether the phone has the record a source calls `x`.
+fn App.on_record(a: App, x: bloodbeat.sources.Album) -> bool {
+    a.records.get_view(record_key(x.artist, x.title)) is .Some(r) && !(x.kind == .Single && r.files >= 4)
+}
+
 /// Whether `x` stands among `them` already: by its id, as a record the phone has, or as another source's.
 fn App.has_record(a: App, them: [bloodbeat.sources.Album], x: bloodbeat.sources.Album) -> bool {
-    for y in them {
-        if y.id == x.id { return true }
-        if !phone_id(y.id) {
-            if same_album(y, x) { return true }
-            continue
-        }
-        let files: u64 = 0
-        for own in a.albums { if own.id == y.id { files = own.songs.len() } }
-        if phone_album(x, y.title, y.artist, files) { return true }
-    }
-    false
+    let own = if a.on_record(x) && a.records.get_view(record_key(x.artist, x.title)) is .Some(r) { r.id.clone() } else { "" }
+    them.any({ y => y.id == x.id || y.id == own || (!phone_id(y.id) && same_album(y, x)) })
 }
 
 /// One row for each artist. The phone's, whose id is empty, stand for a source's of the same name, unless that source has
@@ -913,7 +909,7 @@ fn App.named_by(a: App, text: str, id: str, artists: [bloodbeat.sources.Artist])
 }
 
 /// Whether the library has an artist of just this name.
-fn App.knows(a: App, name: str) -> bool { a.artists.any({ x => x.name == name }) || a.kept.artists.any({ x => x.name == name }) }
+fn App.knows(a: App, name: str) -> bool { a.artist_at(name) is .Some(_) || a.kept.artists.any({ x => same_name(x.name, name) }) }
 
 /// The text taken apart where it surely names several: at `;` and at `feat.`, `ft.` or `featuring` between words.
 fn surely(text: str) -> Vec<str> {
@@ -945,7 +941,8 @@ fn App.to_named(mut a: App, x: bloodbeat.sources.Artist) {
     a.shut_now()
     let name = x.name.clone()
     let phone = a.phone_count
-    if a.artists.any({ y => y.name == name && y.songs.any({ s => s < phone }) }) { return a.go(.Artist(name)) }
+    let own = a.artist_at(name)
+    if own is .Some(i) && a.artists[i].songs.any({ s => s < phone }) { return a.go(.Artist(a.artists[i].name.clone())) }
     if !x.id.is_empty() {
         let s = Shelf { id: x.id.clone(), kind: "artist", name, cover: x.cover.clone() }
         return a.open_shelf(move s)
@@ -954,7 +951,7 @@ fn App.to_named(mut a: App, x: bloodbeat.sources.Artist) {
         let n = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: name.clone() })
         if a.artist_question is .Some(old) { let _ = a.questions.remove(old) }
         a.artist_question = .Some(n)
-    } else if a.artists.any({ y => y.name == name }) { a.go(.Artist(name)) }
+    } else if own is .Some(i) { a.go(.Artist(a.artists[i].name.clone())) }
     else { a.failed("No page for $name") }
 }
 

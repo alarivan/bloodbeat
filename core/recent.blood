@@ -138,7 +138,7 @@ fn App.play_late(mut a: App, x: Late) {
 fn App.recent_tap(mut a: App, at: u64) {
     let x = a.kept.lately.view_of()[at].clone()
     // One's own artist whose songs are gone has no page here: he is looked for at a source.
-    if x.kind == "artist" && x.id.is_empty() && !a.artists.any({ y => y.name == x.name }) {
+    if x.kind == "artist" && x.id.is_empty() && a.artist_at(x.name) is .None {
         a.to_recent(x.clone())
         a.settles = a.clock + SETTLE_NS
         return a.to_named(bloodbeat.sources.Artist { id: "", name: x.name.clone(), cover: x.cover.clone() })

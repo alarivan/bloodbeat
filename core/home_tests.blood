@@ -834,3 +834,8 @@ test "a card answers where it is pressed, 48 high, and not between two cards" {
         later(mut a, 500)
     }
 }
+
+test "one record or artist spelled two ways has one card" {
+    let a = with_radio([Late { kind: "album", id: "youtube:x", name: "record 0", by: "artist 0" }, Late { kind: "album", id: "al0", name: "Record 0", by: "Artist 0" }, Late { kind: "artist", id: "", name: "ARTIST 0" }, Late { kind: "artist", id: "", name: "Artist 0" }])?
+    assert card_names(a).len() == 2
+}
