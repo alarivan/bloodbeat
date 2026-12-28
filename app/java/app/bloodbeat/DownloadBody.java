@@ -14,6 +14,7 @@ import java.util.zip.GZIPInputStream;
 /** Reads a complete direct audio representation, including servers that cap each byte-range reply. */
 final class DownloadBody implements Closeable {
     private static final long PIECE = 8L << 20;
+    private static final Pattern FIRST_RANGE = Pattern.compile("bytes=0+-[0-9]*", Pattern.CASE_INSENSITIVE);
     private static final Pattern RANGE = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)", Pattern.CASE_INSENSITIVE);
 
     interface Open { HttpURLConnection get(Map<String, String> headers) throws IOException; }
@@ -39,7 +40,9 @@ final class DownloadBody implements Closeable {
         this.narrow = narrow;
         headers.putAll(sent);
         headers.put("Accept-Encoding", "identity");
-        headers.remove("Range");
+        // Like playback, honor a source's initial range when it starts the file. Continuations use our own offsets.
+        String first = headers.get("Range");
+        if (narrow || first == null || !FIRST_RANGE.matcher(first).matches()) headers.remove("Range");
         headers.remove("If-Range");
     }
 

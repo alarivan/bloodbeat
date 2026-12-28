@@ -29,8 +29,19 @@ public final class DownloadBodyTest {
             var h = x.getRequestHeaders();
             String path = x.getRequestURI().getPath();
             switch (path) {
-                case "/cap", "/bad-range", "/wrong-size", "/changed" -> {
+                case "/cap", "/bad-range", "/wrong-size", "/changed", "/bootstrap" -> {
                     String range = h.getFirst("Range");
+                    if (path.equals("/bootstrap")) {
+                        String tag = h.getFirst("If-Range");
+                        if (tag == null && !("bytes=0-" + (CAP - 1)).equals(range)) {
+                            reply(x, 200, AUDIO.length, Arrays.copyOf(AUDIO, CAP));
+                            break;
+                        }
+                        if (tag != null && (!tag.equals("\"audio\"") || range == null || !range.endsWith("-"))) {
+                            reply(x, 416, -1, new byte[0]);
+                            break;
+                        }
+                    }
                     int start = range == null ? 0 : Integer.parseInt(range.substring(6, range.indexOf('-')));
                     if (path.equals("/bad-range")) start++;
                     int end = Math.min(start + CAP, AUDIO.length);
@@ -38,6 +49,10 @@ public final class DownloadBodyTest {
                     x.getResponseHeaders().set("ETag", "\"audio\"");
                     x.getResponseHeaders().set("Content-Range", "bytes " + start + "-" + (end - 1) + "/" + size);
                     reply(x, 206, end - start + (path.equals("/wrong-size") ? 1 : 0), Arrays.copyOfRange(AUDIO, start, end));
+                }
+                case "/whole" -> {
+                    if (h.getFirst("Range") != null || h.getFirst("If-Range") != null) reply(x, 416, -1, new byte[0]);
+                    else reply(x, 200, AUDIO.length, AUDIO);
                 }
                 case "/chunked" -> reply(x, 200, 0, AUDIO);
                 case "/gzip" -> {
@@ -76,13 +91,17 @@ public final class DownloadBodyTest {
     }
 
     private static DownloadBody body(int port, String path, boolean narrow) {
+        return body(port, path, narrow, Map.of());
+    }
+
+    private static DownloadBody body(int port, String path, boolean narrow, Map<String, String> hints) {
         return new DownloadBody(sent -> {
             var c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + path).openConnection();
             c.setConnectTimeout(2000);
             c.setReadTimeout(path.equals("/delayed") ? 150 : 2000);
             sent.forEach(c::setRequestProperty);
             return c;
-        }, Map.of(), narrow);
+        }, hints, narrow);
     }
 
     private static byte[] read(DownloadBody file) throws IOException {
@@ -119,6 +138,14 @@ public final class DownloadBodyTest {
             int port = server.getAddress().getPort();
             complete(port, "/cap", AUDIO.length, false);
             complete(port, "/cap", AUDIO.length, true);
+            try (var file = body(port, "/bootstrap", false, Map.of("rAnGe", "bytes=0-" + (CAP - 1), "If-Range", "\"stale\""))) {
+                if (file.start() != AUDIO.length || !Arrays.equals(read(file), AUDIO)) throw new AssertionError("cold bootstrap");
+            }
+            for (String range : new String[] { "bytes=1-", "bytes=-64", "bytes=0-32,64-" }) {
+                try (var file = body(port, "/whole", false, Map.of("Range", range, "If-Range", "\"stale\""))) {
+                    if (file.start() != AUDIO.length || !Arrays.equals(read(file), AUDIO)) throw new AssertionError("whole file for " + range);
+                }
+            }
             complete(port, "/gzip", -1, false);
             complete(port, "/chunked", -1, false);
             fails(port, "/bad-range", "range");
@@ -137,7 +164,7 @@ public final class DownloadBodyTest {
                 read(file);
                 throw new AssertionError("stalled response ended without timing out");
             } catch (SocketTimeoutException expected) { /* Idle read timeout is not an EOF. */ }
-            System.out.println("13 loopback HTTP cases passed");
+            System.out.println("17 loopback HTTP cases passed");
         } finally {
             server.stop(0);
             threads.shutdownNow();
