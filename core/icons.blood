@@ -34,9 +34,9 @@ fn edge_nudge(sign: Sign, size: f32, w: f32, right: bool) -> f32 {
 fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) { sign_as(mut v, sign, size, rgb, false) }
 
 /// `solid`: filled where it can be, for the place one is at.
-fn sign_as(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32, solid: bool) {
+fn sign_as(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32, solid: bool, outset: f32 = 0.0) {
     let k = size / 24.0
-    let pen = ui.canvas.StrokeStyle { width: 2.1 * k, ink: ui.Color.from_rgb(rgb, 1.0), caps: ui.CAP_ROUND }
+    let pen = ui.canvas.StrokeStyle { width: 2.1 * k + outset, ink: ui.Color.from_rgb(rgb, 1.0), caps: ui.CAP_ROUND }
     v.canvas_static("sign", ui.Size { w: size, h: size }) { mut c =>
         match sign {
             .Song => {
@@ -54,18 +54,19 @@ fn sign_as(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32, solid: bool) {
                 c.tri_solid(at(8.0, 5.0, k), at(19.0, 12.0, k), at(8.0, 19.0, k), pen.ink, 0)
             }
             .Pause => {
-                path(mut c, [8.5, 6.0, 8.5, 18.0], k, ui.canvas.StrokeStyle { width: 3.6 * k, ..pen })
-                path(mut c, [15.5, 6.0, 15.5, 18.0], k, ui.canvas.StrokeStyle { width: 3.6 * k, ..pen })
+                let bar = ui.canvas.StrokeStyle { width: 3.6 * k + outset, ..pen }
+                path(mut c, [8.5, 6.0, 8.5, 18.0], k, bar)
+                path(mut c, [15.5, 6.0, 15.5, 18.0], k, bar)
             }
             .Next => {
                 path(mut c, [5.5, 6.0, 15.0, 12.0, 5.5, 18.0, 5.5, 6.0], k, pen)
                 c.tri_solid(at(5.5, 6.0, k), at(15.0, 12.0, k), at(5.5, 18.0, k), pen.ink, 0)
-                path(mut c, [18.5, 6.0, 18.5, 18.0], k, ui.canvas.StrokeStyle { width: 2.2 * k, ..pen })
+                path(mut c, [18.5, 6.0, 18.5, 18.0], k, ui.canvas.StrokeStyle { width: 2.2 * k + outset, ..pen })
             }
             .Previous => {
                 path(mut c, [18.5, 6.0, 9.0, 12.0, 18.5, 18.0, 18.5, 6.0], k, pen)
                 c.tri_solid(at(18.5, 6.0, k), at(9.0, 12.0, k), at(18.5, 18.0, k), pen.ink, 0)
-                path(mut c, [5.5, 6.0, 5.5, 18.0], k, ui.canvas.StrokeStyle { width: 2.2 * k, ..pen })
+                path(mut c, [5.5, 6.0, 5.5, 18.0], k, ui.canvas.StrokeStyle { width: 2.2 * k + outset, ..pen })
             }
             .Back => path(mut c, [14.5, 5.0, 7.5, 12.0, 14.5, 19.0], k, pen)
             .Up => path(mut c, [5.5, 15.0, 12.0, 8.5, 18.5, 15.0], k, pen)

@@ -551,11 +551,15 @@ fn video_text(mut v: ui.View<Msg>, key: str, text: str, h: f32, size: f32, face:
     let shade = ink(mut v, 0x202020, size, face, align)
     let light = ink(mut v, WHITE, size, face, align)
     v.stack(key, ui.Box { h: .Fixed(h) }) { mut v =>
-        v.col("shadow", ui.Box { pad: ui.Insets { left: 1.0, top: 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.text_box("upper", text, .Fill, .Fixed(h), shade)
+        v.decorative()
+        v.col("lower", ui.Box { pad: ui.Insets { left: 2.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.text_box("shade", text, .Fill, .Fixed(h), shade)
         }
         v.decorative()
-        v.text_box("ink", text, .Fill, .Fixed(h), light)
+        v.col("front", ui.Box { pad: ui.Insets { left: 1.0, top: 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.text_box("ink", text, .Fill, .Fixed(h), light)
+        }
     }
 }
 
