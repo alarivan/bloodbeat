@@ -295,6 +295,8 @@ pub struct App {
     split: Set<str> = Set.new()
     /// Of a record of the phone, by its id, the saved album that stands for it: its place in `Kept.albums`.
     covered: Map<str, u64> = Map.new()
+    /// The ids of those saved albums.
+    covering: Set<str> = Set.new()
     /// What is saved, by what a source's page is known by: of each record its source and whether it is a single, of each
     /// artist his source.
     saved_records: Map<str, Vec<(str, bool)>> = Map.new()

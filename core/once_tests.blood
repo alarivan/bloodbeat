@@ -168,6 +168,8 @@ test "a saved album with a track on the phone stays in Library and Search, with 
     does(mut a, .Part(.Albums))
     let p = a.pages.view_of()[top(a)]
     assert p.albums.len() == 1 && p.tiles.any({ t => t is .FarAlbum(_) }) && !p.tiles.any({ t => t is .Album(_) })
+    // It has the phone's sign.
+    assert a.thing_under(p, .FarAlbum(0), false).1
     does(mut a, .Do(.Search))
     seek(mut a, "mezzanine")
     assert found_rows(a, .Album) == 1 && a.hits.albums[0].id == "youtube:M"

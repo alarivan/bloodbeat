@@ -278,10 +278,14 @@ fn App.gather(mut a: App) {
     // A saved album of a record's name stands for the phone's: its page has the files in their places, and it can be taken
     // out there. Where one source has two of the name, which is the phone's cannot be told, and all of them stand.
     a.covered = Map.new()
+    a.covering = Set.new()
     for k in 0..a.kept.albums.len() {
         let x = a.kept.albums.view_of()[k]
         if !a.on_record(x) || a.kept.albums.any({ y => twins(x, y) }) { continue }
-        if a.records.get_view(record_key(x.artist, x.title)) is .Some(r) && !a.covered.contains(r.id) { a.covered.insert(r.id.clone(), k) }
+        if a.records.get_view(record_key(x.artist, x.title)) is .Some(r) && !a.covered.contains(r.id) {
+            a.covered.insert(r.id.clone(), k)
+            let _ = a.covering.insert(x.id.clone())
+        }
     }
     let records: Map<str, Vec<(str, bool)>> = Map.new()
     for x in a.kept.albums {
