@@ -421,9 +421,9 @@ pub struct App {
     /// The card of Home whose sheet is up, and whether what was held is to be shuffled once it is there.
     chosen: Option<Late> = .None
     shuffles: bool = false
-    /// What was held to be played and is still being fetched: a shelf's id, or the question after an artist's name.
+    /// What was held to be played and is still being fetched: a shelf's id, or questions after an artist's name.
     awaited: str = ""
-    sought: Option<(u64, str)> = .None
+    sought: Vec<u64> = []
     /// The tile of Home that was held for it, by its `tile_key`.
     holds: str = ""
     /// What was written down has been read.
@@ -439,7 +439,7 @@ pub struct App {
     type_at: Option<u64> = .None
     batches: Vec<SearchBatch> = []
     loading: Map<str, u64> = Map.new()
-    artist_question: Option<u64> = .None
+    artist_questions: Vec<u64> = []
     key_question: Option<u64> = .None
 
     fold: Fold = Fold {}
@@ -569,7 +569,8 @@ pub fn App.typed(mut a: App) {
 /// He went on to something else: an artist's page still looked for does not come over it.
 fn App.moved_on(mut a: App) {
     // Only going elsewhere counts, not a finger that scrolls or a button for what plays.
-    if std.mem.replace<Option<u64>>(mut a.artist_question, .None) is .Some(n) { let _ = a.questions.remove(n) }
+    let pending = std.mem.take(mut a.artist_questions)
+    a.retire_named(pending)
 }
 
 /// An answer came to the question of this number.

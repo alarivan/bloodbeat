@@ -548,10 +548,10 @@ fn App.play_artist(mut a: App, x: bloodbeat.sources.Artist) {
     let from = Late { kind: "artist", id: x.id.clone(), name: x.name.clone(), cover: x.cover.clone() }
     if !own.is_empty() { a.play_held(move own, x.name, .Some(move from)) }
     else if !x.id.is_empty() { a.play_shelf(artist_shelf(x)) }
-    else if a.kept.youtube {
-        let q = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: x.name.clone() })
-        a.sought = .Some((q, x.name.clone()))
-    } else { a.failed("Could not play ${x.name}") }
+    else {
+        a.sought = a.ask_named(x.name)
+        if a.sought.is_empty() { a.failed("Could not play ${x.name}") }
+    }
 }
 
 /// Holding a folder of episodes plays the one last heard part of, else the first not heard.
@@ -624,12 +624,13 @@ fn App.tile_key(a: App, p: Page, t: Tile) -> str {
 }
 
 /// Whether something held is still on its way.
-fn App.fetching(a: App) -> bool { !a.awaited.is_empty() || a.sought.is_some() }
+fn App.fetching(a: App) -> bool { !a.awaited.is_empty() || !a.sought.is_empty() }
 
 /// What was held and is still coming is not wanted any more: something else was chosen.
 fn App.unawait(mut a: App) {
     a.awaited = ""
-    a.sought = .None
+    let pending = std.mem.take(mut a.sought)
+    a.retire_named(pending)
 }
 
 fn App.play_shelf(mut a: App, move s: Shelf) {

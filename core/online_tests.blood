@@ -497,6 +497,106 @@ test "the artist of an online song is found by id or by name, never leaving a de
     assert a.pages[top(a)].place == .Far("youtube:UCb")
 }
 
+fn artist_addon(id: str) -> bloodbeat.sources.eclipse.Addon {
+    let x = addon(id)
+    x.artists = true
+    x
+}
+
+fn artist_search(a: App, id: str) -> u64 {
+    for n in a.questions.keys_view() {
+        if a.questions.get_view(n) is .Some(q) && q.what == "search" && q.addon is .Some(x) && x.id == id { return n }
+    }
+    std.u64.MAX
+}
+
+test "name-only artist tap opens an exact addon match with YouTube off" {
+    let a = holding([])?
+    let lists: Vec<Playlist> = [Playlist { id: 1, name: "Mix", songs: [Entry { id: "eclipse:arch:7", title: "Seven", artist: "Sade" }] }]
+    let _ = a.recall(std.json.encode<Kept>(Kept { next: 2, youtube: false, addons: [Source { addon: artist_addon("arch") }], lists: move lists }))
+    open_list(mut a, 0)
+    does(mut a, .Who(.Song(0)))
+    let n = artist_search(a, "arch")
+    assert a.questions.get_view(n) is .Some(q) && q.text == "Sade"
+    answer(mut a, n, bloodbeat.sources.Found { artists: [
+        bloodbeat.sources.Artist { id: "eclipse:arch:tribute", name: "Sade Tribute" },
+        bloodbeat.sources.Artist { id: "eclipse:arch:real", name: "SADE" },
+    ] })
+    assert a.top_place() == .Far("eclipse:arch:real")
+    let page = asked(a, "eclipse", "artist")
+    assert a.questions.get_view(page) is .Some(q) && q.text == "eclipse:arch:real"
+    assert a.questions.keys_view().all({ k => a.questions.get_view(k) is .Some(q) && q.source != "youtube" })
+}
+
+test "name-only artist lookup with YouTube off rejects unrelated results and ignores ineligible addons" {
+    let a = holding([])?
+    let page_only = artist_addon("page-only")
+    page_only.searches = false
+    settled(mut a, false, "", [
+        Source { addon: artist_addon("arch") },
+        Source { addon: artist_addon("disabled"), on: false },
+        Source { addon: addon("search-only") },
+        Source { addon: move page_only },
+    ])
+    a.to_named(bloodbeat.sources.Artist { id: "", name: "Sade" })
+    let n = artist_search(a, "arch")
+    assert a.questions.keys_view() == [n]
+    answer(mut a, n, bloodbeat.sources.Found { artists: [
+        bloodbeat.sources.Artist { id: "eclipse:arch:other", name: "Other" },
+        bloodbeat.sources.Artist { id: "", name: "Sade" },
+    ] })
+    assert a.top_place() == .Library && a.questions.len() == 0
+    assert a.undo is .Some(u) && u.says == "No page for Sade"
+}
+
+test "name-only artist lookup survives a failing or empty addon and retires late replies" {
+    for offline in [true, false] {
+        let a = holding([])?
+        settled(mut a, false, "", [
+            Source { addon: artist_addon("first") },
+            Source { addon: artist_addon("second") },
+            Source { addon: artist_addon("late") },
+        ])
+        a.to_named(bloodbeat.sources.Artist { id: "", name: "Sade" })
+        let first = artist_search(a, "first")
+        let second = artist_search(a, "second")
+        let late = artist_search(a, "late")
+        assert first != std.u64.MAX && second != std.u64.MAX && late != std.u64.MAX
+        if offline { fails(mut a, first, "offline") } else { answer(mut a, first, bloodbeat.sources.Found {}) }
+        assert a.top_place() == .Library && a.undo.is_none()
+        answer(mut a, second, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "eclipse:second:s", name: "Sade" }] })
+        assert a.top_place() == .Far("eclipse:second:s") && !a.questions.contains(late)
+        answer(mut a, late, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "eclipse:late:s", name: "Sade" }] })
+        assert a.top_place() == .Far("eclipse:second:s") && a.undo.is_none()
+    }
+}
+
+test "name-only artist lookup defers to phone files or a supplied artist id with YouTube off" {
+    let a = holding([own(1, "One", "Sade", 1000)])?
+    settled(mut a, false, "", [Source { addon: artist_addon("arch") }])
+    for id in ["", "eclipse:arch:s"] {
+        a.to_named(bloodbeat.sources.Artist { id: id.clone(), name: "Sade" })
+        assert a.top_place() == .Artist("Sade")
+        assert artist_search(a, "arch") == std.u64.MAX && asked(a, "eclipse", "artist") == std.u64.MAX
+        assert asked(a, "youtube", "search") == std.u64.MAX
+        does(mut a, .Back)
+    }
+    a.to_named(bloodbeat.sources.Artist { id: "eclipse:arch:o", name: "Other" })
+    assert a.top_place() == .Far("eclipse:arch:o") && asked(a, "eclipse", "artist") != std.u64.MAX
+    assert artist_search(a, "arch") == std.u64.MAX && asked(a, "youtube", "search") == std.u64.MAX
+}
+
+test "name-only artist held for playback uses an addon with YouTube off" {
+    let a = holding([])?
+    settled(mut a, false, "", [Source { addon: artist_addon("arch") }])
+    a.play_late(Late { kind: "artist", id: "", name: "Sade" })
+    let n = artist_search(a, "arch")
+    assert n != std.u64.MAX && a.fetching() && asked(a, "youtube", "search") == std.u64.MAX
+    answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "eclipse:arch:s", name: "Sade" }] })
+    answer(mut a, asked(a, "eclipse", "artist"), bloodbeat.sources.Found { songs: [far("eclipse:arch:1", "One", "Sade", 1000)] })
+    assert a.queue == ["eclipse:arch:1"] && !a.fetching() && a.top_place() == .Library
+}
+
 /// Two songs of one album on the phone, open.
 fn on_record(year: u64, second_ms: u64) -> App fails { std.json.Bad } {
     let songs: Vec<bloodbeat.sources.Song> = [own(1, "One", "Björk", 180_000), own(2, "Two", "Björk", second_ms)]
@@ -953,12 +1053,16 @@ test "an album of the library whose source was off when its rest came is asked a
 test "an awaited artist's page is given up for a menu, a song's sheet and the player put down" {
     for way in [0u64, 1, 2] {
         let a = holding([own(1, "Venus", "Me", 1000)])?
-        settled(mut a, true, "", [])
+        settled(mut a, true, "", [Source { addon: artist_addon("arch") }])
         does(mut a, .Part(.Songs))
         a.to_named(bloodbeat.sources.Artist { id: "", name: "Sade" })
         let n = asked(a, "youtube", "search")
+        let other = artist_search(a, "arch")
+        assert n != std.u64.MAX && other != std.u64.MAX
         if way == 0 { does(mut a, .More(0)) } else if way == 1 { does(mut a, .Fold) } else { a.close_player() }
+        assert !a.questions.contains(n) && !a.questions.contains(other)
         answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UCs", name: "Sade" }] })
+        answer(mut a, other, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "eclipse:arch:s", name: "Sade" }] })
         assert !(a.top_place() is .Far(_))
     }
 }

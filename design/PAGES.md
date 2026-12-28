@@ -210,6 +210,8 @@ has nothing for is not there. It begins with Popular.
   Yours are all songs one has, eight of them until the rest is asked for, and under them the albums one has. A record one has songs
   of opens from one's own tile.
 - Play, Shuffle, Play next and Add to list are for the popular songs, and wait until these are there; but on Yours for those.
+- A tap or hold on an artist whose name is all that is known can find an exact name at an enabled addon that searches and
+  opens artists. An answer with no match does not stop another source from answering.
 - **What nothing that is on can play is not offered** (27 December 2026). A song from a catalogue (Deezer) is played by YouTube
   Music, TorBox, or an addon that finds a song by its ISRC or names. With none of these on, its songs and records are not there,
   here, on albums and in a catalog on Home; those like him stay only where one has songs of theirs; an artist with nothing left

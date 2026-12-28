@@ -1012,6 +1012,7 @@ fn surely(text: str) -> Vec<str> {
 /// To an artist's page: the folder's where it has songs under that name, else the source's, else what a search finds.
 fn App.to_named(mut a: App, x: bloodbeat.sources.Artist) {
     a.shut_now()
+    a.moved_on()
     let name = x.name.clone()
     let phone = a.phone_count
     let own = a.artist_at(name)
@@ -1020,12 +1021,49 @@ fn App.to_named(mut a: App, x: bloodbeat.sources.Artist) {
         let s = Shelf { id: x.id.clone(), kind: "artist", name, cover: x.cover.clone() }
         return a.open_shelf(move s)
     }
-    if a.kept.youtube {
-        let n = a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: name.clone() })
-        if a.artist_question is .Some(old) { let _ = a.questions.remove(old) }
-        a.artist_question = .Some(n)
-    } else if own is .Some(i) { a.go(.Artist(a.artists[i].name.clone())) }
+    a.artist_questions = a.ask_named(name)
+    if a.artist_questions.is_empty() { a.no_artist_page(name) }
+}
+
+fn App.no_artist_page(mut a: App, name: str) {
+    if !a.kept.youtube && a.artist_at(name) is .Some(i) { a.go(.Artist(a.artists[i].name.clone())) }
     else { a.failed("No page for $name") }
+}
+
+/// Only ask sources that can both find the artist and open its page.
+fn App.ask_named(mut a: App, name: str) -> Vec<u64> {
+    let pending: Vec<u64> = []
+    if a.kept.youtube {
+        pending.push(a.question(bloodbeat.sources.Question { source: "youtube", what: "search", text: name.clone() }))
+    }
+    for i in 0..a.kept.addons.len() {
+        let s = a.kept.addons.view_of()[i]
+        if !s.on || !s.addon.searches || !s.addon.artists { continue }
+        let q = bloodbeat.sources.Question { source: "eclipse", what: "search", text: name.clone(), addon: .Some(s.addon.clone()) }
+        pending.push(a.question(move q))
+    }
+    pending
+}
+
+fn App.retire_named(mut a: App, pending: [u64]) {
+    for n in pending { let _ = a.questions.remove(n) }
+}
+
+fn App.receive_named(mut a: App, n: u64, q: bloodbeat.sources.Question, answer: bloodbeat.sources.Answer, play: bool) {
+    let pending = if play { std.mem.take(mut a.sought) } else { std.mem.take(mut a.artist_questions) }
+    pending.retain({ k => k != n })
+    if hears(a, q) && answer.trouble.is_empty() {
+        for x in answer.found.artists {
+            if x.id.is_empty() || !same_name(x.name, q.text) { continue }
+            a.retire_named(pending)
+            let s = artist_shelf(x)
+            return if play { a.play_shelf(move s) } else { a.open_shelf(move s) }
+        }
+    }
+    if pending.is_empty() {
+        if play { a.failed("Could not play ${q.text}") } else { a.no_artist_page(q.text) }
+    } else if play { a.sought = move pending }
+    else { a.artist_questions = move pending }
 }
 
 fn App.receive(mut a: App, n: u64, text: str) {
@@ -1042,22 +1080,11 @@ fn App.receive(mut a: App, n: u64, text: str) {
     let catalog = ""
     for key in a.catalogs.keys_view() { if a.catalogs.get_view(key) is .Some(c) && c.n == n { catalog = key.clone() } }
     if !catalog.is_empty() { return a.receive_catalog(catalog, q, answer) }
-    if a.sought is .Some(s) && s.0 == n {
-        let name = s.1.clone()
-        a.sought = .None
-        if hears(a, q) && answer.trouble.is_empty() && !answer.found.artists.is_empty() { a.play_shelf(artist_shelf(answer.found.artists[0])) }
-        else { a.failed("Could not play $name") }
-        return
-    }
+    if a.sought.contains(n) { return a.receive_named(n, q, answer, true) }
+    if a.artist_questions.contains(n) { return a.receive_named(n, q, answer, false) }
     if q.what == "about" { return a.receive_about(q, answer) }
     if q.what == "similar" { return a.receive_similar(q, answer) }
     if q.what == "lyrics" { return a.receive_words(q, answer) }
-    if a.artist_question == .Some(n) {
-        a.artist_question = .None
-        if hears(a, q) && answer.trouble.is_empty() && !answer.found.artists.is_empty() { a.open_shelf(artist_shelf(answer.found.artists[0])) }
-        else { a.failed("No page for ${q.text}") }
-        return
-    }
     if q.what == "check" && a.key_question == .Some(n) {
         a.key_question = .None
         if answer.trouble.is_empty() || answer.trouble == "offline" {

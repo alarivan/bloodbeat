@@ -343,7 +343,7 @@ test "an artist's name opens the artist from the player at the first tap, and ba
         does(mut a, .Who(.Playing))
         if id == "youtube:b" {
             assert a.pages.len() == 2
-            let n = a.artist_question ?? std.u64.MAX
+            let n = asked(a, "youtube", "search")
             let found = bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UC2", name: "Far Two" }] }
             a.answered(n, std.json.encode<bloodbeat.sources.Answer>(bloodbeat.sources.Answer { found: move found }))
         }
