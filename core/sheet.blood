@@ -173,9 +173,11 @@ fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
         let t = a.tracks.view_of()[song]
         let from = if a.playing == .Some(song) { a.from() } else { a.found_at(t.id) }
         let others = a.ways()
-        // All that have it, where more than one does.
-        if !others.is_empty() {
+        let chosen = a.chosen_source(song)
+        // All that have it, including the one playing even though it is not a button.
+        if !others.is_empty() || !chosen.is_empty() {
             let names: Vec<str> = [a.source_name(t.id)]
+            if !chosen.is_empty() && !names.contains(chosen) { names.push(move chosen) }
             for o in others {
                 let name = a.source_name(o.copy)
                 if !names.contains(name) { names.push(move name) }

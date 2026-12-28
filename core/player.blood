@@ -224,7 +224,7 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
                         if !t.artist.is_empty() { line(mut v, "artist", t.artist, wide, L_NAME, WHITE, T_BY, ui.FACE_REGULAR) }
                         let from = a.from()
                         v.row("from", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
-                            if cast { sign_in(mut v, .Podcast, T_SUB, look.ink.soft) } else if phone_id(t.id) { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
+                            if cast { sign_in(mut v, .Podcast, T_SUB, look.ink.soft) } else if a.playing is .Some(i) && a.from_phone(i) { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
                             if !from.is_empty() { line(mut v, "name", "From $from", std.num.max<f32>(wide - T_SUB - 4.0, 0.0), L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) }
                         }
                     }

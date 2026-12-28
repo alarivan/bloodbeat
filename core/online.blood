@@ -239,11 +239,15 @@ fn App.own_hits(a: App, words: [str]) -> bloodbeat.sources.Found {
             if phone_id(a.tracks[i].id) == phones && word_fit(a.search_words[i], words) { found.songs.push(a.tracks.view_of()[i].clone()) }
         }
     }
+    let covered: Set<u64> = Set.new()
     for x in a.albums {
         if x.id.is_empty() || !word_fit(sound_word("${x.title} ${x.artist}"), words) { continue }
         // A saved song's album is not a second one beside the phone's.
         if !phone_id(x.id) && a.records.contains(record_key(x.artist, x.title)) { continue }
-        if a.covered.lookup(x.id) is .Some(k) { found.albums.push(a.kept.albums.view_of()[k].clone()); continue }
+        if a.covered.lookup(x.id) is .Some(k) {
+            if covered.insert(k) { found.albums.push(a.kept.albums.view_of()[k].clone()) }
+            continue
+        }
         found.albums.push(bloodbeat.sources.Album { id: x.id.clone(), title: x.title.clone(), artist: x.artist.clone(), cover: x.cover.clone(), year: x.year })
     }
     for x in a.kept.albums {

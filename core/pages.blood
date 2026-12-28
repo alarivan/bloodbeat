@@ -183,6 +183,7 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
     let own: Vec<u64> = []
     if a.artist_at(name) is .Some(n) { for i in a.artists[n].albums { if !a.albums[i].id.is_empty() { own.push(i) } } }
     let used: Set<u64> = Set.new()
+    let shown: Set<str> = Set.new()
     let albums: Vec<Tile> = []
     let singles: Vec<Tile> = []
     for k in 0..p.albums.len() {
@@ -194,19 +195,28 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
             // Of several of the name, the one of its year.
             let right = year == 0 || p.albums[k].year == year || !p.albums.any({ y => y.year == year && title_key(y.title) == same })
             if !used.contains(i) && right && same == title_key(p.albums[k].title) && (p.albums[k].kind != .Single || a.albums[i].songs.len() < 4) {
-                // Where a saved album stands for the phone's, it stands here too.
-                if a.covered.lookup(a.albums[i].id) is .Some(s) { p.albums[k] = a.kept.albums.view_of()[s].clone() } else { tile = .Album(i) }
+                // One saved album can stand for several phone folders, but not for another catalogue edition.
+                if a.covered.lookup(a.albums[i].id) is .Some(s) {
+                    let saved = a.kept.albums.view_of()[s]
+                    let record = p.albums.view_of()[k]
+                    if saved.id != record.id && (saved.year != record.year || saved.kind != record.kind || shown.contains(saved.id)) { continue }
+                    p.albums[k] = saved.clone()
+                } else { tile = .Album(i) }
                 let _ = used.insert(i)
                 break
             }
         }
+        if tile is .FarAlbum(_) && !shown.insert(p.albums[k].id.clone()) { continue }
         if p.albums[k].kind == .Single { singles.push(tile) } else { albums.push(tile) }
     }
     for i in own {
         if used.contains(i) { continue }
         if a.covered.lookup(a.albums[i].id) is .Some(s) {
-            albums.push(.FarAlbum(p.albums.len()))
-            p.albums.push(a.kept.albums.view_of()[s].clone())
+            let saved = a.kept.albums.view_of()[s]
+            if !shown.insert(saved.id.clone()) { continue }
+            let tile = Tile.FarAlbum(p.albums.len())
+            if saved.kind == .Single { singles.push(tile) } else { albums.push(tile) }
+            p.albums.push(saved.clone())
         } else { albums.push(.Album(i)) }
     }
     (move albums, move singles, move own)

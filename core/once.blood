@@ -78,16 +78,24 @@ fn App.next_way(a: App, id: str) -> Option<Other> {
     if next < all.len() { .Some(all[next].clone()) } else { .None }
 }
 
+/// An explicit choice, or the source the live player reports for a phone song after the screen was remade.
+fn App.chosen_source(a: App, song: u64) -> str {
+    let id = a.tracks[song].id
+    if a.instead.get_view(id) is .Some(o) { return o.says.clone() }
+    if phone_id(id) && a.playing == .Some(song) { a.source.clone() } else { "" }
+}
+
 /// The sources the sheet's song is known to have, but for the one it plays from: its rows of "Play from".
 fn App.ways(a: App) -> Vec<Other> {
     let song = a.sheet_song()
     if song == GONE || is_cast(a.tracks[song].id) { return [] }
+    let chosen = a.chosen_source(song)
     let all = a.others(song)
-    all.retain({ o => !o.by_name })
+    all.retain({ o => !o.by_name && o.says != chosen })
     // Where another was chosen, the way back to the song's own.
     let id = a.tracks[song].id
     let own = a.source_name(id)
-    if a.instead.contains(id) && !own.is_empty() {
+    if !chosen.is_empty() && !own.is_empty() && chosen != own {
         all.retain({ o => o.says != own })
         to_front(mut all, Other { says: move own, copy: id.clone() })
     }

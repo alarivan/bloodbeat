@@ -691,11 +691,15 @@ fn App.lasts(mut a: App, now: Now) {
     if kept { a.wishes.push(.Keep) }
 }
 
+/// A phone song can play from a chosen source, even after a new screen attaches to the player.
+fn App.from_phone(a: App, i: u64) -> bool {
+    phone_id(a.tracks[i].id) && a.source.is_empty() && !a.instead.contains(a.tracks[i].id)
+}
+
 /// Where the playing song's sound comes from: not always where the song was found.
 fn App.from(a: App) -> str {
     let .Some(i) = a.playing else { return "" }
-    // A file of the phone played from a source he chose is that source's.
-    if phone_id(a.tracks[i].id) && !a.instead.contains(a.tracks[i].id) { a.folder.clone() } else { a.source.clone() }
+    if a.from_phone(i) { a.folder.clone() } else { a.source.clone() }
 }
 
 /// With nothing playing there is no player, on top or further down.

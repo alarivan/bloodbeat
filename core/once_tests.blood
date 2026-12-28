@@ -128,9 +128,25 @@ test "a song's sheet names the sources that have it and plays from the one press
     // And back to the file, from the queue.
     a.go(.Queue)
     options(mut a, 0)
-    assert a.ways()[0].says == "this phone"
+    assert [o.says.clone() for o in a.ways()] == ["this phone"]
     does(mut a, .Do(.From(0)))
     assert a.queue == ["phone:1"] && a.line_for("phone:1") == "phone:1"
+}
+
+test "a reattached screen offers the phone file and labels the remote sound correctly" {
+    let phone = own(1, "Rising Edge", "Square Wave Sisters", 35_000)
+    let a = holding([phone.clone()])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Rising Edge", "Square Wave Sisters", 35_000)] }))
+    a.folder = "Fixture phone folder"
+    a.queued(std.json.encode<Queued>(Queued { queue: ["phone:1"], songs: [phone] }))?
+    a.now(Now { id: "phone:1", at: 0, ms: 2_000, length: 35_000, on: true, last: true, source: "YouTube Music" })
+    assert a.from() == "YouTube Music" && !a.from_phone(a.playing ?? GONE)
+    a.go(.Queue)
+    options(mut a, 0)
+    assert [o.says.clone() for o in a.ways()] == ["this phone"]
+    does(mut a, .Do(.From(0)))
+    a.now(Now { id: "phone:1", at: 0, ms: 0, length: 35_000, on: true, last: true })
+    assert a.from() == "Fixture phone folder" && a.from_phone(a.playing ?? GONE)
 }
 
 test "a song without a length joins none where songs of its name have different lengths" {
@@ -323,6 +339,34 @@ fn on_record_of(n: u64, title: str, artist: str, record: str) -> bloodbeat.sourc
     s.album = "phone:al"
     s.record = record.clone()
     s
+}
+
+test "one saved album stands once for two folders without hiding another edition or a file" {
+    let rose = on_record_of(1, "Rising Edge", "Square Wave Sisters", "Duty Cycle")
+    let fell = on_record_of(2, "Falling Edge", "Square Wave Sisters", "Duty Cycle")
+    rose.album = "phone:first"
+    fell.album = "phone:second"
+    let a = holding([rose, fell])?
+    let saved = saved_album("youtube:D", "Duty Cycle", "Square Wave Sisters")
+    saved.year = 2025
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, albums: [saved.clone()] }))
+    does(mut a, .Do(.Search))
+    seek(mut a, "duty cycle")
+    assert found_rows(a, .Album) == 1 && a.hits.albums[0].id == "youtube:D"
+    a.go(.Artist("Square Wave Sisters"))
+    does(mut a, .Piece(.Albums))
+    let p = a.pages.view_of()[top(a)]
+    assert [p.albums[k].id.clone() for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))] == ["youtube:D"]
+    let catalog = saved_album("deezer:current", "Duty Cycle", "Square Wave Sisters")
+    let edition = saved_album("deezer:early", "Duty Cycle", "Square Wave Sisters")
+    catalog.year = 2025
+    edition.year = 1994
+    answer(mut a, asked(a, "deezer", "works"), bloodbeat.sources.Found { albums: [move catalog, move edition] })
+    let p = a.pages.view_of()[top(a)]
+    assert [p.albums[k].id.clone() for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))] == ["youtube:D", "deezer:early"]
+    a.open_shelf(album_shelf(saved))
+    let files = named(a, a.pages[top(a)].songs)
+    assert files.len() == 2 && files.contains("phone:1") && files.contains("phone:2")
 }
 
 test "a saved album hides no file of the phone that its page would not have" {
