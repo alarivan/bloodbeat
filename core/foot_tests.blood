@@ -1,0 +1,38 @@
+namespace bloodbeat.core
+
+/// Forty songs, the library's songs in view, one of them playing.
+fn long_list() -> App fails { std.json.Bad } {
+    let a = holding(made(1, 40))?
+    does(mut a, .Part(.Songs))
+    player_at(mut a, "phone:0", 0)
+    later(mut a, 400)
+    a
+}
+
+test "the list runs on behind the foot down to the screen's edge" {
+    let a = long_list()?
+    let _ = a.scroll_page(0.0 - 1.0e7)
+    let p = a.pages.view_of()[top(a)]
+    let drawn = a.drawn(p)
+    assert drawn.end > p.list.shown().end
+    // The last row drawn reaches the screen's edge, and no row past it is drawn.
+    assert row_top(a, drawn.end - 1) < a.height && row_top(a, drawn.end - 1) + p.talls[drawn.end - 1] >= a.height
+}
+
+test "a list at its end stops over the foot as before, with nothing left behind it" {
+    let a = long_list()?
+    let _ = a.scroll_page(1.0e7)
+    let p = a.pages.view_of()[top(a)]
+    let last = p.rows.len() - 1
+    assert (row_top(a, last) + p.talls[last] - a.above(p.place) - a.room(p.place)).abs() < 0.1
+    assert a.drawn(p).end == p.rows.len()
+}
+
+test "what is seen through the foot is not pressed, held or carried" {
+    let a = long_list()?
+    let _ = a.scroll_page(0.0 - 1.0e7)
+    let y = a.above(.Library) + a.room(.Library) + 6.0
+    assert a.row_at(y) is .None && a.song_at(y) is .None && a.gripped(y) is .None
+    let _ = a.down(y)
+    assert !(a.finger is .On { .. }) && !(a.finger is .Holds { .. })
+}

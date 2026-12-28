@@ -93,8 +93,11 @@ const CARD: f32 = 52.0
 const CARD_COVER: f32 = 40.0
 const CARD_SIDE: f32 = 8.0
 const CARD_ICON: f32 = 24.0
-const NAV: f32 = 48.0
+const NAV: f32 = 60.0
 const NAV_ICON: f32 = 22.0
+/// Under the places the page runs on behind a nearly black that hides this much of it, one strength from their top to the
+/// screen's foot (the drawing in build/design/nav).
+const MENU_HIDES: f32 = 0.82
 /// A row of buttons, all of it pressed, and the room over what is seen of one and under it.
 const ACTS: f32 = 48.0
 const ACTS_TOP: f32 = (ACTS - BOX) / 2.0

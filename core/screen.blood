@@ -72,7 +72,9 @@ fn screen(a: App, mut v: ui.View<Msg>) {
         if up < 1.0 {
             let fall = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(look.ink.top, 1.0), to: ui.Color.from_rgb(look.ink.ground, 1.0), vertical: true }) })
             v.rect("fall", ui.Box { h: .Fixed(a.height * 0.62), style: fall })
-            v.col("body", ui.Box { h: .Fixed(a.above(p.place) + a.room(p.place)), pad: ui.Insets { left: 0.0, top: a.above(p.place), right: 0.0, bottom: 0.0 } }) { mut v => rows_of(a, mut v, p, a.room(p.place), look) }
+            v.col("body", ui.Box { h: .Fixed(a.above(p.place) + a.reaches(p.place)), pad: ui.Insets { left: 0.0, top: a.above(p.place), right: 0.0, bottom: 0.0 } }) { mut v => rows_of(a, mut v, p, a.reaches(p.place), look) }
+            // What is seen of a row under the page's room, through the foot or in the strip it reaches up over, is not pressed.
+            v.col("behind", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: a.above(p.place) + a.room(p.place), right: 0.0, bottom: 0.0 } }) { mut v => blocks(mut v) }
             // The clock and the battery stand on the picture of a head, but no letters go under them: once the page has moved
             // on, its own colour stands there, with a soft edge.
             let top = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0, veil(0.5)), to: ui.Color.from_rgb(0, 0.0), vertical: true }) })
@@ -136,6 +138,24 @@ fn App.strip(a: App, p: Page) -> f32 {
     std.num.clamp<f32>((ui.engine.points(p.list.offset()) - first + a.top) / ramp + 1.0, 0.0, 1.0)
 }
 
+/// How far down from where a page's rows begin they are drawn: to the screen's edge, where the foot lets them be seen. The
+/// room over the foot stays what the page scrolls in and what is pressed.
+fn App.reaches(a: App, place: Place) -> f32 {
+    if of_song(place) { return a.room(place) }
+    std.num.max<f32>(a.height - a.above(place) - if a.aside(place) { a.bottom } else { 0.0 }, a.room(place))
+}
+
+/// The rows of `p` that are drawn: those its list has in view, and those seen through the foot under it.
+fn App.drawn(a: App, p: Page) -> ui.ListAt {
+    let at = p.list.shown()
+    if of_song(p.place) { return at }
+    let below = a.reaches(p.place) - a.page_gap(p)
+    let y = at.top
+    let end = at.anchor
+    while end < p.talls.len() && y < below { y += p.talls[end]; end += 1 }
+    ui.ListAt { end: std.num.max<u64>(end, at.end), ..at }
+}
+
 /// A page's rows in the `room` they have.
 fn rows_of(a: App, mut v: ui.View<Msg>, p: Page, room: f32, look: Look) {
     let gap = a.page_gap(p)
@@ -143,8 +163,8 @@ fn rows_of(a: App, mut v: ui.View<Msg>, p: Page, room: f32, look: Look) {
     let clip = v.style(ui.Style { bg: .Some(ui.Color.clear()), clip_children: true })
     v.stack("list", ui.Box { h: .Fixed(room) }) { mut v =>
         v.col("still", ui.Box { pad: ui.Insets { left: 0.0, top: gap, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.list("rows", ui.Box { h: .Fixed(room - gap) }, p.list.shown()) { mut v =>
-                let at = p.list.shown()
+            let at = a.drawn(p)
+            v.list("rows", ui.Box { h: .Fixed(room - gap) }, at) { mut v =>
                 for r in at.first..at.end {
                     // A row on its way is cut at what is out of it.
                     if p.talls[r] < a.tall(p, p.rows[r]) {

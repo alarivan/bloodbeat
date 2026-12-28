@@ -13,10 +13,11 @@ fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look, lit: u32) {
     let place = p.place
     let out = if a.sheeted() { 0.0 } else { a.out() }
     let tall = a.foot_height(place) + out + a.bottom
-    let ground = v.style(ui.Style { bg: fill(look.ink.ground), clip_children: true })
+    let clip = v.style(ui.Style { clip_children: true })
     v.col("under", ui.Box { h: .Fill, justify: .End }) { mut v =>
-        v.stack("foot", ui.Box { h: .Fixed(tall), style: ground }) { mut v =>
+        v.stack("foot", ui.Box { h: .Fixed(tall), style: clip }) { mut v =>
             blocks(mut v)
+            grounds(a, mut v, place, out, tall, look)
             v.col("rows", ui.Box { h: .Fixed(tall) }) { mut v =>
                 v.spacer("over", .Fill, .Fixed(FOOT_TOP))
                 if place is .Search { field_ground(a, mut v, look) }
@@ -29,6 +30,20 @@ fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look, lit: u32) {
                 if a.nav.at > 0.0 { nav(a, mut v, look) }
             }
         }
+    }
+}
+
+/// The foot's ground: solid down to the places, under which the page that runs on is seen. While More's menu is out they
+/// are solid too, one piece with it.
+fn grounds(a: App, mut v: ui.View<Msg>, place: Place, out: f32, tall: f32, look: Look) {
+    // With the keyboard up there are no places: what stands under the field is behind it.
+    let places = if a.aside(place) { a.bottom } else { NAV * a.nav.at + std.num.max<f32>(KEEP - a.bottom, 0.0) * (1.0 - a.nav.at) + a.bottom }
+    v.col("grounds", ui.Box { h: .Fixed(tall) }) { mut v =>
+        let solid = v.style(ui.Style { bg: fill(look.ink.ground) })
+        v.rect("over", ui.Box { h: .Fixed(std.num.max<f32>(tall - places, 0.0)), style: solid })
+        let under: Option<ui.Color> = if out > 0.0 || a.aside(place) { fill(look.ink.ground) } else { .Some(ui.Color.from_rgb(look.ink.deep, veil(MENU_HIDES))) }
+        let style = v.style(ui.Style { bg: under })
+        v.rect("places", ui.Box { h: .Fixed(places), style })
     }
 }
 

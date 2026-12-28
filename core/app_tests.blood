@@ -663,7 +663,8 @@ test "while songs go by in the player, the covers of the page under it are kept"
         let _ = feed(mut a)
     }
     let under: Vec<str> = []
-    a.pictures_of(a.pages.view_of()[a.under()], mut under)
+    let page = a.pages.view_of()[a.under()]
+    a.pictures_of(page, a.drawn(page), mut under)
     assert under.len() > 20
     for key in under { assert a.covers.contains(key) }
 }

@@ -22,7 +22,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   (`core/measures.blood`). Letters in dp: a page's name 24 bold, an artist's 30, an album's 22, a part's 16, a row's name 14, its
   second line and the words of the places 12, buttons and small words 12, a line of the lyrics 23; never under 12. Rows are 48 high with a cover of 36,
   a part's row and a sheet's 44, what can be done with a page shows 28 (36 in the player) in a row 48 high, all of it pressed, what plays is 52 with a cover of 40,
-  the places are 48, the search's field 44, the card of Undo 48, the player's cover 300 at the most. 14 dp stay free at the sides.
+  the places are 60, the search's field 44, the card of Undo 48, the player's cover 300 at the most. 14 dp stay free at the sides.
 - **One space between things,** the one between two covers in Search's rows (12 dp; the owner, 27 December): between Home's cards,
   down and across, between Library's rows and its covers, between covers side by side anywhere, and under a cover's words.
   At a page's end its last thing stands a full gap clear of the foot.
@@ -30,6 +30,11 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   says the kind. A playlist shows four of its covers.
 - **The foot,** from its top: what can be done with the page; what plays; the places. What plays and the places are always there.
   The search has its field over what plays.
+- **The page runs on behind the places** (the owner, 28 December 2026), down to the screen's edge, seen through a nearly black
+  that hides 82% of it, one strength from their top to the screen's foot, and behind nothing else: what can be done with the page,
+  Library's filters, the search's field and what plays are solid. With nothing playing the places lie straight over the page, or
+  under its row of actions. Nothing behind them can be pressed, held or carried, and a page at its end stops a full gap clear of
+  the foot as before. While More's menu is out the places are solid, one piece with it.
 - **A screen made anew is where the last one was** (27 December 2026): after another text size, display size or language, or
   when Android dropped the screen while the app was away, the same page stands there, scrolled as it was, an open player open.
   Sheets and menus do not come back.

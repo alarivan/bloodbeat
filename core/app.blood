@@ -1618,10 +1618,13 @@ fn App.pictures(a: App) -> Vec<str> {
         // The queue and the words lie on the player: going back must not fetch it again.
         if of_song(p.place) || a.swing.at > 0.0 { shows(mut out, .Large, a.tracks[i].cover) }
     }
-    if a.picking is .Some(q) { a.pictures_of(q, mut out) }
-    a.pictures_of(p, mut out)
+    if a.picking is .Some(q) { a.pictures_of(q, q.list.shown(), mut out) }
+    a.pictures_of(p, a.drawn(p), mut out)
     // Last, what stands under the player: it is drawn as the player slides away, and the large covers would push it out.
-    if of_song(p.place) || a.swing.at > 0.0 { a.pictures_of(a.pages.view_of()[a.under()], mut out) }
+    if of_song(p.place) || a.swing.at > 0.0 {
+        let under = a.pages.view_of()[a.under()]
+        a.pictures_of(under, a.drawn(under), mut out)
+    }
     out
 }
 
@@ -1631,9 +1634,8 @@ fn shows(mut out: Vec<str>, size: Size, cover: str) {
     if !out.contains(key) { out.push(move key) }
 }
 
-fn App.pictures_of(a: App, p: Page, mut out: Vec<str>) {
-    let at = p.list.shown()
-    for r in at.first..at.end {
+fn App.pictures_of(a: App, p: Page, range: ui.ListAt, mut out: Vec<str>) {
+    for r in range.first..range.end {
         match p.rows[r] {
             .Head => {
                 let size: Size = if p.place is .List(_) { .Tile } else { .Large }
