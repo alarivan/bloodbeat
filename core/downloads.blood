@@ -42,11 +42,19 @@ pub fn App.downloads(mut a: App, text: str) -> bool {
     let relayout = next.copies != a.offline.copies || next.jobs.len() != a.offline.jobs.len() || next.error != a.offline.error
     if !relayout {
         for k in 0..next.jobs.len() {
-            if next.jobs[k].key != a.offline.jobs[k].key { relayout = true; break }
+            let fresh = next.jobs.view_of()[k]
+            let old = a.offline.jobs.view_of()[k]
+            if fresh.key != old.key || fresh.songs.len() != old.songs.len() { relayout = true; break }
+            for i in 0..fresh.songs.len() {
+                if fresh.songs[i].id != old.songs[i].id { relayout = true; break }
+            }
+            if relayout { break }
         }
     }
     if !next.error.is_empty() && next.error != a.offline.error {
         a.say(.Some(Undo { says: next.error.clone(), until: a.clock + SAID_NS }))
+    } else if next.error.is_empty() && next.jobs.len() < a.offline.jobs.len() {
+        a.say(.Some(Undo { says: "Download removed", note: true, until: a.clock + SAID_NS }))
     }
     a.job_at.clear()
     a.off_marks.clear()
@@ -83,7 +91,7 @@ pub fn App.download_progress(mut a: App, text: str) -> bool {
 
 fn DownloadJob.working(j: DownloadJob) -> bool { j.state == "running" || j.state == "queued" || j.state == "offline" || j.state == "wifi" }
 
-fn DownloadJob.retryable(j: DownloadJob) -> bool { !j.working() && j.state != "done" }
+fn DownloadJob.retryable(j: DownloadJob) -> bool { !j.working() && j.state != "done" && j.state != "empty" }
 
 fn App.download_mark(a: App, id: str) -> Option<Sign> {
     if a.downloaded.contains(id) { return .Some(.Phone) }
@@ -159,6 +167,7 @@ fn App.download_action(mut a: App, act: Act) {
     let op = match act { .Download => "add", .CancelDownload => "cancel", .DeleteDownload => "delete", _ => "retry" }
     let request = DownloadRequest { op: move op, key: key.clone() }
     if act == .Download {
+        if song == GONE && p.loading_download { return }
         request.name = if song == GONE { a.head_name(p.place) } else { a.tracks[song].title.clone() }
         if song != GONE { request.songs.push(a.tracks[song].clone()) }
         else if p.place is .List(id) && a.list_at(id) is .Some(i) { request.songs = a.playlist_downloads(a.kept.lists[i]) }
@@ -223,6 +232,7 @@ fn App.download_words(a: App, j: DownloadJob) -> (str, str, Sign) {
     let size = if n == 0 { "" } else { "$n of $total on this phone · ${bytes_said(j.size)}" }
     match j.state {
         "done" => ("Downloaded, ${bytes_said(j.size)}", "", .Phone)
+        "empty" => ("No songs to download", "", .Download)
         "running" => {
             let bytes = if a.transfer.key == j.key && a.transfer.bytes != 0 { "${bytes_said(a.transfer.bytes)} received" } else { "" }
             (if total == 1 { "Downloading" } else { "Downloading, $n of $total" }, bytes, .Download)

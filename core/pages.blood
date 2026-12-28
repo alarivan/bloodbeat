@@ -158,7 +158,7 @@ fn App.shelf_rows(a: App, mut p: Page, s: Shelf) {
     p.rows.push(.Head)
     p.songs = if s.waits || missed { move own } else if s.kind == "album" { a.placed(move theirs, move own) } else { move theirs }
     let had = !p.songs.is_empty()
-    p.loading_download = s.waits
+    p.loading_download = s.waits || missed
     a.download_filter(mut p)
     p.unplayable = had && p.songs.is_empty()
     a.download_line(mut p)
@@ -289,18 +289,14 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
             for k in 0..a.offline.jobs.len() { p.rows.push(.DownloadItem(k)) }
         }
         .OfflineGroup(key) => {
+            let .Some(k) = a.job_at.lookup(key) else { return .None }
             p.rows.push(.Title)
-            if a.job_at.lookup(key) is .Some(k) {
-                p.rows.push(.DownloadStatus)
-                for t in a.offline.jobs[k].songs {
-                    if a.downloaded.contains(t.id) && a.places.lookup(t.id) is .Some(i) {
-                        p.rows.push(.Song(p.songs.len()))
-                        p.songs.push(i)
-                    }
+            p.rows.push(.DownloadStatus)
+            for t in a.offline.jobs[k].songs {
+                if a.downloaded.contains(t.id) && a.places.lookup(t.id) is .Some(i) {
+                    p.rows.push(.Song(p.songs.len()))
+                    p.songs.push(i)
                 }
-            } else {
-                p.says = "Download deleted"
-                p.rows.push(.Says)
             }
         }
         .Saved => {
@@ -323,7 +319,10 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
             a.download_filter(mut p)
             p.rows.push(.Head)
             a.download_line(mut p)
-            a.songs_part(mut p, "album:songs", a.wholes.get_view(key) is .Some(w) && w.n != 0)
+            let album = a.wholes.get_view(key)
+            let waiting = album is .Some(w) && w.n != 0
+            p.loading_download = waiting || (!key.is_empty() && album.is_none())
+            a.songs_part(mut p, "album:songs", waiting)
             a.album_parts(mut p)
         }
         .Artist(name) => {

@@ -348,7 +348,7 @@ fn App.ask_search(mut a: App) {
 /// A source was switched on or off, added or taken out. What only it could play goes at once, from Search and from the
 /// open pages; one newly there is asked for the words in Search, and for the pages that found it off.
 fn App.sources_changed(mut a: App) {
-    if a.offline.jobs.any({ job => job.working() }) { a.download_request(DownloadRequest { op: "sources" }) }
+    a.download_request(DownloadRequest { op: "sources" })
     if !a.search_text.is_empty() {
         // While the words are still being typed, all that are on will be asked.
         if a.type_at is .None { a.ask_search() }

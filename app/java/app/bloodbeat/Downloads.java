@@ -202,7 +202,7 @@ final class Downloads {
                         for (var entry : job.inline.entrySet()) {
                             if (updated.songs.containsKey(entry.getKey())) updated.inline.putIfAbsent(entry.getKey(), entry.getValue());
                         }
-                        if (job.at.isEmpty() || updated.songs.containsKey(job.at)) {
+                        if (pending(updated) && (job.at.isEmpty() || updated.songs.containsKey(job.at))) {
                             updated.fault = job.fault;
                             updated.at = job.at;
                         }
@@ -210,15 +210,13 @@ final class Downloads {
                         jobs.put(key, updated);
                         if (save()) release(before); else jobs.put(key, job);
                     }
-                    case "sources" -> {
-                        if (running == null || running.cancelled) break;
-                        running.job.fault = "paused";
-                        save();
-                    }
+                    case "sources" -> pausePending();
                     case "retry", "cancel" -> {
                         if (job == null) break;
+                        boolean cancel = json.getString("op").equals("cancel");
+                        if (cancel && !pending(job)) break;
                         String fault = job.fault, at = job.at;
-                        job.fault = json.getString("op").equals("cancel") ? "cancelled" : "";
+                        job.fault = cancel ? "cancelled" : "";
                         job.at = "";
                         if (!save()) { job.fault = fault; job.at = at; }
                     }
@@ -265,10 +263,7 @@ final class Downloads {
             if (service != owner) return;
             service = null;
             if (running != null) running.cancel();
-            if (timeout) {
-                for (Job job : jobs.values()) if (pending(job)) job.fault = "paused";
-                save();
-            }
+            if (timeout) pausePending();
             tell();
         });
     }
@@ -276,11 +271,16 @@ final class Downloads {
     void networkChanged() { control.execute(this::pump); }
 
     void couldNotStart() {
-        control.execute(() -> {
-            for (Job job : jobs.values()) if (pending(job)) job.fault = "paused";
-            save();
-            tell();
-        });
+        control.execute(() -> { pausePending(); tell(); });
+    }
+
+    private void pausePending() {
+        boolean changed = false;
+        for (Job job : jobs.values()) if (pending(job)) {
+            job.fault = "paused";
+            changed = true;
+        }
+        if (changed) save();
     }
 
     private String waiting() {
@@ -333,7 +333,8 @@ final class Downloads {
                     if (file != null) { done++; size += file.length(); }
                 }
                 boolean active = running != null && running.job == job && !running.cancelled;
-                String state = !job.fault.isEmpty() ? job.fault : job.missing != 0 ? "missing" : done == job.songs.size() ? "done"
+                String state = job.missing == 0 && done == job.songs.size() ? done == 0 ? "empty" : "done"
+                        : !job.fault.isEmpty() ? job.fault : job.missing != 0 ? "missing"
                         : !wait.isEmpty() ? wait : active ? "running" : "queued";
                 all.put(new JSONObject().put("key", job.key).put("name", job.name).put("songs", new JSONArray(job.songs.values()))
                         .put("total", job.songs.size() + job.missing).put("state", state).put("done", done).put("size", size)
@@ -451,7 +452,7 @@ final class Downloads {
                             control.execute(() -> {
                                 if (running != this || cancelled) return;
                                 bytes = count;
-                                expected = length;
+                                expected = Math.max(length, 0);
                                 progress();
                             });
                         }

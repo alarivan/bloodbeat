@@ -20,7 +20,8 @@ public final class DownloadService extends Service {
     private static final int ID = 14;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private Downloads downloads;
-    private String said = "";
+    private String said = "Preparing downloads";
+    private String named = "";
     private boolean destroyed;
     private final ConnectivityManager.NetworkCallback connection = new ConnectivityManager.NetworkCallback() {
         @Override public void onCapabilitiesChanged(Network net, NetworkCapabilities capabilities) { downloads.networkChanged(); }
@@ -41,7 +42,7 @@ public final class DownloadService extends Service {
         super.onCreate();
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW));
-        startForeground(ID, notice("Preparing downloads"));
+        startForeground(ID, notice(said, named));
         downloads = Downloads.of(this);
         getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(connection);
     }
@@ -67,23 +68,26 @@ public final class DownloadService extends Service {
 
     void idle(int startId) { main.post(() -> stopSelfResult(startId)); }
 
-    void progress(String title, String waiting) {
-        String text = !title.isEmpty() ? "Downloading · " + title : switch (waiting) {
+    void progress(String name, String waiting) {
+        String status = !name.isEmpty() ? "Downloading" : switch (waiting) {
             case "wifi" -> "Waiting for Wi-Fi";
             case "offline" -> "Waiting for a connection";
             default -> "Preparing downloads";
         };
         main.post(() -> {
-            if (destroyed || text.equals(said)) return;
-            said = text;
-            getSystemService(NotificationManager.class).notify(ID, notice(text));
+            if (destroyed || (status.equals(said) && name.equals(named))) return;
+            said = status;
+            named = name;
+            getSystemService(NotificationManager.class).notify(ID, notice(status, name));
         });
     }
 
-    private Notification notice(String text) {
+    private Notification notice(String status, String name) {
         var open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Bloodbeat downloads").setContentText(text).setContentIntent(open)
-                .setOnlyAlertOnce(true).setOngoing(true).build();
+        var notice = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.download_mark)
+                .setCategory(Notification.CATEGORY_PROGRESS).setShowWhen(false).setContentTitle(status)
+                .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true);
+        if (!name.isEmpty()) notice.setContentText(name).setProgress(0, 0, true);
+        return notice.build();
     }
 }
