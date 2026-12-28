@@ -78,3 +78,46 @@ test "an artist's page has each popular song and each album once, a deluxe one b
     // The catalogue's plain album, and the phone's deluxe one.
     assert p.albums.len() == 1 && p.tiles.len() == 2 && p.tiles.any({ t => t is .FarAlbum(_) }) && p.tiles.any({ t => t is .Album(_) })
 }
+
+fn finds(id: str) -> Source { Source { addon: finder(id) } }
+
+test "the player asks TorBox and the song's own source by itself, and a catalogue's song whoever has it" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, torbox: "k", addons: [finds("shop")], songs: [far("youtube:t", "Teardrop", "Massive Attack", 330_000), far("deezer:7", "Angel", "Massive Attack", 380_000)] }))
+    assert sources_of(a, "youtube:t")? == ["torbox", "youtube"]
+    assert sources_of(a, "deezer:7")? == ["torbox", "youtube", "eclipse"]
+}
+
+test "a song that would not play stays stopped and its card offers each other way, one press each" {
+    let a = holding([])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, addons: [finds("shop")], songs: [far("eclipse:box:t", "Teardrop", "Massive Attack", 330_000)] }))
+    a.go(.Saved)
+    does(mut a, .Song(0))
+    a.wishes.clear()
+    a.silent("eclipse:box:t")
+    // Nothing was asked by itself.
+    assert a.wishes.is_empty() && a.card_words().0 == "Could not play"
+    assert a.undo is .Some(u) && u.other is .Some(o) && o.says == "YouTube Music"
+    does(mut a, .Offered)
+    assert sources_of(a, "eclipse:box:t")? == ["youtube"] && a.wishes.any({ w => w is .Start(0) })
+    a.silent("eclipse:box:t")
+    assert a.undo is .Some(u) && u.other is .Some(o) && o.says == "shop"
+    does(mut a, .Offered)
+    assert sources_of(a, "eclipse:box:t")? == ["eclipse"]
+    // Nothing is left to offer, and a new queue forgets what was chosen.
+    a.silent("eclipse:box:t")
+    assert a.undo is .Some(u) && u.other is .None
+    a.start([a.places.lookup("eclipse:box:t") ?? GONE], 0)
+    assert sources_of(a, "eclipse:box:t")?.is_empty()
+}
+
+test "a song's sheet names the sources that have it and plays from the one pressed" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Teardrop", "Massive Attack", 331_000)] }))
+    does(mut a, .Part(.Songs))
+    options(mut a, 0)
+    assert a.ways().len() == 1 && a.sheet_acts().contains(Act.From(0))
+    does(mut a, .Do(.From(0)))
+    // The player still knows it as the song of the queue.
+    assert a.queue == ["phone:1"] && sources_of(a, "phone:1")? == ["youtube"] && a.line_for("phone:1").contains("\"id\":\"phone:1\"")
+}

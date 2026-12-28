@@ -115,6 +115,8 @@ pub enum Msg {
     /// Empties the search.
     Wipe
     Set(Setting)
+    /// The card's other way to the song that would not play.
+    Offered
 }
 
 /// Where the tapped artist's name stands.
@@ -253,6 +255,9 @@ struct Undo {
     erased: Option<str> = .None
     /// What was taken off Home.
     home: Option<Late> = .None
+    /// Of a song that would not play: it, and another way to it that the card offers.
+    song: str = ""
+    other: Option<Other> = .None
 }
 
 /// The finger on the screen.
@@ -286,6 +291,8 @@ pub struct App {
     search_words: Vec<str> = []
     /// Each track's `song_key`, made once.
     song_keys: Vec<str> = []
+    /// What he chose to play a song of the queue from, by its id; it goes with the queue.
+    instead: Map<str, Other> = Map.new()
     /// Where each is, by its id, its recording's number, and its title and artist.
     places: Map<str, u64> = Map.new()
     isrcs: Map<str, u64> = Map.new()
@@ -1054,7 +1061,16 @@ fn App.failed(mut a: App, says: str) { a.failed_song("", says) }
 fn App.failed_song(mut a: App, id: str, says: str) {
     if a.card.to > 0.0 && a.undo is .Some(u) && (a.undoable() || a.open()) {
         if u.says != says && !a.after.any({ x => x.1 == says }) { a.after.push((id.clone(), says.clone())) }
-    } else { a.done(says, .None, .None) }
+    } else {
+        a.done(says, .None, .None)
+        if a.next_way(id) is .Some(other) && std.mem.replace<Option<Undo>>(mut a.undo, .None) is .Some(u) {
+            u.song = id.clone()
+            u.other = .Some(move other)
+            // Long enough to be pressed.
+            u.until = a.clock + UNDO_NS
+            a.undo = .Some(move u)
+        }
+    }
 }
 
 /// Says what was done, with a way back where there is one.
@@ -1186,6 +1202,7 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     // What was to play next is gone with the old queue, and so is the way back from it.
     a.forget({ u => u.added is .Some(_) || u.queue is .Some(_) })
     a.queue = [a.tracks[i].id.clone() for i in songs]
+    a.instead = Map.new()
     a.renewed += 1
     a.order = .None
     a.last = from + 1 == songs.len()
@@ -1216,6 +1233,7 @@ fn App.act(mut a: App, act: Act) {
         }
         .New => a.begin([])
         .Album => a.to_album()
+        .From(k) => a.play_from(k)
         // The menu stays, so that a second tap undoes the first.
         .FoldAll | .OpenAll | .Reopen | .FoldPicture | .OpenPicture => a.fold_all()
         .Order => {
@@ -1532,6 +1550,7 @@ impl ui.App<Msg> for App {
             .Do(act) => a.act(act)
             .Named => a.named()
             .Undo => a.take_back()
+            .Offered => a.play_offered()
             .Dismiss => a.card.go(0.0, a.clock)
             .Back => if a.open() { a.shut() } else { a.leave() }
             .Close => a.close_player()

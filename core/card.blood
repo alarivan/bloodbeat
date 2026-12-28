@@ -34,9 +34,12 @@ fn letters(s: str) -> f32 {
 fn App.card_width(a: App) -> f32 {
     let (says, under) = a.card_words()
     let mark = if a.card_failed() { MARK + PAD + 2.0 } else { 0.0 }
-    let keys = CROSS + if a.undoable() { UNDO_KEY } else { 8.0 }
+    let keys = CROSS + if a.undoable() { UNDO_KEY } else if a.undo is .Some(u) && u.other is .Some(o) { offer_key(o) } else { 8.0 }
     std.num.min<f32>(SIDES + mark + std.num.max<f32>(letters(says), letters(under)) + 4.0 + keys, 0.8 * a.width)
 }
+
+/// The width of the button that names another source.
+fn offer_key(o: Other) -> f32 { std.num.max<f32>(letters(o.says), letters("Play from")) + 2.0 * PAD }
 
 /// How far from in its place it is off the screen.
 fn App.card_reach(a: App) -> f32 { 0.8 * a.width }
@@ -78,7 +81,8 @@ fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
     let failed = a.card_failed()
     let w = a.card_width()
     let mark = if failed { MARK + PAD + 2.0 } else { 0.0 }
-    let keys = CROSS + if back { UNDO_KEY } else { 8.0 }
+    let offer: f32 = if u.other is .Some(o) && !back { offer_key(o) } else { 0.0 }
+    let keys = CROSS + if back { UNDO_KEY } else if offer > 0.0 { offer } else { 8.0 }
     let words = std.num.max<f32>(w - SIDES - mark - keys, 0.0)
     let away = (1.0 - a.card.at) * a.card_reach()
     let hand = a.kept.left
@@ -112,6 +116,17 @@ fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
                                 v.col("mark", ui.Box { h: .Fixed(CARD_SAYS), justify: .Center }) { mut v => v.text_box("says", "Undo", .Fill, .Fixed(L_NAME), word) }
                                 v.decorative()
                                 v.button_box("press", "Undo", .Fixed(UNDO_KEY), .Fixed(CARD_SAYS), look.press, .Undo)
+                            }
+                        } else if u.other is .Some(o) {
+                            v.stack("offer", ui.Box { w: .Fixed(offer), h: .Fixed(CARD_SAYS) }) { mut v =>
+                                let lead = ink(mut v, look.ink.key, T_SUB, ui.FACE_REGULAR, .Center)
+                                let word = ink(mut v, look.ink.key, T_NAME, ui.FACE_BOLD, .Center)
+                                v.col("mark", ui.Box { h: .Fixed(CARD_SAYS), justify: .Center }) { mut v =>
+                                    v.text_box("lead", "Play from", .Fill, .Fixed(L_SUB), lead)
+                                    v.text_box("says", o.says, .Fill, .Fixed(L_NAME), word)
+                                }
+                                v.decorative()
+                                v.button_box("press", "Play from ${o.says}", .Fixed(offer), .Fixed(CARD_SAYS), look.press, .Offered)
                             }
                         }
                         _ => sign_button(mut v, "dismiss", .Wipe, CROSS, CARD_SAYS, ICON_ROW, WHITE, .Dismiss, "Dismiss", look)

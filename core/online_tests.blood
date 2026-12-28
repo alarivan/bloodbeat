@@ -372,7 +372,7 @@ test "after a restart a playlist's online songs are there again, asked of their 
     assert on_page(b, top(b)) == ["phone:0", "youtube:v", "eclipse:arch:7"]
     assert b.wanted().contains("0https://covers/youtube:v")
     assert b.line_for("phone:0") == "phone:0"
-    assert sources_of(b, "youtube:v")? == ["torbox", "youtube"] && sources_of(b, "eclipse:arch:7")? == ["torbox", "eclipse", "youtube"]
+    assert sources_of(b, "youtube:v")? == ["torbox", "youtube"] && sources_of(b, "eclipse:arch:7")? == ["torbox", "eclipse"]
 }
 
 test "a source switched off is not asked, not even for a song already in a playlist" {

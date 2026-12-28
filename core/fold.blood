@@ -56,6 +56,8 @@ pub enum Act {
     Earlier, Later
     /// Of the page's parts, or its picture; and of a playlist's songs.
     FoldAll, OpenAll, Reopen, FoldPicture, OpenPicture, Order
+    /// Of a song's sheet: play it from another source, the one at this place among them.
+    From(u64)
 }
 
 /// The row over what plays: what is done with the page most.

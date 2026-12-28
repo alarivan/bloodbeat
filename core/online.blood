@@ -72,9 +72,16 @@ fn hears(a: App, q: bloodbeat.sources.Question) -> bool {
 }
 
 fn App.orders(a: App, id: str) -> str {
-    if phone_id(id) || is_cast(id) { return id.clone() }
+    // What he chose to play it from this once.
+    let chosen: Option<bloodbeat.sources.Question> = if a.instead.get_view(id) is .Some(o) { o.ask.clone() } else { .None }
+    if chosen is .None && (phone_id(id) || is_cast(id)) { return id.clone() }
     let song = if a.places.lookup(id) is .Some(i) { a.tracks.view_of()[i].clone() } else { bloodbeat.sources.Song { id: id.clone(), title: "", artist: "" } }
-    let ask = a.sound_asks(song)
+    let ask: Vec<bloodbeat.sources.Question> = []
+    if chosen is .Some(q) { ask.push(move q) } else {
+        for q in a.own_asks(song) { ask.push(q.clone()) }
+        // A catalogue's song has no source of its own: there the first that has it plays. Another is never taken by itself.
+        if catalogue_id(id) { for q in a.named_asks(song) { ask.push(q.clone()) } }
+    }
     std.json.encode(bloodbeat.sources.Order { song: move song, ask: move ask })
 }
 
@@ -92,14 +99,12 @@ pub fn orders(kept: str, songs: str) -> str {
     std.text.join(lines, "\n")
 }
 
-/// Whom to ask for the sound of a song that is not on the phone, in that order.
-fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
+/// Whom the player asks by itself for the sound of a song that is not on the phone, in that order.
+fn App.own_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
     let id = song.id
     let all: Vec<bloodbeat.sources.Question> = []
-    // Elsewhere only a recording known by its names is looked for: never another one in its place.
-    let named = !song.title.is_empty() && !song.artist.is_empty()
-    // What the owner has at TorBox goes before what is found, wherever that was.
-    if !a.kept.torbox.is_empty() && (named || id.starts_with("torbox:")) {
+    // What the owner has at TorBox goes before the song's own source.
+    if !a.kept.torbox.is_empty() && ((!song.title.is_empty() && !song.artist.is_empty()) || id.starts_with("torbox:")) {
         all.push(bloodbeat.sources.Question { source: "torbox", what: "stream", song: .Some(song.clone()), key: a.kept.torbox.clone() })
     }
     if a.for_source("stream", id) is .Some(q) {
@@ -109,13 +114,29 @@ fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources
             all.push(move q)
         }
     }
-    if named && a.kept.youtube && !id.starts_with("youtube:") { all.push(bloodbeat.sources.Question { source: "youtube", what: "stream", song: .Some(song.clone()) }) }
+    all
+}
+
+/// Who else can be asked for it, by its names.
+fn App.named_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
+    let id = song.id
+    let all: Vec<bloodbeat.sources.Question> = []
+    // Elsewhere only a recording known by its names is looked for: never another one in its place.
+    if song.title.is_empty() || song.artist.is_empty() { return all }
+    if a.kept.youtube && !id.starts_with("youtube:") { all.push(bloodbeat.sources.Question { source: "youtube", what: "stream", song: .Some(song.clone()) }) }
     let own = if bloodbeat.sources.eclipse.parts(id) is .Some((of, _)) { of } else { "" }
     for x in a.kept.addons {
-        if named && x.on && x.addon.id != own && (x.addon.resolves || (x.addon.isrcs && x.addon.plays && !song.isrc.is_empty())) {
+        if x.on && x.addon.id != own && (x.addon.resolves || (x.addon.isrcs && x.addon.plays && !song.isrc.is_empty())) {
             all.push(bloodbeat.sources.Question { source: "eclipse", what: "stream", song: .Some(song.clone()), addon: .Some(x.addon.clone()) })
         }
     }
+    all
+}
+
+/// Everyone who could be asked for it, by himself or at a press.
+fn App.sound_asks(a: App, song: bloodbeat.sources.Song) -> Vec<bloodbeat.sources.Question> {
+    let all = a.own_asks(song)
+    for q in a.named_asks(song) { all.push(q.clone()) }
     all
 }
 

@@ -107,7 +107,9 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   Where the page has to be looked for at a source and he goes on to something else meanwhile, it does not open over that.
 - Each song has three dots beside it (48 dp wide, as tall as its row; "Options for" and its title to a screen reader), except
   what plays on top of Up next when it leads nowhere and what stands in Recent, where there is a cross instead. The dots bring up
-  its sheet: to the artist, to the album, out of this playlist or the queue, Save, Add to list, Play next. Holding a song opens
+  its sheet: to the artist, to the album, out of this playlist or the queue, Save, Add to list, Play next. Where more than one
+  source is known to have the song, the sheet names them under it ("From this phone · YouTube Music") and has a "Play from …" for
+  each of the others, for this once; a file of the phone takes the song's place in the queue. Holding a song opens
   nothing: it is for carrying it within a playlist or the queue. In the queue, and in a playlist while Order is on, each song also has
   a handle (two lines) at its end, which carries it at once.
 - One sign, one meaning, one word: Save and Saved (a plus, a tick), Play next, Add to list, Shuffle, Repeat, Artist, Search, Library,
@@ -248,7 +250,12 @@ Like an album: four of its covers with name, number of songs and length, then th
 A song's own sheet also has Remove; held and moved, it changes place, and Order behind More gives all of them handles for it.
 - Add to list, anywhere, brings up one's playlists in a sheet, the newest nearest the thumb and New playlist under it; a tap adds.
 - A song that is no longer to be found stays in its playlist, faint, and is passed over.
-- A song that will not play stops there: no other is started or asked for, and the card says "Could not play …". Play tries the same song again.
+- **Asked by itself** for an online song: TorBox (with a key), then the song's own source. YouTube by the song's names, addons
+  that find it, and another source's copy are asked only at a press. A song from a catalogue (Deezer) has no source of its own:
+  there the first that has it plays, and the player names it.
+- A song that will not play stops there: no other is started or asked for, and the card says "Could not play …". Play tries the
+  same song again. Where there is another way to it the card has **Play from** and the source's name, one press, and stands ten
+  seconds; if that does not play either, it offers the next.
 - A name is typed in a sheet, just above the keyboard.
 - Nothing asks "are you sure": what was done stands on the card of Undo for ten seconds.
 

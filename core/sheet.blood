@@ -63,6 +63,7 @@ fn App.sheet_acts(a: App) -> Vec<Act> {
     let playing = a.held is .None || (p.place is .Queue && a.held == .Some(0))
     if is_cast(a.tracks[of].id) { return if p.place is .Queue && !playing { [Act.Remove] } else { [] } }
     let all = a.leads(of)
+    for k in 0..a.ways().len() { all.push(.From(k)) }
     if playing { return all }
     if p.place is .List(_) | .Queue { all.push(.Remove) }
     if a.save_act() is .Some(save) { all.push(save) }
@@ -171,6 +172,14 @@ fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
     } else {
         let t = a.tracks.view_of()[song]
         let from = if a.playing == .Some(song) { a.from() } else { a.found_at(t.id) }
+        let others = a.ways()
+        // All that have it, where more than one does.
+        if !others.is_empty() {
+            let names: Vec<str> = [a.source_name(t.id)]
+            for o in others { names.push(o.says.clone()) }
+            names.retain({ n => !n.is_empty() })
+            from = std.text.join(names, " · ")
+        }
         let said = if from.is_empty() { "" } else { "From $from" }
         if t.ms > 0 { said.push(if said.is_empty() { clock(t.ms) } else { " · ${clock(t.ms)}" }) }
         sheet_head(a, mut v, t.title, t.artist, said, look) { mut v => framed(a, mut v, "cover", .Row, t.cover, CARD_COVER, look.square, look) }
@@ -222,6 +231,7 @@ fn sheet_act(a: App, mut v: ui.View<Msg>, act: Act, song: u64, wide: f32, look: 
     let says: str = match act {
         .Artist => if a.artists_of(song).len() > 1 { "Artists" } else { "Go to ${a.tracks[song].artist}" }
         .Album => "Go to ${a.tracks[song].record}"
+        .From(k) => { let others = a.ways(); if k < others.len() { "Play from ${others[k].says}" } else { name.clone() } }
         .Remove => if p.place is .Queue { "Remove from the queue" } else if p.place is .List(_) { "Remove from this playlist" } else { "Remove" }
         _ => name.clone()
     }
