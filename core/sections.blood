@@ -265,6 +265,7 @@ fn App.library_rows(a: App, mut p: Page) {
     // stands on the foot.
     if !ordered.is_empty() { p.rows.push(.Over((if a.kept.covers { GAP } else { GAP - (ROW - COVER) / 2.0 }).to_u64())) }
     if gone { a.nothing(mut p) }
+    if all { p.rows.push(.DownloadLink) }
     if ordered.is_empty() {
         if !gone { a.nothing(mut p) }
         p.rows.push(.Make)

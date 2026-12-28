@@ -64,6 +64,7 @@ fn App.sheet_acts(a: App) -> Vec<Act> {
     if is_cast(a.tracks[of].id) { return if p.place is .Queue && !playing { [Act.Remove] } else { [] } }
     let all = a.leads(of)
     for k in 0..a.ways().len() { all.push(.From(k)) }
+    for action in a.song_download_ops(of) { all.push(action) }
     if playing { return all }
     if p.place is .List(_) | .Queue { all.push(.Remove) }
     if a.save_act() is .Some(save) { all.push(save) }
@@ -187,6 +188,10 @@ fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
         }
         let said = if from.is_empty() { "" } else { "From $from" }
         if t.ms > 0 { said.push(if said.is_empty() { clock(t.ms) } else { " · ${clock(t.ms)}" }) }
+        if a.download_mark(t.id) is .Some(mark) {
+            let state = match mark { .Phone => "Downloaded", .Wipe => "Download failed", _ => "Download pending" }
+            said.push(if said.is_empty() { state.clone() } else { " · $state" })
+        }
         sheet_head(a, mut v, t.title, t.artist, said, look) { mut v => framed(a, mut v, "cover", .Row, t.cover, CARD_COVER, look.square, look) }
     }
     let acts = a.sheet_acts()

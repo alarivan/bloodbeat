@@ -20,6 +20,7 @@ extern service Bridge {
     fn spare(id: [u8]) = "bloodbeat_spare";
     /// Writes the playlists down.
     fn keep(json: [u8]) = "bloodbeat_keep";
+    fn download(json: [u8]) = "bloodbeat_download";
     /// Asks a source; its answer comes back as a `FOUND` event.
     fn find(n: u64, question: [u8], lyrics: bool) = "bloodbeat_find";
     /// One of `Phone.java`'s commands, with its number.
@@ -73,6 +74,8 @@ const REFUSED: i32 = 10
 const KEYBOARD: i32 = 11
 /// The time, in seconds: what came lately stands apart among the songs.
 const TODAY: i32 = 12
+const DOWNLOADS: i32 = 13
+const DOWNLOAD_PROGRESS: i32 = 14
 
 /// `Phone.java`'s commands.
 const TOGGLE: i32 = 1
@@ -219,6 +222,8 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 p.app.came_back()
                 p.surface.inner.window.invalidate()
             }
+            if a == DOWNLOADS && p.app.downloads(std.text.from_utf8_slice(text) ?? "") { p.surface.inner.window.invalidate() }
+            if a == DOWNLOAD_PROGRESS && p.app.download_progress(std.text.from_utf8_slice(text) ?? "") { p.surface.inner.window.invalidate() }
             if a == SILENT {
                 let id = std.text.from_utf8_slice(text) ?? ""
                 p.app.silent(id)
@@ -317,7 +322,11 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 .Previous => Bridge.command(PREVIOUS, 0)
                 .Seek(ms) => Bridge.command(SEEK, ms)
                 .Ask => Bridge.command(ASK, 0)
-                .Keep => Bridge.keep(std.bytes.of_str(p.app.written()))
+                .Keep => {
+                    Bridge.keep(std.bytes.of_str(p.app.written()))
+                    for update in p.app.download_updates() { Bridge.download(std.bytes.of_str(update)) }
+                }
+                .Download(json) => Bridge.download(std.bytes.of_str(json))
                 .Thud => Bridge.command(THUD, 0)
                 .Find(n) => if p.app.questions.get_view(n) is .Some(question) {
                     Bridge.find(n, std.bytes.of_str(std.json.encode(question)), question.what == "lyrics")

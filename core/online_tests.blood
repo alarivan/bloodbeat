@@ -258,7 +258,7 @@ test "a found song's sheet opens over the keyboard's place, and the page stays" 
     let song = a.pages[top(a)].songs[i]
     options(mut a, i)
     assert a.pages[top(a)].list.offset() == up && a.held is .Some(at) && a.pages[top(a)].songs[at] == song
-    assert a.sheet_acts() == [Act.Artist, .Save, .AddTo, .After]
+    assert a.sheet_acts() == [Act.Artist, .Download, .Save, .AddTo, .After]
     does(mut a, .Do(.After))
     later(mut a, 220)
     assert a.queue == [a.tracks[song].id.clone()] && a.pages[top(a)].place is .Search && a.held is .None
@@ -309,7 +309,7 @@ test "an album at a source waits, says when it did not come, asks again, and the
     assert under_head(a) == [Row.Wait] && a.questions.get_view(n) is .Some(q) && q.text == "youtube:P"
     answer(mut a, n, bloodbeat.sources.Found { songs: [far("youtube:1", "Army of Me", "Björk", 1000), far("youtube:2", "Isobel", "Björk", 1000)] })
     assert under_head(a) == [Row.Song(0), .Song(1)]
-    assert a.acts() == [Act.Back, .Save, .Shuffle, .Play] && a.here() == [Act.AddTo, .After, .FoldAll]
+    assert a.acts() == [Act.Back, .Save, .Shuffle, .Play] && a.here() == [Act.AddTo, .After, .Download, .FoldAll]
     does(mut a, .Song(1))
     assert a.queue == ["youtube:1", "youtube:2"] && a.wishes.contains(Wish.Start(1))
     a.silent("youtube:2")
@@ -397,7 +397,7 @@ test "Save puts a song, an album and an artist in the library, and each can be u
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [song], albums: [bloodbeat.sources.Album { id: "youtube:A", title: "Venus", artist: "Björk" }], artists: [bloodbeat.sources.Artist { id: "youtube:UCv", name: "Venus" }] })
     let before = a.written()
     options(mut a, 0)
-    assert a.sheet_acts() == [Act.Artist, .Save, .AddTo, .After]
+    assert a.sheet_acts() == [Act.Artist, .Download, .Save, .AddTo, .After]
     a.wishes.clear()
     does(mut a, .Do(.Save))
     assert a.kept.songs.len() == 1 && a.wishes == [Wish.Keep] && a.undoable() && !a.written().contains("signed-secret")

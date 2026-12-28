@@ -6,6 +6,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -43,14 +44,27 @@ final class Talks {
     /** What the player is given for these online songs, a line each, by what is written down. Waits for it. */
     static String[] renewed(byte[] kept, byte[] songs) {
         try {
-            return blood.submit(() -> {
-                long handle = orders(kept, songs);
-                byte[] lines = handle == 0 ? null : says(handle);
-                if (handle != 0) close(handle);
-                return lines == null ? new String[0] : new String(lines, StandardCharsets.UTF_8).split("\n", -1);
-            }).get();
-        } catch (InterruptedException | ExecutionException e) {
+            return renewedInterruptibly(kept, songs);
+        } catch (IOException e) {
             throw new AssertionError(e);
+        }
+    }
+
+    static String[] renewedInterruptibly(byte[] kept, byte[] songs) throws IOException {
+        var reading = blood.submit(() -> {
+            long handle = orders(kept, songs);
+            byte[] lines = handle == 0 ? null : says(handle);
+            if (handle != 0) close(handle);
+            return lines == null ? new String[0] : new String(lines, StandardCharsets.UTF_8).split("\n", -1);
+        });
+        try {
+            return reading.get();
+        } catch (InterruptedException e) {
+            reading.cancel(false);
+            Thread.currentThread().interrupt();
+            throw new java.io.InterruptedIOException();
+        } catch (ExecutionException e) {
+            throw new IOException("Could not prepare source order");
         }
     }
 

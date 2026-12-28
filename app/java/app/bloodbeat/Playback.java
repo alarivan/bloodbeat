@@ -416,7 +416,7 @@ final class Playback {
         for (int i = 0; i < player.getMediaItemCount(); i++) {
             MediaItem item = player.getMediaItemAt(i);
             queue.put(item.mediaId);
-            if (Sound.online(item)) songs.put(item.localConfiguration.tag);
+            if (Sound.online(item)) songs.put(Sound.song(item));
         }
         String repeat = repeating == Player.REPEAT_MODE_ALL ? "All" : repeating == Player.REPEAT_MODE_ONE ? "One" : "Off";
         try {

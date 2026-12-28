@@ -15,7 +15,7 @@ extern void bloodbeat_talk_close(uint64_t);
 
 static JavaVM *java;
 static jclass phone;
-static jmethodID cover, start, add, drop, arrange, unshuffled, erase, spare, keep, find, command;
+static jmethodID cover, start, add, drop, arrange, unshuffled, erase, spare, keep, find, command, download;
 
 static JNIEnv *here(void) {
     JNIEnv *env = NULL;
@@ -149,6 +149,7 @@ int32_t bloodbeat_load(uint64_t vm) {
     METHOD(keep, "([B)V");
     METHOD(find, "(J[BZ)V");
     METHOD(command, "(IJ)V");
+    METHOD(download, "([B)V");
 #undef METHOD
     (*env)->DeleteLocalRef(env, found);
     return register_talks(env) ? JNI_VERSION_1_6 : JNI_ERR;
@@ -175,6 +176,8 @@ static void hand_at(jmethodID to, const uint8_t *from, size_t count, uint64_t at
 void bloodbeat_cover(const uint8_t *key, size_t count) { hand(cover, key, count); }
 
 void bloodbeat_keep(const uint8_t *json, size_t count) { hand(keep, json, count); }
+
+void bloodbeat_download(const uint8_t *json, size_t count) { hand(download, json, count); }
 
 void bloodbeat_unshuffled(const uint8_t *ids, size_t count) { hand(unshuffled, ids, count); }
 

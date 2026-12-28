@@ -250,6 +250,9 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Unreached(k) => says_row(a, mut v, p, r, "${if a.enabled_addon(p.catalogs[k]) is .Some(x) { x.name.clone() } else { "The addon" }} did not answer.", look)
         .Again(k) => button_row(a, mut v, p, r, "Try again", .Repeat, .Again(k), false, look)
         .Set(s) => setting_row(a, mut v, p, r, s, look)
+        .DownloadLink => button_row(a, mut v, p, r, "Downloads", .Download, .Do(.Downloads), false, look)
+        .DownloadItem(k) => download_item(a, mut v, r, k, look)
+        .DownloadStatus => if a.job_at.lookup(a.download_key(p.place)) is .Some(k) { download_status(a, mut v, r, a.offline.jobs[k], look) }
         .Recent { at, song } => recent_row(a, mut v, r, at, song, look)
         .Item(k) => item_row(a, mut v, p, r, k, look)
         .Cards(at) => cards_row(a, mut v, p, r, at, look)
@@ -525,7 +528,7 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
     let lit = a.playing is .Some(x) && x == song
     let carried = a.held == .Some(i) && (a.finger is .Holds { .. })
     let numbered = a.album_page(p.place)
-    let edge = if numbered { 4.0 } else { SIDES }
+    let edge = SIDES
     let extra = if numbered { 10.0 - PAD } else { 0.0 }
     let place = ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(edge, 0.0, 0.0, 0.0), style: if carried { look.held } else { look.row } }
     v.row_ix(r, place) { mut v =>
@@ -557,7 +560,8 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
             let length = if long.is_empty() { 0.0 } else { v.measure_text(long, ui.Font.sized(T_SUB, ui.FACE_REGULAR)) + 1.0 }
             let wide = std.num.max<f32>(room - column - extra - if length > 0.0 { length + PAD } else { 0.0 }, 0.0)
             let phone = phones && phone_id(t.id)
-            let above = (ROW - if t.artist.is_empty() { L_NAME } else { L_NAME + L_SUB }) / 2.0
+            let mark = a.download_mark(t.id)
+            let above = (ROW - if t.artist.is_empty() && mark.is_none() { L_NAME } else { L_NAME + L_SUB }) / 2.0
             for k in 0..4 {
                 match a.nth(k, 4) {
                     0 => if numbered {
@@ -571,7 +575,12 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
                     1 => v.col("words", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
                         line(mut v, "title", t.title, wide, L_NAME, if lit { look.ink.lit } else { WHITE }, T_NAME, ui.FACE_REGULAR)
                         // Less than the row's height, so that the name above still plays.
-                        if !t.artist.is_empty() { who_line(mut v, t.artist, .Who(.Song(i)), phone, wide, ROW - above - L_NAME, look) }
+                        if mark is .Some(sign) {
+                            v.row("offline", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
+                                sign_in(mut v, sign, T_SUB, if sign == .Wipe { 0xFF8B9C } else { look.ink.soft })
+                                if !t.artist.is_empty() { who_line(mut v, t.artist, .Who(.Song(i)), false, wide - T_SUB - 4.0, L_SUB, look) }
+                            }
+                        } else if !t.artist.is_empty() { who_line(mut v, t.artist, .Who(.Song(i)), phone, wide, ROW - above - L_NAME, look) }
                     }
                     2 => if length > 0.0 { line(mut v, "length", long, length, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                     _ => ending(a, mut v, p, i, t.title, look)
@@ -743,6 +752,7 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
         .NewAddon => ("Add an addon", "", .Plus, .None)
         .Similar => ("Similar songs after the queue", "Off, the music stops at the end", .Eight, .Some(a.kept.similar))
         .Lyrics => ("Lyrics for all songs", "", .Words, .Some(a.kept.all_lyrics))
+        .WifiDownloads => ("Download on Wi-Fi only", "", .Wifi, .Some(a.offline.wifi))
         .LeftHand => ("Left hand", "Everything you press stands on the left", .Hand, .Some(a.kept.left))
     }
     // In the left hand the switch leads, so its room is held on every row and the names keep one edge.

@@ -272,6 +272,7 @@ struct Card {
     under: str
     who: Option<Msg> = .None
     phone: bool = false
+    download: Option<Sign> = .None
     lit: bool = false
     tap: Msg
     end: End = .None
@@ -291,7 +292,7 @@ fn card_row(a: App, mut v: ui.View<Msg>, r: u64, c: Card, look: Look) {
     let wide = std.num.max<f32>(a.width - SIDES - COVER - 2.0 * PAD - ends, 0.0)
     let above = (ROW - L_NAME - L_SUB) / 2.0
     let below = ROW - above - L_NAME
-    let signs: f32 = if c.phone { 2.0 * (T_SUB + 4.0) } else { T_SUB + 4.0 }
+    let signs: f32 = if c.phone || c.download.is_some() { 2.0 * (T_SUB + 4.0) } else { T_SUB + 4.0 }
     let place = ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0), style: look.row }
     v.row_ix(r, place) { mut v =>
         v.on_click(c.tap)
@@ -312,7 +313,8 @@ fn card_row(a: App, mut v: ui.View<Msg>, r: u64, c: Card, look: Look) {
                         v.text_box("said", kind, .Fixed(T_SUB), .Fixed(T_SUB), unseen)
                         v.row("mark", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
                             sign_in(mut v, sign, T_SUB, look.ink.soft)
-                            if c.phone { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
+                            if c.download is .Some(mark) { sign_in(mut v, mark, T_SUB, if mark == .Wipe { 0xFF8B9C } else { look.ink.soft }) }
+                            else if c.phone { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
                             line(mut v, "text", c.under, std.num.max<f32>(wide - signs, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
                         }
                         if c.who is .Some(msg) {
@@ -343,7 +345,7 @@ fn found_song(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) 
     card_row(a, mut v, r, Card {
         cover: t.cover.clone(), sort: .Song, name: t.title.clone(), under: if t.artist.is_empty() { "Song" } else { t.artist.clone() }
         who: if t.artist.is_empty() { .None } else { .Some(.Who(.Song(i))) }, phone: phone_id(t.id), lit: a.playing is .Some(x) && x == song
-        tap: .Song(i), end: .Dots(i)
+        download: a.download_mark(t.id), tap: .Song(i), end: .Dots(i)
     }, look)
 }
 

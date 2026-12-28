@@ -68,7 +68,7 @@ final class Resume {
         try {
             for (int i = 0; i < player.getMediaItemCount(); i++) {
                 MediaItem item = player.getMediaItemAt(i);
-                if (Sound.online(item)) items.add((JSONObject) item.localConfiguration.tag);
+                if (Sound.online(item)) items.add(Sound.song(item));
                 else {
                     // Enough to stand in for it before its folder is read.
                     JSONObject one = new JSONObject().put("id", item.mediaId).put("title", item.mediaMetadata.title)

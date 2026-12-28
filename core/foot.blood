@@ -210,7 +210,11 @@ fn menu(a: App, mut v: ui.View<Msg>, out: f32, look: Look) {
         v.col("all", ui.Box { h: .Fixed(a.full()) }) { mut v =>
             menu_word(mut v, "Go to", look)
             v.row("go", ui.Box { h: .Fixed(MENU), justify: a.far(), pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
-                labelled(mut v, "Settings", .Settings, (a.width - 8.0) / 5.0, a.top_place() is .Settings, .Do(.Settings), look)
+                let w = (a.width - 8.0) / 5.0
+                for k in 0..2 {
+                    if a.nth(k, 2) == 0 { labelled(mut v, "Downloads", .Download, w, a.top_place() is .Downloads, .Do(.Downloads), look) }
+                    else { labelled(mut v, "Settings", .Settings, w, a.top_place() is .Settings, .Do(.Settings), look) }
+                }
             }
             if !here.is_empty() {
                 menu_word(mut v, "Actions", look)
@@ -405,5 +409,11 @@ fn said(act: Act) -> (str, Sign) {
         .OpenPicture => ("Open photo", .OpenUp)
         .Order => ("Order", .Order)
         .From(_) => ("Play from", .Play)
+        .Downloads => ("Downloads", .Download)
+        .Download => ("Download", .Download)
+        .CancelDownload => ("Cancel download", .Wipe)
+        .DeleteDownload => ("Delete download", .Bin)
+        .RetryDownload => ("Try again", .Repeat)
+        .DownloadGroup => ("View download", .Phone)
     }
 }

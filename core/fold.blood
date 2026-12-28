@@ -58,6 +58,7 @@ pub enum Act {
     FoldAll, OpenAll, Reopen, FoldPicture, OpenPicture, Order
     /// Of a song's sheet: play it from another source, the one at this place among them.
     From(u64)
+    Downloads, Download, CancelDownload, DeleteDownload, RetryDownload, DownloadGroup
 }
 
 /// The row over what plays: what is done with the page most.
@@ -67,7 +68,7 @@ fn App.acts(a: App) -> Vec<Act> { a.acts_of(a.pages.view_of()[a.pages.len() - 1]
 fn App.acts_of(a: App, p: Page) -> Vec<Act> {
     if !acted(p.place) { return [] }
     // Each episode is played for itself.
-    if p.place is .Cast(_) { return [Act.Back] }
+    if p.place is .Cast(_) | .Downloads { return [Act.Back] }
     let row: Vec<Act> = [Act.Back]
     if a.save_page(p.place) is .Some(save) { row.push(save) }
     row.push(.Shuffle)
@@ -94,6 +95,7 @@ fn App.here(a: App) -> Vec<Act> {
         }
         _ => {}
     }
+    for action in a.page_download_ops(p) { row.push(action) }
     // Last, right over More.
     let (parts, open) = a.foldable()
     if !parts.is_empty() {

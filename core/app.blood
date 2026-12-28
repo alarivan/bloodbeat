@@ -120,6 +120,7 @@ pub enum Msg {
     Set(Setting)
     /// The card's other way to the song that would not play.
     Offered
+    DownloadItem(u64)
 }
 
 /// Where the tapped artist's name stands.
@@ -176,6 +177,7 @@ pub enum Wish {
     /// Ask `App.questions` of this number; the answer comes to `App.answered`.
     Find(u64)
     StopLyrics(u64)
+    Download(str)
 }
 
 /// Whether the phone's music was read; `Gone`: its folder cannot be read, and what stands is as it was read last.
@@ -328,6 +330,11 @@ pub struct App {
     /// Where each artist stands in `artists`, by `name_word`.
     named: Map<str, u64> = Map.new()
     kept: Kept = Kept {}
+    offline: Offline = Offline {}
+    transfer: DownloadProgress = DownloadProgress {}
+    downloaded: Set<str> = Set.new()
+    off_marks: Map<str, Sign> = Map.new()
+    job_at: Map<str, u64> = Map.new()
     /// The page on top last. Never empty.
     pages: Vec<Page> = []
     part: Part = .All
@@ -1272,6 +1279,8 @@ fn App.act(mut a: App, act: Act) {
         .New => a.begin([])
         .Album => a.to_album()
         .From(k) => a.play_from(k)
+        .Downloads => if a.top_place() is .Downloads { a.shut() } else { a.go(.Downloads) }
+        .Download | .CancelDownload | .DeleteDownload | .RetryDownload | .DownloadGroup => a.download_action(act)
         // The menu stays, so that a second tap undoes the first.
         .FoldAll | .OpenAll | .Reopen | .FoldPicture | .OpenPicture => a.fold_all()
         .Order => {
@@ -1597,6 +1606,10 @@ impl ui.App<Msg> for App {
             .Sorted(order) => { a.kept.order = order; a.wishes.push(.Keep); a.shut(); a.see_played(); a.lay(); a.to_top() }
             .Covers(covers) => { a.kept.covers = covers; a.wishes.push(.Keep); a.shut(); a.lay(); a.to_top() }
             .Do(act) => a.act(act)
+            .DownloadItem(k) => if a.open() { a.shut() } else if a.top_place() is .Downloads && k < a.offline.jobs.len() {
+                let key = a.offline.jobs[k].key.clone()
+                a.go(.OfflineGroup(move key))
+            }
             .Named => a.named()
             .Undo => a.take_back()
             .Offered => a.play_offered()

@@ -28,12 +28,22 @@ record Order(JSONObject song, JSONArray questions, String by) {
      * would not play, so the song's own source, asked after it, has its turn.
      */
     Result resolve(Ask ask, boolean pastTorbox) throws IOException {
+        return resolve(ask, pastTorbox, false);
+    }
+
+    Result resolveDownload(Ask ask) throws IOException {
+        return resolve(ask, false, true);
+    }
+
+    private Result resolve(Ask ask, boolean pastTorbox, boolean stopOnError) throws IOException {
         boolean offline = questions.length() > 0;
         for (int i = 0; i < questions.length(); i++) {
             JSONObject question = questions.optJSONObject(i);
             if (question == null || pastTorbox && question.optString("source").equals("torbox")) continue;
             JSONObject answer = ask.answer(question);
-            offline &= answer.optString("trouble").equals("offline");
+            String trouble = answer.optString("trouble");
+            offline &= trouble.equals("offline");
+            if (stopOnError && !trouble.isEmpty() && !trouble.equals("nothing")) throw new Sound.Failure(offline, false);
             JSONObject found = answer.optJSONObject("found");
             JSONArray streams = found == null ? null : found.optJSONArray("streams");
             for (int j = 0; streams != null && j < streams.length(); j++) {
@@ -52,6 +62,7 @@ record Order(JSONObject song, JSONArray questions, String by) {
                     // Not an address the player can open.
                 }
             }
+            if (stopOnError && streams != null && streams.length() > 0) throw new Sound.Failure(false, false);
         }
         return new Result(null, offline);
     }

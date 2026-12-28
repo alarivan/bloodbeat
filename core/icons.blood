@@ -3,7 +3,7 @@
 namespace bloodbeat.core
 
 @derive(Copy, Eq)
-enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Saved, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Search, Library, Settings, Menu, Wipe, Phone, Speaker, Queue, Words, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Film, Headphones, Key, Plug, FoldUp, OpenUp, Order, Grip, Home, Hand }
+enum Sign { Song, Dots, Play, Pause, Next, Previous, Back, Up, Down, Tick, Saved, Plus, Lists, AddTo, Disc, Person, Shuffle, After, Minus, Rename, Bin, Search, Library, Settings, Menu, Wipe, Phone, Speaker, Queue, Words, Repeat, RepeatOne, Eight, Clear, Earlier, Later, Folder, Podcast, Film, Headphones, Key, Plug, FoldUp, OpenUp, Order, Grip, Home, Hand, Download, Wifi }
 
 /// How far in from the side of its square the ink of a sign that stands at an edge begins, in 24ths of the square.
 fn ink_in(sign: Sign) -> f32 {
@@ -230,6 +230,17 @@ fn sign_as(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32, solid: bool, ou
                 round_box(mut c, 3.5, 5.5, 17.0, 13.0, 2.0, k, pen)
                 path(mut c, [10.0, 9.5, 14.5, 12.0, 10.0, 14.5, 10.0, 9.5], k, pen)
                 c.tri_solid(at(10.0, 9.5, k), at(14.5, 12.0, k), at(10.0, 14.5, k), pen.ink, 0)
+            }
+            .Download => {
+                path(mut c, [12.0, 3.5, 12.0, 15.0, 7.0, 10.0], k, pen)
+                path(mut c, [12.0, 15.0, 17.0, 10.0], k, pen)
+                path(mut c, [4.5, 19.5, 19.5, 19.5], k, pen)
+            }
+            .Wifi => {
+                path(mut c, [3.0, 8.0, 7.0, 5.5, 12.0, 4.5, 17.0, 5.5, 21.0, 8.0], k, pen)
+                path(mut c, [6.0, 11.5, 9.0, 9.8, 12.0, 9.2, 15.0, 9.8, 18.0, 11.5], k, pen)
+                path(mut c, [9.0, 15.0, 12.0, 13.7, 15.0, 15.0], k, pen)
+                circle(mut c, 12.0, 18.5, 0.6, k, pen)
             }
             .Hand => {
                 // Three fingers, the palm and the thumb.

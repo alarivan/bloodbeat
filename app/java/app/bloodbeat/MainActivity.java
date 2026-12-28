@@ -3,6 +3,7 @@ package app.bloodbeat;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -80,6 +81,8 @@ public final class MainActivity extends Activity {
         // Not before it is attached: Blood is not there to be told.
         screen.post(() -> {
             Phone.today();
+            Context app = getApplicationContext();
+            Kept.thread.execute(() -> Downloads.of(app).shown());
             // The queue left when the app ended, in the player and in the system's controls.
             Playback.restore(getApplicationContext());
             // Started also where only a headset or the system bound it: unbinding must not end the player under the screen.

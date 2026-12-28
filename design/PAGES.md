@@ -280,6 +280,11 @@ A song's own sheet also has Remove; held and moved, it changes place, and Order 
 - A name is typed in a sheet, just above the keyboard.
 - Nothing asks "are you sure": what was done stands on the card of Undo for ten seconds.
 
+### Downloads (layout 1)
+- A song's menu and More on an album or playlist offer **Download**. The line under the page's name shows how many songs are ready, waiting, an error with **Try again**, or the final size. Each song shows a phone, download arrow, or failure mark beside its artist. Library → Downloads reopens the songs and their controls even when the original source is off. Only completed files appear as playable there; downloading does not save songs to the music library.
+- **Cancel download** stops the queue for that item and keeps what finished. **Delete download** removes the offline copy immediately; a file shared by another download is kept. Neither action deletes the song or playlist from the library. A downloaded local playlist follows edits to its songs; deleting the playlist itself leaves its download in Downloads, where it can be deleted separately.
+- Already-local files are not copied. Downloads use the same source order as playback, but a source or transfer error stops the item rather than trying another source for it. The first complete copy is used without asking a source; an explicit **Play from** still uses the pressed source. Turn on another source or restore the connection and press **Try again** if needed. After interruption, completed songs stay and an unfinished song starts over; no partial file is played. Space is checked before writing and during transfers.
+
 ## 7 Now playing
 Over the whole screen, without the foot of the other pages. The cover, the song and artist under it, then where its sound comes from
 ("From" the folder's name, YouTube Music, TorBox or the addon's name: the one that gave it, not the one it was found at), with Add to
@@ -327,8 +332,8 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
   it again" over what was read last, Podcasts in place of its episodes, Settings in the folder's row. Nothing kept is thrown
   away, and it all works again once the folder can be read. A folder that is only slow is not gone.
 - This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), Lyrics
-  for all songs (off by default), and Left hand (off: the right hand). Not built: Computer (when the library last synced; a tap
-  syncs), Download on Wi-Fi only (on).
+  for all songs (off by default), Download on Wi-Fi only (on by default), and Left hand (off: the right hand). Not built:
+  Computer (when the library last synced; a tap syncs).
 - **Left hand** mirrors the screen at once, for every page, and stays so: the page's actions, what plays, the places and More, the
   player's buttons, the sheets, the dots, crosses of Recent and handles with covers on the other side of the names, settings' switches, and the card
   of Undo, which then comes from the left edge and is flicked off over it. Words stay left-aligned. What means a way keeps it:
