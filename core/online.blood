@@ -676,28 +676,6 @@ fn App.placed(a: App, move theirs: Vec<u64>, move own: Vec<u64>) -> Vec<u64> {
     theirs
 }
 
-/// An artist's songs: the owner's first, so that they do not move when the others come, then those he has not.
-fn App.topped(a: App, move own: Vec<u64>, move theirs: Vec<u64>) -> Vec<u64> {
-    if theirs.is_empty() { return own }
-    // The lengths of those of one title.
-    let had: Map<str, Vec<u64>> = Map.new()
-    let out: Vec<u64> = []
-    for n in 0..own.len() + theirs.len() {
-        let i = if n < own.len() { own[n] } else { theirs[n - own.len()] }
-        if i == GONE { continue }
-        let t = a.tracks.view_of()[i]
-        let title = bloodbeat.sources.lrclib.titled(t.title)
-        let lengths = had.remove(title) ?? []
-        // All of his own stay, two of one title too.
-        if n < own.len() || !lengths.any({ ms => bloodbeat.sources.deezer.near(ms, t.ms) }) {
-            out.push(i)
-            lengths.push(t.ms)
-        }
-        had.insert(move title, move lengths)
-    }
-    out
-}
-
 /// Asks Deezer once about an album whose songs are there. The last twenty answers are kept, and no longer.
 fn App.ask_about(mut a: App, place: Place) {
     let (id, record, artist, year): (str, str, str, u64) = match place {

@@ -152,7 +152,8 @@ folded until they are opened.
 spelling), the phone's copy where there is one: the same recording, record (not its deluxe edition, its
 single, a live or remixed take) or artist, from whatever source; two of one name at one source stay two. Where in doubt, two.
 Songs, Saved songs and Recent show one row for it too. It reads Saved while any copy is saved, and taking it out takes every
-saved copy, which one Undo returns. An album's own page keeps every file.
+saved copy, which one Undo returns. An album's own page keeps every file. An artist's page has each popular song and each album once; a deluxe edition is its
+own album. A record there is the phone's only where the titles are the same edition.
 Searches one's own music and online at once. The field stands at the bottom, right above the keyboard, and what was found
 stands on it in **one list**, read from the field up: no parts, no headings, nothing folds, no sideways row, nothing large.
 - **Every kind has the same row:** a small square cover (an artist's too), the name, and under it a small sign of the kind

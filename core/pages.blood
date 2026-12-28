@@ -163,7 +163,7 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
     let found = a.finds_named()
     for x in all {
         // Also not one whose own source is off, unless it was saved.
-        if (found || !catalogue_id(x.id)) && (a.opens("album", x.id) || a.kept.albums.any({ y => y.id == x.id })) && seen.insert("${if x.kind == .Single { "s" } else { "a" }}${bloodbeat.sources.lrclib.plain(x.title)}") { p.albums.push(x.clone()) }
+        if (found || !catalogue_id(x.id)) && (a.opens("album", x.id) || a.kept.albums.any({ y => y.id == x.id })) && seen.insert("${if x.kind == .Single { "s" } else { "a" }}${title_key(x.title)}") { p.albums.push(x.clone()) }
     }
     p.albums.sort_by({ x, y => y.year.cmp(x.year) })
     let who = sound_word(name)
@@ -177,7 +177,8 @@ fn App.records(a: App, mut p: Page, name: str, move all: Vec<bloodbeat.sources.A
     for k in 0..p.albums.len() {
         let tile = Tile.FarAlbum(k)
         for i in own {
-            if !used.contains(i) && bloodbeat.sources.deezer.standing(a.albums[i].title, p.albums[k].title) >= 2 {
+            // An edition is its own album, and a single is not the album of four files or more of its name.
+            if !used.contains(i) && title_key(a.albums[i].title) == title_key(p.albums[k].title) && (p.albums[k].kind != .Single || a.albums[i].songs.len() < 4) {
                 tile = .Album(i)
                 let _ = used.insert(i)
                 break

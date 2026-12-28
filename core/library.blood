@@ -220,9 +220,6 @@ fn App.library_changed(mut a: App) {
 
 /// Finds the albums and artists among the phone's and saved songs, newest first.
 fn App.gather(mut a: App) {
-    a.in_library = [a.places.lookup(t.id) ?? GONE for t in a.kept.songs if !phone_id(t.id)]
-    a.in_library.retain({ i => i != GONE })
-    for i in 0..a.phone_count { a.in_library.push(i) }
     let saved: Vec<u64> = [a.places.lookup(t.id) ?? GONE for t in a.kept.songs]
     saved.retain({ i => i != GONE })
     let stood: Vec<u64> = [GONE for _ in 0..a.tracks.len()]
@@ -243,6 +240,9 @@ fn App.gather(mut a: App) {
     a.stood = move stood
     a.once_names = move names
     a.once_codes = move codes
+    // Every file of the phone, so that its albums are whole; of what was saved, only what no file and no other copy stands for.
+    a.in_library = [i for i in saved if i >= a.phone_count && a.stood[i] == i]
+    for i in 0..a.phone_count { a.in_library.push(i) }
     a.songs_once = [i for i in a.in_library if a.stood[i] == i]
     a.saved_once = a.once_each(saved)
     let albums: Vec<Album> = []
@@ -320,6 +320,23 @@ fn App.once_each(a: App, songs: [u64]) -> Vec<u64> {
     for i in songs {
         let one = a.stands(i)
         if seen.insert(one) { out.push(one) }
+    }
+    out
+}
+
+/// Each song of `songs` once, in order: what stands for it, else the first of its copies here.
+fn App.each_once(a: App, songs: [u64]) -> Vec<u64> {
+    let like: Map<str, Vec<u64>> = Map.new()
+    let out: Vec<u64> = []
+    for i in songs {
+        if i == GONE { continue }
+        let one = a.stands(i)
+        let them = like.remove(a.song_keys[one]) ?? []
+        if !them.any({ j => j == one || same_song(a.tracks.view_of()[j], a.tracks.view_of()[one]) }) {
+            them.push(one)
+            out.push(one)
+        }
+        like.insert(a.song_keys[one].clone(), move them)
     }
     out
 }
