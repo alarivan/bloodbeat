@@ -5,9 +5,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 
+import androidx.annotation.OptIn;
 import androidx.media3.common.ForwardingSimpleBasePlayer;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.session.CacheBitmapLoader;
 import androidx.media3.session.MediaLibraryService;
 import androidx.media3.session.MediaSession;
@@ -97,6 +99,7 @@ public final class Session extends MediaLibraryService {
         return START_NOT_STICKY;
     }
 
+    @OptIn(markerClass = UnstableApi.class)
     @Override public void onTaskRemoved(Intent root) {
         // Media3's isPlaybackOngoing() can stay true after demotion. Keep only the actual foreground grace period.
         if (getForegroundServiceType() == ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE) pauseAllPlayersAndStopSelf();
