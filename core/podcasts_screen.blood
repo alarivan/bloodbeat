@@ -23,7 +23,12 @@ fn episode_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look)
                 v.row("mark", ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad }) { mut v =>
                     for k in 0..2 {
                         if a.nth(k, 2) == 0 {
-                            v.stack("sign", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v => blank(mut v, if lit { .Bars } else { .Podcast }, COVER, look) }
+                            v.stack("sign", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v =>
+                                if lit {
+                                    let ground = v.style(ui.Style { bg: fill(look.ink.up) })
+                                    v.col("picture", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), align: .Center, justify: .Center, style: ground }) { mut v => sound_bars(a, mut v, look.ink.lit) }
+                                } else { blank(mut v, .Podcast, COVER, look) }
+                            }
                             continue
                         }
                         v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>

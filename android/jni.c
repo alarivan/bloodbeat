@@ -125,7 +125,7 @@ int32_t bloodbeat_load(uint64_t vm) {
     name = (*env)->GetStaticMethodID(env, found, #name, sig); \
     if (settle(env) || !name) return JNI_ERR
     METHOD(cover, "([B)V");
-    METHOD(start, "([BI)V");
+    METHOD(start, "([BI[B)V");
     METHOD(add, "([BI)V");
     METHOD(drop, "(II)V");
     METHOD(arrange, "([BI)V");
@@ -177,7 +177,18 @@ void bloodbeat_find(uint64_t n, const uint8_t *question, size_t count) {
     (*env)->DeleteLocalRef(env, all);
 }
 
-void bloodbeat_start(const uint8_t *ids, size_t count, uint64_t at) { hand_at(start, ids, count, at); }
+void bloodbeat_start(const uint8_t *ids, size_t count, uint64_t at, const uint8_t *order, size_t order_count) {
+    JNIEnv *env = here();
+    jbyteArray songs = array(env, ids, count);
+    if (!songs) return;
+    jbyteArray original = array(env, order, order_count);
+    if (original) {
+        (*env)->CallStaticVoidMethod(env, phone, start, songs, (jint)at, original);
+        settle(env);
+        (*env)->DeleteLocalRef(env, original);
+    }
+    (*env)->DeleteLocalRef(env, songs);
+}
 
 void bloodbeat_add(const uint8_t *ids, size_t count, uint64_t at) { hand_at(add, ids, count, at); }
 

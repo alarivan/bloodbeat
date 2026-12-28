@@ -649,12 +649,10 @@ fn App.shelf_came(mut a: App, id: str) {
 fn App.play_held(mut a: App, move songs: Vec<u64>, name: str, move from: Option<Late>) {
     songs.retain({ i => i != GONE })
     if songs.is_empty() { return a.failed("Could not play $name") }
-    // A number from the clock is as good as any here.
-    if std.mem.replace<bool>(mut a.shuffles, false) { scramble(mut songs, 0, a.clock | 1) }
     // The queue changes under the player: what is carried or has its sheet open there is let go of first. A playlist
     // being picked or named for songs already has them, and stays.
     if of_song(a.top_place()) && a.picking.is_none() && a.naming.is_none() { a.shut_now() }
-    a.start(songs, 0)
+    if std.mem.replace<bool>(mut a.shuffles, false) { a.start_mixed(move songs) } else { a.start(songs, 0) }
     a.begun = move from
     a.repage(.Queue, false)
 }

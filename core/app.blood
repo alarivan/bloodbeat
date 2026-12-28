@@ -193,6 +193,13 @@ pub struct Now {
     pub source: str = ""
     /// It has a picture, shown or not.
     pub picture: bool = false
+    /// `ms` moves on: not paused, fetching, held back or at its end.
+    pub advances: bool = false
+    pub speed: f32 = 1.0
+    /// The `progress_stamp` it was told last.
+    pub stamp: u64 = 0
+    /// The queue has played to its end.
+    pub ended: bool = false
 }
 
 @derive(Copy, Eq)
@@ -307,6 +314,15 @@ pub struct App {
     /// The time of what happens now, in nanoseconds; set before anything is told.
     pub clock: u64 = 0
     reduced: bool = false
+    /// The page's row of actions, as it moves.
+    moves: Moves = Moves {}
+    /// When what played came to stand: its bars settle from there.
+    bars_stopped: Option<u64> = .None
+    /// Whether it moved at the last frame, and how far the line was drawn then, in half dp.
+    moved_on_frame: bool = false
+    line_drawn: u64 = 0
+    /// What plays moved at the last frame.
+    stops: bool = false
 
     /// The song in the foot, by its place in `tracks`.
     playing: Option<u64> = .None
@@ -329,6 +345,16 @@ pub struct App {
     words: Words = Words {}
     /// When the player told `ms`.
     told: u64 = 0
+    /// As `Now.advances` and `Now.speed`.
+    advances: bool = false
+    speed: f32 = 1.0
+    /// When the player was last asked to pause, go on or seek.
+    commanded: u64 = 0
+    /// As `Now.ended`.
+    ended: bool = false
+    /// Counts the queues that took another's place: what `App.queue_matches` found no longer holds then. Songs put into
+    /// the queue or taken out show in its length.
+    renewed: u64 = 1
     pub added: Vec<str> = []
     ms: u64 = 0
     length: u64 = 0
@@ -415,7 +441,7 @@ pub struct App {
 
     /// How far the lyrics and what comes next are open in the player, and the queue's page while it folds up.
     unfold: Unfold = Unfold {}
-    past: Option<Page> = .None
+    past: Vec<Page> = []
     finger: Finger = .Off
     /// The finger has a song by its handle.
     grips: bool = false
@@ -531,6 +557,7 @@ pub fn App.queued(mut a: App, data: str) fails { std.json.Bad } {
     let has = std.json.decode<Queued>(data)?
     for t in has.songs { let _ = a.meet(t) }
     a.queue = has.queue.clone()
+    a.renewed += 1
     a.repeat = has.repeat
     a.order = if has.order.is_empty() { .None } else { .Some(has.order.clone()) }
     a.lay()
@@ -548,13 +575,39 @@ pub struct Queued {
 
 /// How far the song is now, in ms: the player tells it only now and then.
 fn App.ms_now(a: App) -> u64 {
-    if a.paused || a.waits { return a.ms }
-    let ms = a.ms + a.clock.saturating_sub(a.told) / 1_000_000
+    if !a.advancing() { return a.ms }
+    let ms = a.ms + (a.clock.saturating_sub(a.told).to_f64() * a.speed.to_f64() / 1_000_000.0).to_u64()
     if a.length > 0 { std.num.min<u64>(ms, a.length) } else { ms }
+}
+
+/// Whether the song's place moves by itself: only then do bars and lines need frames.
+fn App.advancing(a: App) -> bool { a.advances && !a.paused && a.playing is .Some(_) }
+
+/// The place stands until the player says again that it moves, or that it has come to the end.
+fn App.clear_progress(mut a: App) { a.advances = false; a.ended = false }
+
+/// For a pause, a going on or a seek: what the player said before it did that is let go.
+fn App.request_progress(mut a: App) {
+    a.clear_progress()
+    a.commanded = a.clock
+}
+
+/// What the player is told after such a request, and says back in `Now.stamp`.
+pub fn App.progress_stamp(a: App) -> u64 { a.commanded }
+
+/// Pauses what plays, or goes on with it.
+fn App.pause(mut a: App) {
+    if a.playing is .None { return }
+    a.ms = a.ms_now()
+    a.paused = !a.paused
+    a.request_progress()
+    a.wishes.push(.Toggle)
 }
 
 /// The player moved on, or was paused from outside.
 pub fn App.now(mut a: App, now: Now) {
+    // Said before the player did what it was asked last.
+    if now.stamp < a.commanded { return }
     let was = a.playing
     a.playing = a.places.lookup(now.id)
     if was.is_some() != a.playing.is_some() { a.lay() }
@@ -570,6 +623,9 @@ pub fn App.now(mut a: App, now: Now) {
     a.paused = !now.on
     a.last = now.last
     a.waits = now.waits
+    a.advances = now.advances
+    a.ended = now.ended
+    a.speed = now.speed
     a.source = now.source.clone()
     // Shuffle's row is not there for an episode, and this takes its place: the pages make room.
     let watched = a.watches()
@@ -616,7 +672,7 @@ fn App.unplayed(mut a: App) {
 fn App.part_done(a: App) -> f32 {
     if a.line is .Some(at) { return at }
     if a.length == 0 { return 0.0 }
-    std.num.min<f32>(a.ms.to_f32() / a.length.to_f32(), 1.0)
+    std.num.min<f32>(a.ms_now().to_f32() / a.length.to_f32(), 1.0)
 }
 
 /// A finger came down. True when all its movement is to be told, small and upwards too.
@@ -630,6 +686,7 @@ pub fn App.down(mut a: App, y: f32) -> bool {
         a.finger = .Slides { zone: .Said, x: a.x, y, stood: a.card.at, last: y, since: a.clock, speed: 0.0, way: .Still }
         return true
     }
+    a.press_down(y)
     if a.zone(y) is .Some(zone) {
         a.finger = .Slides { zone, x: a.x, y, stood: a.nav.to, last: y, since: a.clock, speed: 0.0, way: .Still }
         return true
@@ -700,6 +757,7 @@ pub fn App.up(mut a: App) -> bool {
     a.touching = false
     let was = a.finger
     a.finger = .Off
+    a.press_up(!(was is .Slides { way, .. } && way != .Still))
     if std.mem.replace<bool>(mut a.grips, false) {
         a.finger = was
         a.let_down()
@@ -732,6 +790,7 @@ pub fn App.up(mut a: App) -> bool {
 /// The touch was taken away, as by Android's own slide for going home: what it had begun to slide goes back.
 pub fn App.taken(mut a: App) -> bool {
     a.touching = false
+    a.press_up(false)
     let .Slides { zone, way, stood, .. } = a.finger else { return a.up() }
     a.finger = .Off
     if way == .Still { return false }
@@ -786,7 +845,48 @@ pub fn App.turn(mut a: App, on: bool) -> bool {
 /// Whether it has to be told of every frame.
 pub fn App.busy(a: App) -> bool {
     let waits = match a.finger { .On { .. } => true, .Holds { moved } => moved, _ => false }
-    waits || a.late.is_some() || !a.fold.still() || !a.nav.still() || !a.swing.still() || a.swing.to != a.swing_to() || !a.glide.ways.is_empty() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || !a.after.is_empty() || a.type_at.is_some() || a.seeks || a.fetching() || a.waits || a.words_busy()
+    waits || a.late.is_some() || !a.fold.still() || !a.nav.still() || !a.swing.still() || a.swing.to != a.swing_to() || !a.glide.ways.is_empty() || !a.unroll.at.still() || a.unfold.to != a.unfold_to() || !a.unfold.still() || a.dyes() || a.undo is .Some(_) || !a.after.is_empty() || a.type_at.is_some() || a.seeks || a.fetching() || a.words_busy() || a.moving() || a.moves.under != a.moves.shown || a.bars_settling()
+}
+
+/// Whether nothing but a playing song asks for frames: its bars and its line, at most 30 a second.
+pub fn App.plays_on(a: App) -> bool { a.advancing() && (!a.aside(a.top_place()) || (!a.reduced && a.bars_shown())) }
+
+/// While `plays_on`: how long the next frame may wait, in ms, for nothing it shows to have changed. What happens
+/// meanwhile, the player's report among it, draws at once.
+pub fn App.frame_wait(a: App) -> u64 {
+    // Bars are to move 30 times a second.
+    if !a.reduced && a.bars_shown() { return FRAME_MS }
+    if a.length == 0 || !(a.speed > 0.0) { return 1_000 }
+    // Else it is the line alone, drawn anew as it gains half a dp.
+    let step = a.length.to_f64() / (a.width.to_f64() * 2.0)
+    let now = a.ms_now().to_f64()
+    let next = (std.f64.floor(now / step) + 1.0) * step
+    std.num.clamp<u64>(std.f64.ceil((next - now) / a.speed.to_f64()).to_u64() + 1, FRAME_MS, 1_000)
+}
+
+/// Whether bars that were drawn are on their way to rest.
+fn App.bars_settling(a: App) -> bool {
+    !a.reduced && a.bars_stopped is .Some(t) && a.clock.saturating_sub(t) < BARS_SETTLE_NS + FRAME_NS && a.bars_shown()
+}
+
+/// What a frame has to draw anew for the row of actions and for what plays.
+fn App.plays_tick(mut a: App) -> bool {
+    let anew = a.moves_seen() || a.moves.under != a.moves.shown
+    a.moves.shown = a.moves.under
+    // One frame after the last motion, where it stands.
+    let moving = a.moving() || a.bars_settling()
+    if std.mem.replace<bool>(mut a.moved_on_frame, moving) || moving { anew = true }
+    if a.advancing() {
+        a.bars_stopped = .None
+        a.stops = true
+        if !a.reduced && a.bars_shown() { anew = true }
+        let line = (a.part_done() * a.width * 2.0).to_u64()
+        if line != a.line_drawn { a.line_drawn = line; anew = true }
+    } else if std.mem.replace<bool>(mut a.stops, false) {
+        a.bars_stopped = .Some(a.clock)
+        anew = true
+    }
+    anew
 }
 
 /// A frame is due. `still`: the phone is set to move nothing. True when it has to be drawn anew.
@@ -851,6 +951,7 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     }
     if a.unfolds(still) { anew = true }
     if a.dye(still) { anew = true }
+    if a.plays_tick() { anew = true }
     // The card's line runs out.
     if a.undoable() && !still { anew = true }
     if a.card.tick(a.clock, still) { anew = true }
@@ -1004,6 +1105,64 @@ fn App.meant(a: App) -> Vec<u64> {
     [i for i in p.songs if i != GONE]
 }
 
+/// The queue must contain exactly the page's playable IDs, including repeated songs, in any order.
+fn App.page_queue(a: App, p: Page) -> bool {
+    let .Some(playing) = a.playing else { return false }
+    if a.queue.len() > p.songs.len() || !p.songs.contains(playing) { return false }
+    let n: u64 = 0
+    let ordered = true
+    for i in p.songs {
+        if i == GONE { continue }
+        if n == a.queue.len() { return false }
+        if a.tracks[i].id != a.queue[n] { ordered = false }
+        n += 1
+    }
+    if n != a.queue.len() { return false }
+    if ordered { return true }
+    let remaining: Map<u64, u64> = Map.new()
+    for i in p.songs {
+        if i != GONE { remaining.insert(i, (remaining.lookup(i) ?? 0) + 1) }
+    }
+    for id in a.queue {
+        let .Some(i) = a.places.lookup(id) else { return false }
+        let left = remaining.lookup(i) ?? 0
+        if left == 0 { return false }
+        remaining.insert(i, left - 1)
+    }
+    true
+}
+
+/// Whether Play and Shuffle are to go on with the queue rather than start the page anew: it is this page's, and has
+/// not come to its end.
+fn App.acting_on_queue(a: App) -> bool {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    acted(p.place) && a.held.is_none() && !a.ended && a.page_queue(p)
+}
+
+/// `page_queue` of the page at `n`, looked through again only when the page, the queue or what plays is another: a queue
+/// may be thousands long.
+fn App.queue_matches(mut a: App, n: u64) -> bool {
+    let .Some(playing) = a.playing else { return false }
+    let len = a.queue.len()
+    if a.pages[n].matched_renewed == a.renewed && a.pages[n].matched_len == len && a.pages[n].matched_playing == playing {
+        return a.pages[n].matched
+    }
+    let now = a.page_queue(a.pages.view_of()[n])
+    a.pages[n].matched = now
+    a.pages[n].matched_renewed = a.renewed
+    a.pages[n].matched_len = len
+    a.pages[n].matched_playing = playing
+    now
+}
+
+fn App.start_mixed(mut a: App, move songs: Vec<u64>) {
+    if songs.is_empty() { return }
+    let order = [a.tracks[i].id.clone() for i in songs]
+    scramble(mut songs, 0, a.clock | 1)
+    a.start(songs, 0)
+    a.order = .Some(move order)
+}
+
 /// Plays these tracks from the one at `from`.
 fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     a.moved_on()
@@ -1018,6 +1177,7 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     // What was to play next is gone with the old queue, and so is the way back from it.
     a.forget({ u => u.added is .Some(_) || u.queue is .Some(_) })
     a.queue = [a.tracks[i].id.clone() for i in songs]
+    a.renewed += 1
     a.order = .None
     a.last = from + 1 == songs.len()
     let first = a.playing is .None
@@ -1030,6 +1190,7 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     a.paused = false
     a.waits = !phone_id(a.tracks[songs[from]].id)
     a.source = ""
+    a.clear_progress()
     a.cast_begin()
     // What was still to be told of the old queue would be told with the songs of the new one.
     a.wishes.retain({ w => !(w is .Arrange(_) | .Add(_) | .Drop { .. } | .Jump(_)) })
@@ -1041,8 +1202,7 @@ fn App.act(mut a: App, act: Act) {
     match act {
         .Back => if a.open() { a.shut() } else { a.leave() }
         .Play => {
-            let songs = a.meant()
-            a.start(songs, 0)
+            if a.acting_on_queue() { a.pause() } else { a.start(a.meant(), 0) }
             a.shut()
         }
         .New => a.begin([])
@@ -1088,10 +1248,7 @@ fn App.act(mut a: App, act: Act) {
         .Earlier => a.words_shift(false)
         .Later => a.words_shift(true)
         .Shuffle => {
-            let songs = a.meant()
-            // A number from the clock is as good as any here.
-            scramble(mut songs, 0, a.clock | 1)
-            a.start(songs, 0)
+            if a.acting_on_queue() { a.mix_moving() } else { a.start_mixed(a.meant()) }
             a.shut()
         }
         .After => {
@@ -1406,7 +1563,7 @@ impl ui.App<Msg> for App {
             }
             .Words => if a.top_place() is .Words { a.leave() } else if of_song(a.top_place()) { a.go(.Words) }
             .Line(i) => a.words_tap(i)
-            .Pause => if a.playing is .Some(_) { a.paused = !a.paused; a.wishes.push(.Toggle) }
+            .Pause => a.pause()
             .Next => { a.unawait(); a.wishes.push(.Next) }
             .Previous => { a.unawait(); a.wishes.push(.Previous) }
             .Seek { to, done } => {
@@ -1416,6 +1573,7 @@ impl ui.App<Msg> for App {
                     // Until its length is known there is nowhere to go.
                     if a.length > 0 {
                         a.ms = (to * a.length.to_f32()).to_u64()
+                        a.request_progress()
                         a.wishes.push(.Seek(a.ms))
                     }
                 }

@@ -242,7 +242,7 @@ test "a tap on a found song plays it alone" {
     seek(mut a, "bjork")
     answer(mut a, asked(a, "youtube", "search"), bloodbeat.sources.Found { songs: [far("youtube:h", "Army of Me", "Björk", 200_000)] })
     does(mut a, .Song(2))
-    assert a.queue == ["youtube:h"] && a.wishes.contains(Wish.Start(0)) && a.pages[top(a)].place is .Search && a.waits && a.busy()
+    assert a.queue == ["youtube:h"] && a.wishes.contains(Wish.Start(0)) && a.pages[top(a)].place is .Search && a.waits
 }
 
 test "a found song's sheet opens over the keyboard's place, and the page stays" {

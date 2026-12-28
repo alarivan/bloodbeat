@@ -1,0 +1,27 @@
+namespace bloodbeat.core
+
+fn bars_near(got: [f32; 3], want: [f32; 3]) -> bool {
+    (got[0] - want[0]).abs() < 0.01 && (got[1] - want[1]).abs() < 0.01 && (got[2] - want[2]).abs() < 0.01
+}
+
+test "playing bars follow their two waves, and go on smoothly after a long time awake" {
+    assert bars_near(bars_pose(0, true, .None, false), [11.50, 13.27, 6.38])
+    let month: u64 = 30 * 86_400 * 1_000_000_000
+    for i in 0..60 {
+        let now = bars_at(month + i * 33_000_000)
+        let next = bars_at(month + (i + 1) * 33_000_000)
+        for k in 0..3 { assert now[k] >= 4.89 && now[k] <= 14.0 && (next[k] - now[k]).abs() < 0.8 }
+        assert !bars_near(now, next)
+    }
+}
+
+test "paused bars settle in 200 ms from where they were, and stand at rest with motion off" {
+    let stop: u64 = 7_000_000_000
+    let from = bars_at(stop)
+    assert bars_near(bars_pose(stop, false, .Some(stop), false), from)
+    let half = bars_pose(stop + 100_000_000, false, .Some(stop), false)
+    assert bars_near(half, [(from[0] + 6.0) / 2.0, (from[1] + 11.0) / 2.0, (from[2] + 8.0) / 2.0])
+    assert bars_near(bars_pose(stop + 200_000_000, false, .Some(stop), false), BARS_REST)
+    assert bars_near(bars_pose(stop, false, .None, false), BARS_REST)
+    assert bars_near(bars_pose(stop, true, .None, true), BARS_REST)
+}

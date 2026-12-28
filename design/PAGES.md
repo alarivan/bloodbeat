@@ -21,10 +21,11 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - **Everything is dense** (the owner's choice of drawing B, `build/design/dense/`), from one table of measures
   (`core/measures.blood`). Letters in dp: a page's name 24 bold, an artist's 30, an album's 22, a part's 16, a row's name 14, its
   second line and the words of the places 12, buttons and small words 12, a line of the lyrics 23; never under 12. Rows are 48 high with a cover of 36,
-  a part's row and a sheet's 44, what can be done with a page shows 28 (36 in the player), what plays is 52 with a cover of 40,
+  a part's row and a sheet's 44, what can be done with a page shows 28 (36 in the player) in a row 48 high, all of it pressed, what plays is 52 with a cover of 40,
   the places are 48, the search's field 44, the card of Undo 48, the player's cover 300 at the most. 14 dp stay free at the sides.
 - **One space between things,** the one between two covers in Search's rows (12 dp; the owner, 27 December): between Home's cards,
   down and across, between Library's rows and its covers, between covers side by side anywhere, and under a cover's words.
+  At a page's end its last thing stands a full gap clear of the foot.
 - Shape says the kind: a square is an album or a playlist, a circle an artist; on Search every cover is square and a small sign
   says the kind. A playlist shows four of its covers.
 - **The foot,** from its top: what can be done with the page; what plays; the places. What plays and the places are always there.
@@ -35,8 +36,19 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - **The places,** each with its sign and its word: Home, Search, Library, Songs, More. The one one is at is white with its sign filled; a
   page gone into belongs to the place it was opened from. The app begins with Home.
 - **What can be done with the page** has a row of its own over what plays, only on pages that were gone into: Back, Save or Saved
-  (where it can be saved), Shuffle, and Play, the one filled button. A directory of podcasts has only Back. On an artist's page a row
+  (where it can be saved), Shuffle, and Play. A directory of podcasts has only Back. On an artist's page a row
   of his parts stands over it.
+  - **Play is the sign alone,** always white, in a border with a finer outline round it (his choice, 27 December 2026). Border and
+    outline are white, and take the page's colour in half a second while the queue holds this page's songs; then Play is also
+    Pause, the triangle parting into the two bars, and pauses and goes on instead of starting anew.
+  - **The queue is this page's** when it holds just its songs that can play, in any order: not after one was added or taken out,
+    after similar songs ran on, or from another source. Played to its end, Play and Shuffle start the page anew.
+  - **Shuffle** switches shuffle on and off while the queue is the page's, the song going on; else it starts the songs shuffled.
+    While on, its sign stands turned over and lit, its word white and bold, a line under both. The player's Shuffle is lit with
+    its line, and Up next says "Shuffled" beside the sign.
+  - **The row answers a finger** (27 December 2026): under it the sign and word shrink, Play's outline draws in; let go, they
+    spring back, and a light runs once round the outline where playing starts or stops. Save bursts into "Saved" and turns back.
+    With motion off only the new state shows.
 - **Parts fold.** A page's parts each have a row with the name, how much is in it, and an arrow; a tap anywhere on it opens the part or
   folds it up, in place, in a third of a second. Folded, it shows a hint of what is in it at its end: three small covers, or a few
   words. What opens low on the page comes into view. Where a part is a piece of something larger, All stands in its row once it is
@@ -81,10 +93,15 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - While a video episode plays, the player has "Audio only" with headphones, in words, under the episode's names. On, it is filled, the
   picture is not even decoded, the microphone stands in the cover's place and the sound goes on from where it was. It stays so for
   later videos until switched off. Songs and sound-only episodes have no such button.
-- **Nothing shows under a finger:** no circle, shape or colour behind what is pressed. Only a song that is carried has a band.
+- **No shape shows under a finger:** no circle or colour behind what is pressed, only the answer of a page's row. A song that is
+  carried has a band.
 - **A tap on a song plays it and the page stays,** in every list. The player opens only when it is asked for.
 - **A song is its name with the artist right below it,** wherever one appears. The one that plays has three bars over its cover, or in
-  the place of its number, and its name in the page's colour.
+  the place of its number, and its name in the page's colour. The bars move while it sounds and come to rest when it pauses.
+  An album's numbers stand 4 from the edge in a column of 16, the names at 30; three figures widen it. Mirrored in the left hand.
+- **The line of progress** moves by itself with the song, at the player's speed, and stands while it is paused or waits. Frames are
+  asked for no more than 30 a second for it and the bars, only as often as the line moves where it moves alone, and none when
+  neither is seen.
 - **An artist's name opens the artist's page wherever it stands:** in the player, on what plays, in the lists, on albums and under
   their covers. Back returns. Where there are several, a sheet offers them. In a list the rest of the row still plays the song.
   Where the page has to be looked for at a source and he goes on to something else meanwhile, it does not open over that.
@@ -208,7 +225,8 @@ each, with a small cover (a circle for an artist), the name, and under it what i
 "Playlist · 9 songs", "Podcast · 4 episodes"; the phone sign before what is on the phone). **The saved songs stand first;** a tap
 opens them as a page. Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
 at once: a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
-- **Filters** lie on the foot in one row: Playlists, Albums, Artists, Podcasts. One shows only its kind; tapped again, or Back, it
+- **Filters** lie on the foot in one 48 dp row, with the same room above and below as the actions: Playlists, Albums, Artists,
+  Podcasts. One shows only its kind; tapped again, or Back, it
   lets go. Under Podcasts the folder stands as it is on the phone, its folders opening in place.
 - **One button** at the thumb's end of that row brings up a sheet: Lately played (what was started last first, then what was added
   last), Lately added, By name; as a list or as covers, four across; and, lowest, New playlist. The order and the way of showing
@@ -237,7 +255,7 @@ Over the whole screen, without the foot of the other pages. The cover, the song 
 list and Save beside them (Save only where a song can be saved). Then two rows: Lyrics with the line being sung ("show them all" where
 the words have no times), and Up next with the song that comes. Each opens where it stands: the cover shrinks and comes to stand small
 before the names, the row grows in its place, and nothing else moves. One is open at a time. Below them the song's line, to move in the song, with the times; Shuffle, previous, pause, next, Repeat
-(all, then one with its own sign, then off), those that are on in the cover's colour with a short line under them; and last the way
+(all, then one with its own sign, then off), those that are on in the cover's colour with a short thick line under them; and last the way
 out, the speakers (Android's own choice of them) and three dots: to the artist, to the album. An episode has neither the two rows nor
 Shuffle and Repeat, and no dots; nor has a song that leads nowhere. On a screen lower than 512 dp the buttons are lower, and where it
 is 488 dp wide they stand in one row.

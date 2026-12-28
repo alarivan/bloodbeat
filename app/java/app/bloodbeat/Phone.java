@@ -20,7 +20,7 @@ final class Phone {
             REFUSED = 10, KEYBOARD = 11, TODAY = 12;
     /** What it asks. */
     private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7, JUMP = 8, REPEAT = 9,
-            AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14;
+            AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14, ASKED = 15, WAIT = 16;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static volatile BloodView view;
     /** Kept after the screen is gone: what Blood still has to write must get written. */
@@ -92,9 +92,9 @@ final class Phone {
         Covers.want(app, new String(key, StandardCharsets.UTF_8));
     }
 
-    static void start(byte[] ids, int at) {
-        String[] songs = lines(ids);
-        main.post(() -> Playback.start(app, songs, at));
+    static void start(byte[] ids, int at, byte[] order) {
+        String[] songs = lines(ids), original = lines(order);
+        main.post(() -> Playback.start(app, songs, at, original));
     }
 
     static void add(byte[] ids, int at) {
@@ -146,6 +146,12 @@ final class Phone {
             Kept.aside(app);
             return;
         }
+        // Nor this: the view reads it as the event that says it returns.
+        if (what == WAIT) {
+            BloodView on = view;
+            if (on != null) on.slowWait(value);
+            return;
+        }
         main.post(() -> {
             if (what == TOGGLE) Playback.toggle();
             else if (what == NEXT) Playback.next();
@@ -162,6 +168,7 @@ final class Phone {
             } else if (what == SPEAKER && screen != null) screen.speaker();
             else if (what == ASK_PODCASTS && screen != null) screen.askPodcasts();
             else if (what == VIDEO) Video.at(value);
+            else if (what == ASKED) Playback.asked(value);
         });
     }
 }

@@ -4,7 +4,7 @@ namespace bloodbeat.core
 fn singing(songs: Vec<bloodbeat.sources.Song>, ms: u64) -> App fails { std.json.Bad } {
     let a = holding(songs)?
     a.clock = 1_000_000_000
-    let _ = a.now(Now { id: "phone:0", at: 0, ms, length: 120_000, on: true, last: false })
+    let _ = a.now(Now { id: "phone:0", at: 0, ms, length: 120_000, on: true, last: false, advances: true })
     does(mut a, .Open)
     later(mut a, 0)
     a

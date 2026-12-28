@@ -251,7 +251,7 @@ fn App.lifts(mut a: App) {
     // One that was away comes with nothing open in it.
     if a.swing.at == 0.0 {
         a.unfold = Unfold {}
-        a.past = .None
+        a.past = []
     }
     a.finger = .Slides { zone: .Lift, x, y, stood: a.swing.at, last, since, speed, way }
 }

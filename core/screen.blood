@@ -92,7 +92,7 @@ fn screen(a: App, mut v: ui.View<Msg>) {
                     v.button_box("shut", "Close menu", .Fill, .Fixed(std.num.max<f32>(a.height - a.bottom - a.foot_height(p.place) - out, 0.0)), look.press, .Shut)
                 }
             }
-            foot(a, mut v, p, low)
+            foot(a, mut v, p, low, look.ink.lit)
             foot_keys(a, mut v, p, low)
             filter_keys(a, mut v, p.place, low)
             if p.place is .Search { query_field(a, mut v, low) }
@@ -465,16 +465,19 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
     let song = p.songs[i]
     let lit = a.playing is .Some(x) && x == song
     let carried = a.held == .Some(i) && (a.finger is .Holds { .. })
-    let place = ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0), style: if carried { look.held } else { look.row } }
+    let numbered = a.album_page(p.place)
+    let edge = if numbered { 4.0 } else { SIDES }
+    let extra = if numbered { 10.0 - PAD } else { 0.0 }
+    let place = ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(edge, 0.0, 0.0, 0.0), style: if carried { look.held } else { look.row } }
     v.row_ix(r, place) { mut v =>
         v.on_click(.Song(i))
-        // Between the cover and what stands at the end.
-        let wide = std.num.max<f32>(a.width - SIDES - COVER - 2.0 * PAD - END_KEY - if a.grippy(p) { GRIP } else { 0.0 }, 0.0)
+        let room = a.width - edge - 2.0 * PAD - END_KEY - if a.grippy(p) { GRIP } else { 0.0 }
         if song == GONE {
             // Only a playlist keeps a song that is gone.
             let .List(id) = p.place else { return }
             let .Some(at) = a.list_at(id) else { return }
             let e = a.kept.lists[at].songs.view_of()[i]
+            let wide = std.num.max<f32>(room - COVER, 0.0)
             for k in 0..3 {
                 match a.nth(k, 3) {
                     0 => framed(a, mut v, "cover", .Row, "", COVER, look.square, look)
@@ -487,23 +490,22 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
             }
         } else {
             let t = a.tracks.view_of()[song]
-            let numbered = a.album_page(p.place)
-            if numbered { wide += COVER - 22.0 }
+            let whole = numbered && a.wholes.get_view(a.whole_key(p.place)) is .Some(w) && !w.songs.is_empty()
+            // One column down the page, so the names stay in line: as wide as three figures where a song has them.
+            let three = numbered && a.three_figures(p, whole)
+            let column = if !numbered { COVER } else if three { v.measure_text("000", ui.Font.sized(T_SMALL, ui.FACE_REGULAR)) + 1.0 } else { BARS_WIDE }
             let long = if numbered && t.ms > 0 { clock(t.ms) } else { "" }
             let length = if long.is_empty() { 0.0 } else { v.measure_text(long, ui.Font.sized(T_SUB, ui.FACE_REGULAR)) + 1.0 }
-            if length > 0.0 { wide -= length + PAD }
+            let wide = std.num.max<f32>(room - column - extra - if length > 0.0 { length + PAD } else { 0.0 }, 0.0)
             let phone = phones && phone_id(t.id)
             let above = (ROW - if t.artist.is_empty() { L_NAME } else { L_NAME + L_SUB }) / 2.0
             for k in 0..4 {
                 match a.nth(k, 4) {
                     0 => if numbered {
-                        v.col("no", ui.Box { w: .Fixed(22.0), h: .Fixed(ROW), align: .End, justify: .Center }) { mut v =>
-                            if lit { sign_in(mut v, .Bars, ICON_ROW, look.ink.lit) } else {
-                                let no = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_REGULAR, .Right)
-                                // Its place, where the file does not say its number, or where the catalogue's whole album is
-                                // shown: a file's own number there may be another song's.
-                                let whole = a.wholes.get_view(a.whole_key(p.place)) is .Some(w) && !w.songs.is_empty()
-                                v.text_box("number", "${if t.number > 0 && !whole { t.number } else { i + 1 }}", .Fixed(22.0), .Fixed(L_SUB), no)
+                        v.col("no", ui.Box { w: .Fixed(column + extra), h: .Fixed(ROW), align: .Center, justify: .Center, pad: a.sided(0.0, 0.0, extra, 0.0) }) { mut v =>
+                            if lit { sound_bars(a, mut v, look.ink.lit) } else {
+                                let style = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_REGULAR, .Center)
+                                v.text_box("number", "${album_no(t.number, i, whole)}", .Fixed(column), .Fixed(L_SUB), style)
                             }
                         }
                     } else { row_cover(a, mut v, t.cover, lit, .Song, look) }
@@ -520,6 +522,15 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
     }
 }
 
+/// The number before a song of an album: its place, where the file does not say its number, or where the catalogue's
+/// whole album is shown: a file's own number there may be another song's.
+fn album_no(number: u64, i: u64, whole: bool) -> u64 { if number > 0 && !whole { number } else { i + 1 } }
+
+fn App.three_figures(a: App, p: Page, whole: bool) -> bool {
+    for k in 0..p.songs.len() { if album_no(a.tracks[p.songs[k]].number, k, whole) >= 100 { return true } }
+    false
+}
+
 /// A row's square cover, with three bars over it while its song plays; `sign` stands where there is no picture.
 fn row_cover(a: App, mut v: ui.View<Msg>, cover: str, lit: bool, sign: Sign, look: Look) {
     v.stack("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v =>
@@ -528,7 +539,7 @@ fn row_cover(a: App, mut v: ui.View<Msg>, cover: str, lit: bool, sign: Sign, loo
         } else { blank(mut v, sign, COVER, look) }
         if lit {
             let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.6))) })
-            v.col("plays", ui.Box { h: .Fill, align: .Center, justify: .Center, style: dark }) { mut v => sign_in(mut v, .Bars, ICON_BTN, look.ink.lit) }
+            v.col("plays", ui.Box { h: .Fill, align: .Center, justify: .Center, style: dark }) { mut v => sound_bars(a, mut v, look.ink.lit) }
         }
     }
 }
@@ -618,7 +629,7 @@ fn tile(a: App, mut v: ui.View<Msg>, p: Page, k: u64, side: f32, tall: f32, look
         }
     }
     // Those three draw their own.
-    if !(t is .Saved | .Dir(_) | .Episode(_)) && a.tile_plays(p, t) { bars(mut v, side, t is .Artist(_) | .FarArtist(_), look) }
+    if !(t is .Saved | .Dir(_) | .Episode(_)) && a.tile_plays(p, t) { bars(a, mut v, side, t is .Artist(_) | .FarArtist(_), look) }
     }
 }
 

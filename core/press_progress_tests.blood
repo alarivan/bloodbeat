@@ -1,0 +1,70 @@
+namespace bloodbeat.core
+
+/// The player, having done all it was asked, says where the first song is.
+fn progress_at(mut a: App, ms: u64, speed: f32, advances: bool) {
+    let stamp = a.progress_stamp()
+    a.now(Now { id: "phone:0", at: 0, ms, length: 4_000, on: true, last: true, advances, speed, stamp })
+}
+
+test "press progress interpolates both rails and stops at the song length" {
+    let a = holding(made(1, 1))?
+    progress_at(mut a, 1_000, 1.0, true)
+    a.clock = 500_000_000
+    assert a.advancing() && a.part_done() == 0.375
+    a.clock = 4_000_000_000
+    assert a.ms_now() == 4_000 && a.part_done() == 1.0
+}
+
+test "press progress goes at the player's speed from when it was told" {
+    let a = holding(made(1, 1))?
+    a.clock = 1_000_000_000
+    progress_at(mut a, 1_000, 2.0, true)
+    a.clock = 1_500_000_000
+    assert a.ms_now() == 2_000 && a.part_done() == 0.5
+    progress_at(mut a, 2_000, 0.5, true)
+    a.clock = 2_000_000_000
+    assert a.ms_now() == 2_250 && a.part_done() == 0.5625
+}
+
+test "press progress stands while the player stalls or holds back though it is to play" {
+    let a = holding(made(1, 1))?
+    progress_at(mut a, 1_000, 1.0, false)
+    a.clock = 500_000_000
+    assert !a.paused && !a.advancing() && a.ms_now() == 1_000 && a.part_done() == 0.25
+}
+
+test "press progress follows a finger, then stands until the player has sought" {
+    let a = holding(made(1, 1))?
+    progress_at(mut a, 1_000, 1.0, true)
+    a.clock = 500_000_000
+    does(mut a, .Seek { to: 0.75, done: false })
+    assert a.part_done() == 0.75 && a.ms_now() == 1_500
+    does(mut a, .Unseek)
+    assert a.part_done() == 0.375
+    does(mut a, .Seek { to: 0.75, done: true })
+    // Said before the player sought.
+    a.now(Now { id: "phone:0", at: 0, ms: 1_500, length: 4_000, on: true, last: true, advances: true })
+    a.clock = 1_000_000_000
+    assert a.ms_now() == 3_000 && a.part_done() == 0.75
+    progress_at(mut a, 3_000, 1.0, true)
+    a.clock = 1_500_000_000
+    assert a.ms_now() == 3_500 && a.part_done() == 0.875
+}
+
+test "press progress stands from a pause until the player is heard going on" {
+    let a = holding(made(1, 1))?
+    progress_at(mut a, 1_000, 1.0, true)
+    a.clock = 500_000_000
+    does(mut a, .Pause)
+    let paused = a.progress_stamp()
+    assert a.paused && a.ms_now() == 1_500 && a.part_done() == 0.375
+    a.clock = 1_000_000_000
+    does(mut a, .Pause)
+    // The player's word of the pause comes late.
+    a.now(Now { id: "phone:0", at: 0, ms: 1_500, length: 4_000, on: false, last: true, stamp: paused })
+    a.clock = 1_500_000_000
+    assert !a.paused && a.ms_now() == 1_500 && a.part_done() == 0.375
+    progress_at(mut a, 1_500, 1.0, true)
+    a.clock = 2_000_000_000
+    assert a.ms_now() == 2_000 && a.part_done() == 0.5
+}

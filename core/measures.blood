@@ -95,18 +95,13 @@ const CARD_SIDE: f32 = 8.0
 const CARD_ICON: f32 = 24.0
 const NAV: f32 = 48.0
 const NAV_ICON: f32 = 22.0
-/// A row of buttons: how high it is, where its boxes begin, and how far what is pressed reaches over it, up and down.
-const ACTS: f32 = 36.0
-const ACTS_UP: f32 = 8.0
-const ACTS_DOWN: f32 = 4.0
-const ACTS_TOP: f32 = 4.0
+/// A row of buttons, all of it pressed, and the room over what is seen of one and under it.
+const ACTS: f32 = 48.0
+const ACTS_TOP: f32 = (ACTS - BOX) / 2.0
 /// The parts of an artist, and the actions under them.
 const PIECES: f32 = 36.0
 const PIECES_UP: f32 = 12.0
 const PIECES_TOP: f32 = 4.0
-const UNDER_ACTS: f32 = 40.0
-const UNDER_DOWN: f32 = 4.0
-const UNDER_TOP: f32 = 6.0
 
 // The player.
 const COVER_MOST: f32 = 300.0
@@ -153,7 +148,5 @@ const T_LIB: f32 = 15.0
 const CARD_H: f32 = 44.0
 /// How far what is pressed of it reaches over it and under it: 48 high.
 const CARD_REACH: f32 = 2.0
-/// The filters' row on Library's foot: its boxes are `BOX` high, and what is pressed reaches up into the page and down.
-const FILTERS: f32 = 36.0
-const FILTERS_UP: f32 = 6.0
-const FILTERS_DOWN: f32 = 4.0
+/// The filters' row on Library's foot: as the row of actions, its boxes `BOX` high and all of it pressed.
+const FILTERS: f32 = ACTS

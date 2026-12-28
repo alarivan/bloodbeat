@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Parcelable;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Choreographer;
 import android.view.DisplayCutout;
@@ -46,6 +47,17 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
     private static final int BLUR = 12, FOCUS = 13;
     private static final int EDGES = 257, PINCH = 259;
     private static final int FRAME = 1, SNAPSHOT = 4, DRAGGING = 16, BACK = 32, CAPTURE = 64;
+    // Bloodbeat's own, not in Blood 0.0.22: with FRAME, the frame may wait as long as `wait` says.
+    private static final int SLOW = 128;
+    private volatile long wait;
+    /** The scheduled frame is a delayed one, due at `due` of `SystemClock.uptimeMillis`. */
+    private boolean slow;
+    private long due;
+
+    /** How long a frame flagged SLOW may wait, told while the event that asks for it is handled. */
+    public void slowWait(long ms) {
+        wait = ms;
+    }
     private static final int BEGAN = 2, CHANGED = 3, ENDED = 5, CANCELLED = 6;
     private static final int PRECISE = 1 << 22;
     private final Choreographer clock = Choreographer.getInstance();
@@ -482,7 +494,9 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
             scrubbing = (flags & CAPTURE) != 0;
         }
         if ((flags & FRAME) != 0) post(() -> {
-            if (worker == owner) requestFrame();
+            if (worker != owner) return;
+            if ((flags & SLOW) != 0) schedule(wait);
+            else requestFrame();
         });
         return flags;
     }
@@ -516,9 +530,19 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
     /** Request a single display tick on the UI thread. */
     public void requestFrame() {
         pending = true;
-        if (!visible || !ready || scheduled || inFlight) return;
+        schedule(0);
+    }
+
+    /** A frame asked for sooner takes the place of one that was to come later. */
+    private void schedule(long delay) {
+        long at = delay == 0 ? 0 : SystemClock.uptimeMillis() + delay;
+        if (!visible || !ready || inFlight || scheduled && !(slow && at < due)) return;
+        if (scheduled) clock.removeFrameCallback(frame);
         scheduled = true;
-        clock.postFrameCallback(frame);
+        slow = delay > 0;
+        due = at;
+        if (slow) clock.postFrameCallbackDelayed(frame, delay);
+        else clock.postFrameCallback(frame);
     }
 
     private void stopFrames() {
@@ -560,7 +584,8 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
                     if (tree != null) reader.update(tree, density);
                 }
                 inFlight = false;
-                if (pending || (flags & FRAME) != 0 || moving) requestFrame();
+                if (pending || moving || (flags & (FRAME | SLOW)) == FRAME) requestFrame();
+                else if ((flags & FRAME) != 0) schedule(wait);
             });
         });
     }
@@ -600,7 +625,8 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
         int flags = dispatch(owner, SCROLL, PRECISE | phase << 19,
                 dp(nextX - flingX), dp(nextY - flingY), ns, null);
         // No paint requested for a nonzero delta: the list hit its limit.
-        if (phase == CHANGED && (flags & FRAME) == 0) {
+        // A frame that may wait is what plays asking, not the scroll: it moved nothing.
+        if (phase == CHANGED && (flags & (FRAME | SLOW)) != FRAME) {
             fling.forceFinished(true);
             send(SCROLL, PRECISE | ENDED << 19, 0, 0, ns, null);
         }

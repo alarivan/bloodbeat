@@ -119,7 +119,7 @@ fn App.words_now(a: App) -> Option<u64> {
 fn App.words_busy(a: App) -> bool {
     let p = a.pages.view_of()[a.pages.len() - 1]
     if p.place is .Words && a.words.pos != a.words.to { return true }
-    if !(p.place is .Player | .Words) || a.paused || a.waits { return false }
+    if !(p.place is .Player | .Words) || !a.advancing() { return false }
     a.words_now() is .Some(k) && a.words.known[k].timed
 }
 
@@ -170,9 +170,9 @@ fn App.words_tap(mut a: App, i: u64) {
     let to = a.words.known[k].lines[i].ms.to_i64() + a.words_moved(a.words.known[k].id)
     let ms = if to < 0 { 0 } else { to.to_u64() }
     a.ms = if a.length > 0 { std.num.min<u64>(ms, a.length) } else { ms }
-    a.told = a.clock
+    a.request_progress()
     a.wishes.push(.Seek(a.ms))
-    if a.paused { a.paused = false; a.wishes.push(.Toggle) }
+    if a.paused { a.pause() }
     a.words.line = .Some(i)
     a.words.free = 0
 }

@@ -568,6 +568,23 @@ fn App.unrolling(mut a: App, still: bool) -> bool {
 
 /// The heights of a page's rows, those of parts on their way cut at what is out of them.
 fn App.talls(a: App, p: Page) -> Vec<f32> {
+    let out = a.unrolled(p)
+    let n = out.len()
+    // A page at its end stands a whole `GAP` clear of what is under it. A row still on its way is left as it is.
+    if n > 0 && !of_song(p.place) && out[n - 1] == a.tall(p, p.rows[n - 1]) { out[n - 1] += std.num.max<f32>(GAP - under(p.rows[n - 1]), 0.0) }
+    out
+}
+
+/// What a row keeps under what is seen of it.
+fn under(r: Row) -> f32 {
+    match r {
+        .Song(_) | .Recent { .. } | .Hit(_) | .Item(_) | .Cards(_) | .More(_) | .Longer(_) => (ROW - COVER) / 2.0
+        _ => GAP
+    }
+}
+
+/// Each row as high as it is now: the rows of a part that opens or folds are less.
+fn App.unrolled(a: App, p: Page) -> Vec<f32> {
     let out = [a.tall(p, r) for r in p.rows]
     if a.unroll.ids.is_empty() { return out }
     // The inner ones first.
@@ -599,6 +616,7 @@ fn App.rail_shown(a: App, s: Sect) -> (u64, u64) {
 /// The finger drags, or what it dragged glides on; `dx` is to the right. A sideways row under the finger takes it, if it began
 /// more to the side than up or down. True when anything moved.
 pub fn App.pull(mut a: App, dx: f32, dy: f32) -> bool {
+    a.press_up(false)
     let first = !a.pulled && (dx != 0.0 || dy != 0.0)
     if first {
         a.pulled = true
