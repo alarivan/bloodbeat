@@ -20,6 +20,7 @@ extern service Bridge {
     fn spare(id: [u8]) = "bloodbeat_spare";
     /// Writes the playlists down.
     fn keep(json: [u8]) = "bloodbeat_keep";
+    fn restore(json: [u8]) -> bool = "bloodbeat_restore";
     /// Asks a source; its answer comes back as a `FOUND` event.
     fn find(n: u64, question: [u8], lyrics: bool) = "bloodbeat_find";
     /// One of `Phone.java`'s commands, with its number.
@@ -73,6 +74,7 @@ const REFUSED: i32 = 10
 const KEYBOARD: i32 = 11
 /// The time, in seconds: what came lately stands apart among the songs.
 const TODAY: i32 = 12
+const RESTORE: i32 = 13
 
 /// `Phone.java`'s commands.
 const TOGGLE: i32 = 1
@@ -102,6 +104,8 @@ const WAIT: i32 = 16
 const STOP_LYRICS: i32 = 17
 const FULLSCREEN: i32 = 18
 const SLEEP_TIMER: i32 = 19
+const BACKUP_PICKER: i32 = 20
+const RESTORE_FAILED: i32 = 21
 
 /// Added to `REQ_WANTS_FRAME`: the frame may wait, at most 30 a second. The host's `BLOOD_ANDROID_REQ_SLOW`.
 const REQ_SLOW: u32 = 128
@@ -183,6 +187,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             if a == MUSIC { music(mut p, text) }
             if a == NOW { playing(mut p, text) }
             if a == KEPT { kept(mut p, text) }
+            if a == RESTORE { restore(mut p, text) }
             if a == FOLDER && text.len() > 0 {
                 let name = std.text.from_utf8_slice(text[1..text.len()]) ?? ""
                 if text[0] == '2' { p.app.folder_gone(name) } else { p.app.folder_is(name, text[0] == '1') }
@@ -312,6 +317,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 .Speaker => Bridge.command(SPEAKER, 0)
                 .Sleep(timer) => Bridge.command(SLEEP_TIMER, match timer { .Off => 0, .End => 1, .Timed(ms) => ms + 1 })
                 .AskPodcasts => Bridge.command(ASK_PODCASTS, 0)
+                .BackupFile(export) => Bridge.command(BACKUP_PICKER, if export { 1 } else { 0 })
                 .Erase(id) => Bridge.erase(std.bytes.of_str(id))
                 .Spare(id) => Bridge.spare(std.bytes.of_str(id))
                 .Toggle => Bridge.command(TOGGLE, 0)
@@ -458,6 +464,16 @@ fn kept(mut p: Phone, data: [u8]) needs { Bridge } {
     p.surface.inner.window.invalidate()
 }
 
+fn restore(mut p: Phone, data: [u8]) needs { Bridge } {
+    let .Some(candidate) = p.app.backup_candidate(std.text.from_utf8_slice(data) ?? "") else {
+        return Bridge.command(RESTORE_FAILED, 0)
+    }
+    if Bridge.restore(std.bytes.of_str(std.json.encode(candidate))) {
+        p.app.backup_restored(move candidate)
+        p.surface.inner.window.invalidate()
+    }
+}
+
 /// The talk thread keeps these apart from the drawing thread, and publishes a turn only once it is ready.
 struct Talking {
     talk: Option<bloodbeat.sources.desk.Talking>
@@ -512,6 +528,13 @@ pub fn library_parts(data: [u8], check_schema: i32) -> u64 {
         std.Malformed { .. } => 0
         std.json.Bad { .. } => 0
     }
+}
+
+@export("bloodbeat_backup")
+pub fn backup(data: [u8], export: i32) -> u64 {
+    let text = try { std.text.from_utf8_slice(data)? } catch { std.Malformed { .. } => return 0 }
+    let .Some(result) = (if export != 0 { bloodbeat.core.backup_export(text) } else { bloodbeat.core.backup_summary(text) }) else { return 0 }
+    std.hot.box_new<Talking>(Talking { talk: .None, says: std.bytes.of_str(result) })
 }
 
 @export("bloodbeat_talk_says")

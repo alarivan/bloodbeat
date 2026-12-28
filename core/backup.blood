@@ -1,0 +1,166 @@
+/// The portable file is not the device snapshot. In particular it has no sources, folders or playing queue.
+namespace bloodbeat.core
+
+@derive(std.Json)
+priv struct Backup {
+    version: u64
+    next: u64
+    lists: Vec<Playlist>
+    songs: Vec<bloodbeat.sources.Song>
+    albums: Vec<bloodbeat.sources.Album>
+    artists: Vec<bloodbeat.sources.Artist>
+    lately: Vec<Late>
+    played: Vec<Late>
+    youtube: bool
+    similar: bool
+    all_lyrics: bool
+    sound_only: bool
+    left: bool
+    order: Sorting
+    covers: bool
+}
+
+const BACKUP_VERSION: u64 = 1
+
+// Covers and stream URLs can carry authorization in the path or query, even outside the addon's host.
+fn Backup.without_addresses(mut b: Backup) {
+    for list in mut b.lists { for entry in mut list.songs { backup_entry(mut entry) } }
+    for song in mut b.songs {
+        song.url = ""
+        song.cover = ""
+        for artist in mut song.artists { artist.cover = "" }
+    }
+    for album in mut b.albums { album.cover = "" }
+    for artist in mut b.artists { artist.cover = "" }
+    for recent in mut b.lately { backup_late(mut recent) }
+    for recent in mut b.played { backup_late(mut recent) }
+}
+
+fn backup_entry(mut entry: Entry) {
+    entry.cover = ""
+    for artist in mut entry.artists { artist.cover = "" }
+}
+
+fn backup_late(mut recent: Late) {
+    recent.cover = ""
+    if std.mem.take(mut recent.song) is .Some(entry) {
+        backup_entry(mut entry)
+        recent.song = .Some(move entry)
+    }
+}
+
+// A provider can repeat a configured credential in metadata. Refuse rather than write it to a document.
+fn backup_mentions(json: str, secret: str) -> bool {
+    if secret.is_empty() { return false }
+    let quoted = std.json.encode(secret)
+    json.contains(quoted[1..quoted.len() - 1])
+}
+
+pub fn backup_export(saved: str) -> Option<str> {
+    let k = try { std.json.decode<Kept>(saved)? } catch { std.json.Bad { .. } => return .None }
+    let b = Backup {
+        version: BACKUP_VERSION, next: k.next, lists: move k.lists, songs: move k.songs,
+        albums: move k.albums, artists: move k.artists, lately: move k.lately, played: move k.played,
+        youtube: k.youtube, similar: k.similar, all_lyrics: k.all_lyrics, sound_only: k.sound_only,
+        left: k.left, order: k.order, covers: k.covers,
+    }
+    b.without_addresses()
+    let json = std.json.encode(b)
+    if backup_mentions(json, k.torbox) { return .None }
+    for s in k.addons {
+        let encoded_base = s.addon.base.replace("%", "%25").replace(":", "%3A")
+        if backup_mentions(json, s.addon.base) || backup_mentions(json, encoded_base) || backup_mentions(json, s.addon.query) || backup_mentions(json, s.addon.settings) { return .None }
+    }
+    .Some(move json)
+}
+
+// The ordinary snapshot reader deliberately accepts missing and future fields. A portable backup does not.
+// Compare to the typed encoding, ignoring insignificant whitespace, property order and string escaping.
+fn backup_matches(input: std.json.Cursor, schema: std.json.Cursor) -> bool fails { std.json.Bad } {
+    let got = input
+    let want = schema
+    let kind = want.kind()?
+    if got.kind()? != kind { return false }
+    match kind {
+        .Object => {
+            let fields: Set<str> = Set.new()
+            while (got.next_field()? is .Some(f)) {
+                let name = f.key_str()?
+                let .Some(expected) = want.get_field(name)? else { return false }
+                if !backup_matches(f.value, expected)? { return false }
+                if !fields.insert(move name) { return false }
+            }
+            let count: u64 = 0
+            while (want.next_field()? is .Some(_)) { count += 1 }
+            count == fields.len()
+        }
+        .Array => {
+            while (want.next_elem()? is .Some(expected)) {
+                let .Some(item) = got.next_elem()? else { return false }
+                if !backup_matches(item, expected)? { return false }
+            }
+            got.next_elem()?.is_none()
+        }
+        .Str => got.as_str()? == want.as_str()?
+        _ => got.raw()? == want.raw()?
+    }
+}
+
+fn backup_checked(file: str) -> Option<Backup> fails { std.json.Bad } {
+    let b = std.json.decode<Backup>(file)?
+    if b.version != BACKUP_VERSION || b.next == 0 || b.next == std.u64.MAX { return .None }
+    let ids: Set<u64> = Set.new()
+    for list in b.lists {
+        if list.id == 0 || list.id >= b.next || !ids.insert(list.id) { return .None }
+        if list.songs.any({ song => song.ms > std.u32.MAX.to_u64() }) { return .None }
+    }
+    // Rendering adds durations from these entries together; keep each below 50 days.
+    if b.songs.any({ song => song.ms > std.u32.MAX.to_u64() }) { return .None }
+    if b.lately.any({ item => item.song is .Some(s) && s.ms > std.u32.MAX.to_u64() }) { return .None }
+    b.without_addresses()
+    let expected = std.json.encode(b)
+    let cursor = std.json.Cursor.new(file)
+    let .Some(doc) = cursor.next_doc()? else { return .None }
+    if !backup_matches(doc, std.json.Cursor.new(expected))? || !cursor.at_end() { return .None }
+    .Some(move b)
+}
+
+pub fn backup_summary(file: str) -> Option<str> {
+    let .Some(b) = (try { backup_checked(file)? } catch { std.json.Bad { .. } => .None }) else { return .None }
+    .Some("${count(b.lists.len(), "playlist")} · ${count(b.songs.len(), "saved song")} · ${count(b.albums.len(), "album")} · ${count(b.artists.len(), "artist")}")
+}
+
+/// Only called with the same file bytes that passed inspection and were confirmed.
+pub fn App.backup_candidate(a: App, file: str) -> Option<Kept> {
+    if !a.recalled { return .None }
+    let b = try { std.json.decode<Backup>(file)? } catch { std.json.Bad { .. } => return .None }
+    let k = a.kept.clone()
+    k.next = b.next
+    k.lists = move b.lists
+    k.songs = move b.songs
+    k.albums = move b.albums
+    k.artists = move b.artists
+    k.lately = move b.lately
+    k.played = move b.played
+    k.youtube = b.youtube
+    k.similar = b.similar
+    k.all_lyrics = b.all_lyrics
+    k.sound_only = b.sound_only
+    k.left = b.left
+    k.order = b.order
+    k.covers = b.covers
+    .Some(move k)
+}
+
+pub fn App.backup_restored(mut a: App, move kept: Kept) {
+    let sources = kept.youtube != a.kept.youtube
+    let lyrics = kept.all_lyrics != a.kept.all_lyrics
+    a.take_kept(move kept)
+    if sources { a.sources_changed() }
+    if lyrics {
+        a.words.chosen = false
+        let _ = a.words_sync()
+        if a.kept.all_lyrics { a.words_ask() }
+    }
+    a.goes_on()
+}

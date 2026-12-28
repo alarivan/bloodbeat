@@ -24,6 +24,7 @@ import java.security.GeneralSecurityException;
 import java.security.ProviderException;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -162,6 +163,30 @@ final class Kept {
         replace(file(app), bytes(parts.library));
         legacy = false;
         return savedSources;
+    }
+
+    static synchronized byte[] backup(Context app) {
+        byte[] saved = now(app);
+        return unreadable ? null : Talks.backup(saved.length == 0 ? bytes(NO_SOURCES) : saved, true);
+    }
+
+    // Ordered after earlier writes. Do not let the renderer issue another write until it has installed the new snapshot.
+    static boolean restore(Context app, byte[] json) {
+        return CompletableFuture.supplyAsync(() -> replaceLibrary(app, json), thread).join();
+    }
+
+    private static synchronized boolean replaceLibrary(Context app, byte[] json) {
+        now(app);
+        if (unreadable || legacy) return false;
+        try {
+            Parts parts = Parts.of(json, false);
+            byte[] joined = parts.joined(stored);
+            replace(file(app), bytes(parts.library));
+            current = joined;
+            return true;
+        } catch (IOException | SecurityException e) {
+            return false;
+        }
     }
 
     /** Blood could not read the schema: do not make another plaintext copy or write over the original. */

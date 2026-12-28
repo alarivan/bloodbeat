@@ -1,0 +1,43 @@
+namespace bloodbeat.core
+
+test "backup from a legacy snapshot keeps library and preferences but not credentials or media addresses" {
+    let old = r#"{"next":8,"lists":[{"id":7,"name":"Mix ♫","songs":[{"id":"eclipse:fixture:one","title":"One","artist":"Band","cover":"https://fixture.example/private?token=art"}]}],"songs":[{"id":"eclipse:fixture:one","title":"One","artist":"Band","url":"https://fixture.example/private/stream","artists":[{"id":"eclipse:fixture:band","name":"Band","cover":"https://fixture.example/private/artist"}]}],"albums":[{"id":"youtube:album","title":"Album","artist":"Band"}],"artists":[{"id":"youtube:band","name":"Band"}],"lately":[{"kind":"song","id":"eclipse:fixture:one","name":"One","song":{"id":"eclipse:fixture:one","title":"One","artist":"Band","cover":"https://fixture.example/private/recent"}}],"played":[{"kind":"mix","id":"7","name":"Mix ♫"}],"left":true,"youtube":false,"similar":true,"all_lyrics":true,"sound_only":true,"covers":true,"order":"Name","torbox":"old-fixture-key","addons":[{"addon":{"id":"fixture","name":"Fixture","base":"https://fixture.example/private","query":"ticket=fixture-query","settings":"setting=fixture-value"}}]}"#
+    let .Some(file) = backup_export(old) else { assert false; return }
+    assert !file.contains("fixture.example") && !file.contains("fixture-key") && !file.contains("fixture-query") && !file.contains("fixture-value")
+    assert !file.contains("\"torbox\"") && !file.contains("\"addons\"")
+    assert backup_summary(file) == .Some("1 playlist · 1 saved song · 1 album · 1 artist")
+
+    let a = App.new()
+    assert a.recall(r#"{"torbox":"device-key","addons":[{"addon":{"id":"device","name":"Device","base":"https://device.example/private","query":"ticket=device-query"}}],"lists":[{"id":1,"name":"Before","songs":[]}],"going_songs":["youtube:queue"]}"#)
+    a.folder_is("Device music", false)
+    let .Some(candidate) = a.backup_candidate(file) else { assert false; return }
+    assert a.kept.lists[0].name == "Before" && !a.kept.left
+    a.backup_restored(move candidate)
+    assert a.kept.next == 8 && a.kept.lists[0].name == "Mix ♫" && a.kept.lists[0].songs[0].id == "eclipse:fixture:one"
+    assert a.kept.songs[0].artists[0].name == "Band" && a.kept.albums[0].title == "Album" && a.kept.artists[0].name == "Band"
+    assert a.kept.lately[0].id == "eclipse:fixture:one" && a.kept.played[0].name == "Mix ♫"
+    assert a.kept.left && !a.kept.youtube && a.kept.similar && a.kept.all_lyrics && a.kept.sound_only && a.kept.covers && a.kept.order == .Name
+    assert a.folder == "Device music" && a.kept.going_songs[0] == "youtube:queue"
+    assert a.kept.torbox == "device-key" && a.kept.addons[0].addon.query == "ticket=device-query"
+    // Restoring still writes the previous release's snapshot schema, without plaintext source settings.
+    let (public, _) = storage_parts(a.written(), true)? ?? ("", "")
+    let older = std.json.decode<Kept>(public)?
+    assert older.lists[0].name == "Mix ♫" && older.torbox.is_empty() && older.addons.is_empty()
+}
+
+test "backup rejects incomplete, ambiguous, incompatible and address-bearing documents" {
+    let .Some(file) = backup_export(r#"{"next":2,"lists":[{"id":1,"name":"Mix","songs":[]}],"songs":[{"id":"youtube:one","title":"One","artist":"Band"}]}"#) else { assert false; return }
+    assert backup_summary(" \n$file\n ").is_some()
+    assert backup_summary(file.replace("\"name\":\"Mix\"", "\"name\":\"M\\u0069x\"")).is_some()
+    for invalid in [file[0..file.len() - 1].clone(), "$file {}", "{}", file.replace("\"version\":1", "\"version\":2"),
+        file.replace("\"next\":2", "\"next\":1"), file.replace("\"left\":false", "\"left\":0"),
+        file.replace(",\"left\":false", ""), file.replace("\"name\":\"Mix\"", "\"name\":\"Mix\",\"extra\":0"),
+        file.replace("\"version\":1", "\"version\":1,\"version\":1"),
+        file.replace("\"name\":\"Mix\"", "\"name\":\"Mix\",\"name\":\"Other\""),
+        file.replace("\"url\":\"\"", "\"url\":\"https://fixture.example/private\""),
+        file.replace("\"ms\":0", "\"ms\":18446744073709551615"),
+        file.replace("\"covers\":false", "\"covers\":false,\"torbox\":\"fixture\"")] {
+        assert invalid != file && backup_summary(invalid).is_none()
+    }
+    assert backup_export(r#"{"torbox":"fixture-secret-key","next":2,"lists":[{"id":1,"name":"fixture-secret-key","songs":[]}]}"#).is_none()
+}

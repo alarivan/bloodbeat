@@ -333,6 +333,10 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
 - This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), Lyrics
   for all songs (off by default), and Left hand (off: the right hand). Not built: Computer (when the library last synced; a tap
   syncs), Download on Wi-Fi only (on).
+- Below This phone, Export backup and Restore backup use Android's file picker. The JSON file holds playlists, saved songs,
+  albums and artists, Recent and listening history, and portable settings. It leaves out cover and stream addresses,
+  the playing queue, keys, addon addresses and folder permissions. Existing keys, addons and grants stay on this phone;
+  set them up again on a new one. Restore checks the file before asking to replace the backed-up parts of the library and settings.
 - **Left hand** mirrors the screen at once, for every page, and stays so: the page's actions, what plays, the places and More, the
   player's buttons, the sheets, the dots, crosses of Recent and handles with covers on the other side of the names, settings' switches, and the card
   of Undo, which then comes from the left edge and is flicked off over it. Words stay left-aligned. What means a way keeps it:

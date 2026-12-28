@@ -1196,6 +1196,8 @@ fn App.set_option(mut a: App, value: Setting) {
     match value {
         .Folder => a.wishes.push(.Ask)
         .Podcasts => a.wishes.push(.AskPodcasts)
+        .Export => a.wishes.push(.BackupFile(true))
+        .Restore => a.wishes.push(.BackupFile(false))
         .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep); a.sources_changed() }
         .Similar => a.act(.Continue)
         .Lyrics => a.words_all()

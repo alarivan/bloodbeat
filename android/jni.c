@@ -9,13 +9,14 @@ extern int32_t blood_last_trap_code(void);
 extern uint64_t bloodbeat_talk_open(const uint8_t *, size_t);
 extern uint64_t bloodbeat_talk_orders(const uint8_t *, size_t, const uint8_t *, size_t);
 extern uint64_t bloodbeat_library_parts(const uint8_t *, size_t, int32_t);
+extern uint64_t bloodbeat_backup(const uint8_t *, size_t, int32_t);
 extern uint64_t bloodbeat_talk_says(uint64_t, uint8_t *, size_t);
 extern void bloodbeat_talk_hear(uint64_t, uint32_t, const uint8_t *, size_t);
 extern void bloodbeat_talk_close(uint64_t);
 
 static JavaVM *java;
 static jclass phone;
-static jmethodID cover, start, add, drop, arrange, unshuffled, erase, spare, keep, find, command;
+static jmethodID cover, start, add, drop, arrange, unshuffled, erase, spare, keep, restore, find, command;
 
 static JNIEnv *here(void) {
     JNIEnv *env = NULL;
@@ -99,16 +100,25 @@ static void talk_close(JNIEnv *env, jclass type, jlong handle) {
     bloodbeat_talk_close((uint64_t)handle);
 }
 
-static jbyteArray library_parts(JNIEnv *env, jclass type, jbyteArray json, jboolean check_schema) {
+static jbyteArray snapshot(JNIEnv *env, jclass type, jbyteArray json, jboolean flag,
+                           uint64_t (*convert)(const uint8_t *, size_t, int32_t)) {
     if (!enter()) return NULL;
     jbyte *bytes = (*env)->GetByteArrayElements(env, json, NULL);
     if (!bytes) return NULL;
-    uint64_t handle = bloodbeat_library_parts((const uint8_t *)bytes, (size_t)(*env)->GetArrayLength(env, json), check_schema);
+    uint64_t handle = convert((const uint8_t *)bytes, (size_t)(*env)->GetArrayLength(env, json), flag);
     (*env)->ReleaseByteArrayElements(env, json, bytes, JNI_ABORT);
     if (!handle) return NULL;
     jbyteArray parts = talk_says(env, type, (jlong)handle);
     bloodbeat_talk_close(handle);
     return parts;
+}
+
+static jbyteArray library_parts(JNIEnv *env, jclass type, jbyteArray json, jboolean check_schema) {
+    return snapshot(env, type, json, check_schema, bloodbeat_library_parts);
+}
+
+static jbyteArray backup(JNIEnv *env, jclass type, jbyteArray json, jboolean export) {
+    return snapshot(env, type, json, export, bloodbeat_backup);
 }
 
 static bool register_talks(JNIEnv *env) {
@@ -118,6 +128,7 @@ static bool register_talks(JNIEnv *env) {
         {"open", "([B)J", (void *)talk_open},
         {"orders", "([B[B)J", (void *)talk_orders},
         {"libraryParts", "([BZ)[B", (void *)library_parts},
+        {"backup", "([BZ)[B", (void *)backup},
         {"says", "(J)[B", (void *)talk_says},
         {"hear", "(JI[B)Z", (void *)talk_hear},
         {"close", "(J)V", (void *)talk_close},
@@ -147,6 +158,7 @@ int32_t bloodbeat_load(uint64_t vm) {
     METHOD(erase, "([B)V");
     METHOD(spare, "([B)V");
     METHOD(keep, "([B)V");
+    METHOD(restore, "([B)Z");
     METHOD(find, "(J[BZ)V");
     METHOD(command, "(IJ)V");
 #undef METHOD
@@ -175,6 +187,16 @@ static void hand_at(jmethodID to, const uint8_t *from, size_t count, uint64_t at
 void bloodbeat_cover(const uint8_t *key, size_t count) { hand(cover, key, count); }
 
 void bloodbeat_keep(const uint8_t *json, size_t count) { hand(keep, json, count); }
+
+bool bloodbeat_restore(const uint8_t *json, size_t count) {
+    JNIEnv *env = here();
+    jbyteArray all = array(env, json, count);
+    if (!all) return false;
+    jboolean saved = (*env)->CallStaticBooleanMethod(env, phone, restore, all);
+    bool failed = settle(env);
+    (*env)->DeleteLocalRef(env, all);
+    return !failed && saved == JNI_TRUE;
+}
 
 void bloodbeat_unshuffled(const uint8_t *ids, size_t count) { hand(unshuffled, ids, count); }
 

@@ -34,6 +34,7 @@ final class Talks {
     private static native long open(byte[] question);
     private static native long orders(byte[] kept, byte[] songs);
     static native byte[] libraryParts(byte[] kept, boolean checkSchema);
+    static native byte[] backup(byte[] data, boolean export);
     private static native byte[] says(long handle);
     private static native boolean hear(long handle, int status, byte[] body);
     private static native void close(long handle);

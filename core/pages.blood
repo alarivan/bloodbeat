@@ -54,6 +54,7 @@ enum Row {
     Says
     Press
     Set(Setting)
+    BackupNote
     /// Of Recent: its place in `Kept.lately`, and of a song where it is among the tracks.
     Recent { at: u64, song: u64 }
     /// Of a catalog of Home, by its place in `Page.catalogs`: Show more, what is said when it did not come, and Try again.
@@ -72,7 +73,7 @@ enum Row {
 
 /// The rows of Settings.
 @derive(Copy, Eq)
-pub enum Setting { Folder, Podcasts, YouTube, TorBox, NewAddon, Similar, Lyrics, LeftHand, Addon(u64) }
+pub enum Setting { Folder, Podcasts, YouTube, TorBox, NewAddon, Similar, Lyrics, LeftHand, Export, Restore, Addon(u64) }
 
 /// Places in the app's lists; the far ones in the page's own.
 @derive(Copy, Eq)
@@ -259,6 +260,10 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
                 for s in [Setting.Similar, .Lyrics, .LeftHand] { p.rows.push(.Set(s)) }
             }
             a.closes(mut p, i)
+            p.rows.push(.Apart)
+            p.rows.push(.Set(.Export))
+            p.rows.push(.Set(.Restore))
+            p.rows.push(.BackupNote)
         }
         .Far(id) => {
             let .Some(s) = a.shelves.get_view(id) else { return .None }
@@ -365,7 +370,7 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Says | .Unreached(_) => if p.place is .Home { 60.0 } else { ROW }
         .Wait | .Empty => ROW
         .Press | .Find | .Again(_) => KEY + PAD
-        .Set(_) | .Pick(_) => ITEM
+        .Set(_) | .Pick(_) | .BackupNote => ITEM
     }
 }
 

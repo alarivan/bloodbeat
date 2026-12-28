@@ -169,6 +169,7 @@ pub enum Wish {
     Ask
     /// Android's own list of folders, for the podcasts.
     AskPodcasts
+    BackupFile(bool)
     /// Delete this episode's file once the way back is gone, or take that back.
     Erase(str)
     Spare(str)

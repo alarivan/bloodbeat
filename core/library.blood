@@ -145,13 +145,17 @@ pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
 pub fn App.recall(mut a: App, data: str) -> bool {
     a.recalled = true
     let kept = try { std.json.decode<Kept>(data)? } catch { std.json.Bad { .. } => return false }
+    a.take_kept(move kept)
+    true
+}
+
+fn App.take_kept(mut a: App, move kept: Kept) {
     a.shut_now()
     a.kept = move kept
     // What was done before cannot be taken back over what came.
     a.say(.None)
     if a.top_place() is .Home { a.home_shown() } else if a.top_place() is .Library { a.see_played() }
     a.library_changed()
-    true
 }
 
 /// Nothing was written down yet.
