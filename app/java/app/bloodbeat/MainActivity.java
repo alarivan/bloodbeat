@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.graphics.Region;
 import android.net.Uri;
 import android.media.MediaRouter2;
@@ -118,6 +119,8 @@ public final class MainActivity extends Activity {
     }
 
     void videoFullscreen(boolean on) {
+        whole.setBackgroundColor(on ? Color.BLACK : Color.TRANSPARENT);
+        screen.setOverVideo(on);
         WindowInsetsController bars = getWindow().getInsetsController();
         if (bars == null) return;
         if (on) {

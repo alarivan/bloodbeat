@@ -288,13 +288,16 @@ test "landscape video fills its safe area and keeps the episode's place through 
     a.video_edges.right = 0.0
     a.fit(900.0, 410.0, 0.0, 0.0)
     assert a.video_fullscreen() && video_rect(a) == (48, 0, 852, 410)
+    let landscape = a.video_at()
     does(mut a, .VideoControls)
-    a.video_edges.left = 48.0
-    a.video_edges.right = 20.0
-    a.fit(900.0, 410.0, 24.0, 20.0)
-    assert !a.video_fullscreen() && video_rect(a) == (48, 24, 832, 168)
+    assert a.video_controls && a.paused && a.video_fullscreen() && a.video_at() == landscape
+    does(mut a, .Pause)
+    assert a.video_controls && !a.paused && a.video_fullscreen() && a.video_at() == landscape
+    does(mut a, .Pause)
+    assert a.video_controls && a.paused && a.video_fullscreen() && a.video_at() == landscape
+    a.wishes.clear()
     does(mut a, .VideoControls)
-    assert a.video_fullscreen()
+    assert !a.video_controls && a.video_fullscreen() && a.video_at() == landscape
     a.video_edges.left = 0.0
     a.video_edges.right = 0.0
     a.fit(410.0, 900.0, 30.0, 24.0)

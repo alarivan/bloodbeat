@@ -181,10 +181,6 @@ fn player_page(a: App, mut v: ui.View<Msg>, look: Look) {
 /// The cover, going with the finger: sideways to the song before or after, down with the player.
 /// `all`: the height it has; `much`: how much of it is still there.
 fn cover_of(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, all: f32, much: f32, look: Look) {
-    if a.landscape_video() {
-        video_tap(mut v, all, "Hide playback controls")
-        return
-    }
     let (over, side) = a.cover_place(all)
     let clip = v.style(ui.Style { clip_children: true, opacity: much })
     v.col("picture", ui.Box { h: .Fixed(all), style: clip }) { mut v =>
@@ -512,10 +508,17 @@ fn track(a: App, mut v: ui.View<Msg>, look: Look) {
         v.col("thumb", ui.Box { pad: ui.Insets { left: SIDES + std.num.clamp<f32>(at - 1.5, 0.0, whole - 3.0), top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("mark", ui.Box { w: .Fixed(3.0), h: .Fixed(18.0), style: thumb }) }
         let ms = if a.line is .Some(_) { (a.part_done() * a.length.to_f32()).to_u64() } else { a.ms_now() }
         v.row("times", ui.Box { h: .Fixed(SEEK), align: .End, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
-            let left = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_REGULAR, .Left)
-            let right = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_REGULAR, .Right)
-            v.text_box("at", clock(ms), .Fill, .Fixed(L_SUB), left)
-            v.text_box("of", if a.length > 0 { clock(a.length) } else { "" }, .Fill, .Fixed(L_SUB), right)
+            let here = clock(ms)
+            let end = if a.length > 0 { clock(a.length) } else { "" }
+            if a.video_fullscreen() {
+                video_text(mut v, "at", here, L_SUB, T_SMALL, ui.FACE_REGULAR, .Left)
+                video_text(mut v, "of", end, L_SUB, T_SMALL, ui.FACE_REGULAR, .Right)
+            } else {
+                let left = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_REGULAR, .Left)
+                let right = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_REGULAR, .Right)
+                v.text_box("at", here, .Fill, .Fixed(L_SUB), left)
+                v.text_box("of", end, .Fill, .Fixed(L_SUB), right)
+            }
         }
     }
 }
@@ -533,7 +536,7 @@ fn App.landscape_video(a: App) -> bool {
 }
 
 fn App.player_width(a: App) -> f32 {
-    if a.landscape_video() { std.num.max<f32>(a.width - a.video_edges.left - a.video_edges.right, 0.0) } else { a.width }
+    if a.video_fullscreen() { std.num.max<f32>(a.width - a.video_edges.left - a.video_edges.right, 0.0) } else { a.width }
 }
 
 fn App.video_visible(a: App) -> bool {
@@ -541,22 +544,59 @@ fn App.video_visible(a: App) -> bool {
         && a.unfold.still() && a.slid == 0.0 && a.swing.at >= 1.0
 }
 
-/// The bars and player chrome are away only while the landscape picture is shown by itself.
-pub fn App.video_fullscreen(a: App) -> bool {
-    a.landscape_video() && !a.video_controls && a.undo.is_none() && a.video_visible()
+/// Landscape video stays immersive whether or not its controls are visible.
+pub fn App.video_fullscreen(a: App) -> bool { a.landscape_video() && a.video_visible() }
+
+fn video_text(mut v: ui.View<Msg>, key: str, text: str, h: f32, size: f32, face: u8, align: ui.TextAlign) {
+    let shade = ink(mut v, 0x202020, size, face, align)
+    let light = ink(mut v, WHITE, size, face, align)
+    v.stack(key, ui.Box { h: .Fixed(h) }) { mut v =>
+        v.col("shadow", ui.Box { pad: ui.Insets { left: 1.0, top: 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.text_box("shade", text, .Fill, .Fixed(h), shade)
+        }
+        v.decorative()
+        v.text_box("ink", text, .Fill, .Fixed(h), light)
+    }
 }
 
-fn video_tap(mut v: ui.View<Msg>, height: f32, name: str) {
-    let black = v.style(ui.Style { bg: fill(0), color: .Some(ui.Color.from_rgb(0, 0.0)) })
-    v.button_box("video", name, .Fill, .Fixed(height), black, .VideoControls)
+/// Only the episode name and transport are drawn here. The phone draws the picture underneath.
+fn video_player(a: App, mut v: ui.View<Msg>, look: Look) {
+    let .Some(i) = a.playing else { return }
+    let ui.Insets { left, right, .. } = a.video_edges
+    let h = std.num.max<f32>(a.height - a.top - a.bottom, 0.0)
+    v.stack("video-player", ui.Box { h: .Fill }) { mut v =>
+        v.stack("safe", ui.Box { h: .Fill, pad: ui.Insets { left, top: a.top, right, bottom: a.bottom } }) { mut v =>
+            v.button_box("video", if a.video_controls { "Hide playback controls" } else { "Show playback controls" }, .Fill, .Fixed(h), look.press, .VideoControls)
+            if a.video_controls {
+                v.col("overlay", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: GAP } }) { mut v =>
+                    v.col("name", ui.Box { pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+                        video_text(mut v, "episode", a.tracks[i].title, T_SONG + 4.0, T_SONG, ui.FACE_BOLD, .Left)
+                    }
+                    track(a, mut v, look)
+                    v.stack("keys", ui.Box { h: .Fixed(LOW_KEYS) }) { mut v =>
+                        v.row("transport", ui.Box { h: .Fixed(LOW_KEYS), justify: .Center }) { mut v =>
+                            let next = if a.last && !a.more_comes() { look.ink.faint } else { WHITE }
+                            nudged(mut v, "previous", .Previous, PLAYER_BTN, LOW_KEYS, PLAYER_ICON, WHITE, 0.0, .Previous, "Previous", look, true)
+                            nudged(mut v, "play", if a.paused { .Play } else { .Pause }, PLAY_W, LOW_KEYS, PLAY_H - 12.0, WHITE, 0.0, .Pause, if a.paused { "Play" } else { "Pause" }, look, true)
+                            nudged(mut v, "next", .Next, PLAYER_BTN, LOW_KEYS, PLAYER_ICON, next, 0.0, .Next, "Next", look, true)
+                        }
+                        v.row("exit", ui.Box { h: .Fixed(LOW_KEYS), justify: a.near() }) { mut v =>
+                            let nudge = edge_nudge(.Down, PLAYER_ICON, PLAYER_BTN, a.kept.left)
+                            nudged(mut v, "close", .Down, PLAYER_BTN, LOW_KEYS, PLAYER_ICON, WHITE, nudge, .Close, "Close the player", look, true)
+                        }
+                    }
+                }
+            }
+        }
+        undo_card(a, mut v, look)
+    }
 }
 
 /// The bounds the phone may fit the picture into: x, y, width and height in whole dp, 16 bits each from the lowest.
 pub fn App.video_at(a: App) -> u64 {
     if !a.video_visible() { return 0 }
     if a.landscape_video() {
-        let h = if a.video_fullscreen() { a.height - a.top - a.bottom } else { a.shares(.Player).cover }
-        return video_bounds(a.video_edges.left, a.top, a.player_width(), h)
+        return video_bounds(a.video_edges.left, a.top, a.player_width(), a.height - a.top - a.bottom)
     }
     let (over, side) = a.cover_place(a.shares(.Player).cover)
     if side < 48.0 { return 0 }

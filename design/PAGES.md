@@ -97,10 +97,10 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   beside it. A screen reader says "podcast".
 - An episode may be a video (MKV, MP4, WebM, MOV). Its picture plays in the cover's place in the player, as wide as the screen and in
   its own shape, and the screen stays on while it plays. In landscape, the picture takes the safe area in its own shape, with black
-  around it and the bars away. Tap the picture to bring back the player controls and bars, and tap it again to hide them. Back
-  leaves the player as before. On other pages, and with the screen off, its sound goes on. Music files that are videos are not taken
-  into the music.
-- While a video episode plays, the player has "Audio only" with headphones, in words, under the episode's names. On, it is filled, the
+  around it and the bars away. Tap to show or hide the episode's name, its progress and times, play or pause, previous, next and the
+  way out. They sit directly over the picture without a background or moving it, even when paused. Back leaves the player as before.
+  On other pages, and with the screen off, its sound goes on. Music files that are videos are not taken into the music.
+- While a video episode plays, the portrait player has "Audio only" with headphones, in words, under the episode's names. On, it is filled, the
   picture is not even decoded, the microphone stands in the cover's place and the sound goes on from where it was. It stays so for
   later videos until switched off. Songs and sound-only episodes have no such button.
 - **No shape shows under a finger:** no circle or colour behind what is pressed, only the answer of a page's row. A song that is

@@ -344,10 +344,14 @@ fn sign_button(mut v: ui.View<Msg>, key: str, sign: Sign, w: f32, h: f32, size: 
 }
 
 /// A sign to tap, `nudge` to the right of the middle of its target.
-fn nudged(mut v: ui.View<Msg>, key: str, sign: Sign, w: f32, h: f32, size: f32, rgb: u32, nudge: f32, msg: Msg, name: str, look: Look) {
+fn nudged(mut v: ui.View<Msg>, key: str, sign: Sign, w: f32, h: f32, size: f32, rgb: u32, nudge: f32, msg: Msg, name: str, look: Look, shadow: bool = false) {
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         let side = (w - size) / 2.0
         let top = (h - size) / 2.0
+        if shadow {
+            v.col("shadow", ui.Box { pad: ui.Insets { left: side + nudge + 1.0, top: top + 1.0, right: side - nudge - 1.0, bottom: top - 1.0 } }) { mut v => sign_in(mut v, sign, size, 0x202020) }
+            v.decorative()
+        }
         v.col("mark", ui.Box { pad: ui.Insets { left: side + nudge, top, right: side - nudge, bottom: top } }) { mut v => sign_in(mut v, sign, size, rgb) }
         v.button_box("press", name, .Fixed(w), .Fixed(h), look.press, msg)
     }

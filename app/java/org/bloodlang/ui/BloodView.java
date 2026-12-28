@@ -2,6 +2,7 @@ package org.bloodlang.ui;
 
 import android.content.Context;
 import android.graphics.Insets;
+import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -38,6 +39,7 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
     private static native void close(long token);
     private static native boolean window(long token, Surface surface, int w, int h, float scale);
     private static native int event(long token, int kind, int mods, int a, int b, long ns, byte[] text, boolean[] surface, boolean reduced);
+    private final SurfaceView canvas;
     final BloodEditor editor;
     private static native byte[] readerState(long token);
     private static native byte[] editorState(long token);
@@ -85,7 +87,8 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
         super(context);
         config = ViewConfiguration.get(context);
         fling = new OverScroller(context);
-        SurfaceView canvas = new SurfaceView(context);
+        canvas = new SurfaceView(context);
+        canvas.getHolder().setFormat(PixelFormat.TRANSLUCENT);
         canvas.getHolder().addCallback(this);
         addView(canvas, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
         reader = new BloodAccessibility(this);
@@ -96,6 +99,11 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
         addView(editor, 1, 1);
         setFocusableInTouchMode(true);
         if (Build.VERSION.SDK_INT >= 30) observeAnimations();
+    }
+
+    /** In fullscreen the transparent canvas is above the video, not below the window's views. */
+    public void setOverVideo(boolean over) {
+        canvas.setZOrderOnTop(over);
     }
 
     private void observeAnimations() {

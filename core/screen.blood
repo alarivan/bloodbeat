@@ -68,6 +68,10 @@ fn screen(a: App, mut v: ui.View<Msg>) {
     let low = Look.of(mut v, a.foot_dye.now.foot())
     let look = Look.of(mut v, a.page_dye.now.page())
     if a.deep() { v.key(.Escape, ui.Mods {}, .Back) }
+    if a.video_fullscreen() {
+        video_player(a, mut v, low)
+        return
+    }
     v.stack("page", ui.Box { h: .Fill, style: v.style(ui.Style { bg: fill(look.ink.ground) }) }) { mut v =>
         if up < 1.0 {
             let fall = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(look.ink.top, 1.0), to: ui.Color.from_rgb(look.ink.ground, 1.0), vertical: true }) })
@@ -105,22 +109,8 @@ fn screen(a: App, mut v: ui.View<Msg>) {
                 v.stack("player", ui.Box { h: .Fixed(a.height), style: ground }) { mut v =>
                     // On the move it lies over a page: a tap on it must not reach that one.
                     if up < 1.0 { blocks(mut v) }
-                    if a.video_fullscreen() {
-                        let ui.Insets { left, right, .. } = a.video_edges
-                        let h = std.num.max<f32>(a.height - a.top - a.bottom, 0.0)
-                        v.col("full-video", ui.Box { h: .Fill, pad: ui.Insets { left, top: a.top, right, bottom: a.bottom }, style: v.style(ui.Style { bg: fill(0) }) }) { mut v =>
-                            video_tap(mut v, h, "Show playback controls")
-                        }
-                    } else if a.landscape_video() {
-                        let ui.Insets { left, right, .. } = a.video_edges
-                        v.stack("safe-player", ui.Box { h: .Fill, pad: ui.Insets { left, top: 0.0, right, bottom: 0.0 } }) { mut v =>
-                            player_page(a, mut v, low)
-                            player_foot(a, mut v, low)
-                        }
-                    } else {
-                        player_page(a, mut v, low)
-                        player_foot(a, mut v, low)
-                    }
+                    player_page(a, mut v, low)
+                    player_foot(a, mut v, low)
                 }
             }
         }
