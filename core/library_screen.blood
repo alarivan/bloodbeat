@@ -61,12 +61,15 @@ fn thing_art(a: App, mut v: ui.View<Msg>, p: Page, t: Tile, size: Size, side: f3
                 }
             }
         }
-        if lit {
-            let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.6))), radius: if round { side / 2.0 } else { CORNER } })
-            v.col("plays", ui.Box { h: .Fill, align: .Center, justify: .Center, style: dark }) { mut v => sign_in(mut v, .Bars, ICON_ROW, look.ink.lit) }
-            v.decorative()
-        }
+        if lit { bars(mut v, side, round, look) }
     }
+}
+
+/// Over a picture `side` square: what it stands for plays.
+fn bars(mut v: ui.View<Msg>, side: f32, round: bool, look: Look) {
+    let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.6))), radius: if round { side / 2.0 } else { CORNER } })
+    v.col("plays", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: dark }) { mut v => sign_in(mut v, .Bars, ICON_ROW, look.ink.lit) }
+    v.decorative()
 }
 
 /// One thing of Library as a list: its picture, its name, what it is and by whom.
@@ -122,7 +125,14 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
                 v.row("mark", ui.Box { h: .Fixed(CARD_H), gap: PAD + 2.0, align: .Center, justify: a.near() }) { mut v =>
                     for j in 0..2 {
                         if a.nth(j, 2) == 0 {
-                            thing_art(a, mut v, p, t, .Row, CARD_H, look)
+                            v.stack("held", ui.Box { w: .Fixed(CARD_H), h: .Fixed(CARD_H) }) { mut v =>
+                                thing_art(a, mut v, p, t, .Row, CARD_H, look)
+                                // Under the picture that was held, the line Search has while the rest is fetched.
+                                if p.place is .Home && a.fetching() && a.tile_key(p, t) == a.holds {
+                                    v.col("comes", ui.Box { h: .Fill, justify: .End }) { mut v => lit_line(mut v, CARD_H, 2.0, !a.reduced, look.ink.lit) }
+                                    v.decorative()
+                                }
+                            }
                             continue
                         }
                         v.col("words", ui.Box { w: .Fixed(words) }) { mut v =>

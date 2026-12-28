@@ -301,3 +301,13 @@ test "holding a folder of Library plays the one last heard part of, else the fir
     let b = App.new()
     assert b.recall("{\"next\":2,\"lists\":[],\"unheard of\":true,\"order\":\"Name\",\"covers\":true}") && b.kept.covers && b.kept.order == .Name
 }
+
+test "holding a folder that has only folders plays an episode from below" {
+    let a = holding(made(1, 1))?
+    hears_of(mut a, Podcasts { folder: "Talks", dirs: [Dir { id: "cast:Show", name: "Show" }, Dir { id: "cast:Show/S1", name: "Season 1", within: "cast:Show" }], episodes: [episode("Show/S1/a.mp3", "a", "cast:Show/S1")] })?
+    let p = a.pages.view_of()[0]
+    let k: u64 = 0
+    for r in p.rows { if r is .Item(x) && p.tiles[x] is .Dir(_) { k = x } }
+    a.play_tile(k)
+    assert a.queue == ["cast:Show/S1/a.mp3"]
+}

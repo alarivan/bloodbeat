@@ -40,6 +40,8 @@ pub struct Album {
     pub cover: str = ""
     pub year: u64 = 0
     pub kind: Kind = .Album
+    /// When it was saved, in the app's seconds; 0 for what no one dated.
+    pub added: u64 = 0
 }
 
 @derive(std.Json)
@@ -47,6 +49,8 @@ pub struct Artist {
     pub id: str
     pub name: str
     pub cover: str = ""
+    /// When it was saved, in the app's seconds; 0 for what no one dated.
+    pub added: u64 = 0
 }
 
 /// A playlist at a source.

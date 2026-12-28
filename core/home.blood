@@ -62,8 +62,9 @@ fn App.sounds(mut a: App, now: Now) {
     if a.begun is .Some(b) && a.queue.contains(now.id) {
         let from = b.clone()
         a.begun = .None
-        a.going = .Some(from.clone())
-        if a.note_played(move from) { a.wishes.push(.Keep) }
+        a.kept.going = .Some(from.clone())
+        let _ = a.note_played(move from)
+        a.wishes.push(.Keep)
     }
 }
 
@@ -108,22 +109,29 @@ fn App.tile_late(a: App, p: Page, t: Tile) -> Option<Late> {
     }
 }
 
-/// Whether what a tile stands for is what was started and now plays.
+/// Whether what a tile stands for is what was started and now plays; an episode, whether it is what plays.
 fn App.tile_plays(a: App, p: Page, t: Tile) -> bool {
-    a.playing is .Some(_) && a.going is .Some(x) && a.tile_late(p, t) is .Some(y) && one_tile(x, y)
+    let .Some(i) = a.playing else { return false }
+    if t is .Episode(x) { return a.tracks[i].id == a.casts.episodes[x].id }
+    a.kept.going is .Some(x) && a.tile_late(p, t) is .Some(y) && one_tile(x, y)
 }
 
-/// Home is come to: what was played stands as it is now until it is left, and the catalogs not asked yet are asked.
+/// Home or Library is come to: what was played stands as it is now until it is left.
+fn App.see_played(mut a: App) { a.as_played = a.kept.played.clone() }
+
+/// Home is come to, and the catalogs not asked yet are asked.
 fn App.home_shown(mut a: App) {
-    a.home = a.kept.played.clone()
+    a.see_played()
     a.ask_catalogs()
 }
 
 /// The app is in front again: what was played meanwhile may stand now.
 pub fn App.came_back(mut a: App) {
-    if !(a.top_place() is .Home) { return }
-    a.home_shown()
-    a.repage(.Home, false)
+    match a.top_place() {
+        .Home => { a.home_shown(); a.repage(.Home, false) }
+        .Library => { a.see_played(); a.repage(.Library, false) }
+        _ => {}
+    }
 }
 
 /// The catalogs of the addons that are on, in their order: what each is kept by, what it is, and whose.
@@ -247,7 +255,7 @@ fn App.own_album(a: App, x: Late) -> Option<u64> {
 /// What Home shows of what was started, as tiles; what is not there now is left out.
 fn App.started(a: App, mut p: Page) -> Vec<Tile> {
     let out: Vec<Tile> = []
-    for x in a.home {
+    for x in a.as_played {
         if out.len() == 2 * GRID { break }
         match x.kind {
             "album" => {
@@ -476,13 +484,20 @@ fn App.play_artist(mut a: App, x: bloodbeat.sources.Artist) {
 fn App.play_dir(mut a: App, x: u64) {
     let dir = a.casts.dirs.view_of()[x].id.clone()
     let name = a.casts.dirs.view_of()[x].name.clone()
-    let episodes = [i for i in 0..a.casts.episodes.len() if a.casts.episodes[i].dir == dir && !a.erased.contains(a.casts.episodes[i].id)]
+    let episodes = [i for i in 0..a.casts.episodes.len() if a.lies_in(a.casts.episodes[i].dir, dir) && !a.erased.contains(a.casts.episodes[i].id)]
     let pick: Option<u64> = if episodes.is_empty() { .None } else { .Some(episodes[0]) }
     for i in episodes { if !a.casts.episodes[i].heard { pick = .Some(i); break } }
     for i in episodes { if !a.casts.episodes[i].heard && a.casts.episodes[i].at > 0 { pick = .Some(i); break } }
     let songs: Vec<u64> = []
     if pick is .Some(i) { songs.push(a.places.lookup(a.casts.episodes[i].id) ?? GONE) }
     a.play_held(move songs, name, .None)
+}
+
+/// Whether the directory `at` is `dir`, or stands somewhere in it.
+fn App.lies_in(a: App, at: str, dir: str) -> bool {
+    if at == dir { return true }
+    for d in a.casts.dirs { if d.id == at { return !d.within.is_empty() && a.lies_in(d.within, dir) } }
+    false
 }
 
 /// What a tile of Home is known by while what was held of it is fetched.

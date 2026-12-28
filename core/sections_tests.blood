@@ -40,7 +40,7 @@ test "Library is one list of all there is, what was started last at the top, and
     assert library(a) == ["Record 2", "Artist 2", "Record 1", "Artist 1", "Mix", "Record 0", "Artist 0"]
     a.note_played(Late { kind: "mix", id: "1", name: "Mix" })
     a.note_played(Late { kind: "album", id: "al0", name: "Record 0", by: "Artist 0" })
-    a.lay()
+    does(mut a, .Part(.All))
     assert library(a)[0] == "Record 0" && library(a)[1] == "Mix"
     does(mut a, .Sorted(.Name))
     assert library(a) == ["Artist 0", "Artist 1", "Artist 2", "Mix", "Record 0", "Record 1", "Record 2"]
@@ -604,4 +604,49 @@ test "a screen made anew comes back to the saved songs, the grid and Library's l
     let _ = c.recall(a.written())
     c.stand(a.stood())
     assert c.go_back() && c.pages[0].list.offset() == at
+}
+
+test "Lately played is as it was when Library was come to, and new when it is come to again" {
+    let a = holding(made(3, 1))?
+    let was = library(a)
+    a.note_played(Late { kind: "album", id: "al0", name: "Record 0", by: "Artist 0" })
+    // Whatever lays the page anew while it is looked at leaves it in its order.
+    a.lay()
+    assert library(a) == was
+    does(mut a, .Part(.All))
+    assert library(a)[0] == "Record 0"
+}
+
+test "what was saved stands by when it was saved; what has no date keeps its order after the last weeks'" {
+    let a = holding(made(3, 1))?
+    a.today = 100_000_000
+    for t in mut a.tracks { t.added = a.today - 10_000_000 }
+    a.tracks[2].added = a.today - 100
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: false, albums: [bloodbeat.sources.Album { id: "youtube:old", title: "Saved long ago", artist: "B" }] }))
+    a.open_shelf(Shelf { id: "youtube:new", kind: "album", name: "Saved now", by: "B" })
+    a.save(.Album("youtube:new"))
+    does(mut a, .Sorted(.Added))
+    does(mut a, .Part(.Albums))
+    assert std.text.join(library(a), ", ") == "Saved now, Record 2, Saved long ago, Record 0, Record 1"
+}
+
+test "by name Ё stands with Е" {
+    assert sound_word("Ёлка") == "елка"
+}
+
+test "an artist looked for does not take the order sheet away" {
+    let a = holding(made(1, 1))?
+    a.to_named(bloodbeat.sources.Artist { id: "", name: "Named" })
+    let n = asked(a, "youtube", "search")
+    does(mut a, .Sort)
+    answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "youtube:UCn", name: "Named" }] })
+    assert a.sorting && a.top_place() is .Library
+}
+
+test "covers of Library mark what plays, and an episode of its own list is marked too" {
+    let a = holding(made(1, 1))?
+    a.casts.episodes.push(Episode { id: "cast:x.mp3", title: "x" })
+    let _ = a.meet(bloodbeat.sources.Song { id: "cast:x.mp3", title: "x", artist: "Show" })
+    a.playing = a.places.lookup("cast:x.mp3")
+    assert a.tile_plays(a.pages.view_of()[0], .Episode(0))
 }

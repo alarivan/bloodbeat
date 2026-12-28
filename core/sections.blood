@@ -266,25 +266,33 @@ fn App.library_rows(a: App, mut p: Page) {
     }
 }
 
+/// When a thing was added; one that no one dated stands at `undated`.
+fn dated(added: u64, undated: u64) -> u64 { if added == 0 || added == std.u64.MAX { undated } else { added } }
+
 /// `them` in the order chosen.
 fn App.ordered(a: App, p: Page, move them: Vec<Tile>) -> Vec<Tile> {
     let started: Map<str, u64> = Map.new()
-    for i in 0..a.kept.played.len() {
-        let key = late_key(a.kept.played[i])
+    for i in 0..a.as_played.len() {
+        let key = late_key(a.as_played[i])
         if !started.contains(key) { started.insert(move key, i) }
     }
     let out: Vec<Sorted> = []
+    // What was saved before there was a date for it, in the order it was saved, after what the last weeks added.
+    let undated = a.today.saturating_sub(MONTH_S)
     for t in them {
         let (name, added): (str, u64) = match t {
             .List(x) => (a.kept.lists[x].name.clone(), a.kept.lists[x].added)
-            .Album(x) => (a.albums[x].title.clone(), a.albums[x].added)
-            .FarAlbum(x) => (p.albums[x].title.clone(), 0)
+            .Album(x) => (a.albums[x].title.clone(), dated(a.albums[x].added, undated))
+            .FarAlbum(x) => (p.albums[x].title.clone(), dated(p.albums[x].added, undated))
             .Artist(x) => {
                 let latest = 0u64
-                for i in a.artists[x].albums { if a.albums[i].added > latest { latest = a.albums[i].added } }
-                (a.artists[x].name.clone(), latest)
+                for i in a.artists[x].albums {
+                    let at = a.albums[i].added
+                    if at != std.u64.MAX && at > latest { latest = at }
+                }
+                (a.artists[x].name.clone(), dated(latest, undated))
             }
-            .FarArtist(x) => (p.artists[x].name.clone(), 0)
+            .FarArtist(x) => (p.artists[x].name.clone(), dated(p.artists[x].added, undated))
             .Dir(x) => (a.casts.dirs[x].name.clone(), 0)
             .Episode(x) => (a.casts.episodes[x].title.clone(), 0)
             _ => ("", 0)
@@ -437,7 +445,8 @@ fn App.fold_tap(mut a: App, i: u64) {
     let (id, open) = (a.pages[n].sects[i].id.clone(), a.pages[n].sects[i].open)
     let to = !a.opened(id, open)
     a.unrolls([id.clone()], to)
-    if !to { return }
+    // Home holds on to its grid at the end: what opens over it goes up, out of the way of nothing.
+    if !to || a.pages[n].place is .Home { return }
     // What opens comes into view, but its own row stays.
     let p = a.pages.view_of()[n]
     for s in p.sects {
@@ -466,10 +475,11 @@ fn App.unrolls(mut a: App, move ids: Vec<str>, open: bool) {
 }
 
 /// Lays the pages anew, the one on top scrolled to `at`: what is over a part does not move with it, on Search neither.
+/// Home stays at its end, where `lay` puts it.
 fn App.relay(mut a: App, at: i64) {
     a.lay()
     let n = a.pages.len() - 1
-    let _ = a.pages[n].list.scroll_to(at)
+    if !(a.pages[n].place is .Home) { let _ = a.pages[n].list.scroll_to(at) }
 }
 
 /// The page's own parts, and those of them that stand open.

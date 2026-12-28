@@ -343,8 +343,8 @@ pub struct App {
     /// What was asked and not yet answered, by number.
     pub questions: Map<u64, bloodbeat.sources.Question> = Map.new()
     asked_last: u64 = 0
-    /// What Home shows of what was played: as it was when Home was come to.
-    home: Vec<Late> = []
+    /// What Home and Library order themselves by: what was played, as it was when they were come to.
+    as_played: Vec<Late> = []
     /// What the addons' catalogs gave.
     catalogs: Map<str, Catalog> = Map.new()
     /// The song that sounded last, and the playlist the queue was started from until a song of it does.
@@ -352,8 +352,6 @@ pub struct App {
     begun: Option<Late> = .None
     /// Library's sheet of order, list or covers, and a new playlist is up.
     sorting: bool = false
-    /// What the playing queue was started from, once it sounded.
-    going: Option<Late> = .None
     /// What was held to be played and is still being fetched: a shelf's id, or the question after an artist's name.
     awaited: str = ""
     sought: Option<(u64, str)> = .None
@@ -991,7 +989,7 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     a.unawait()
     let place = a.top_place().to_owned()
     a.begun = a.list_played(place)
-    a.going = .None
+    if std.mem.replace<Option<Late>>(mut a.kept.going, .None).is_some() { a.wishes.push(.Keep) }
     // What was to play next is gone with the old queue, and so is the way back from it.
     a.forget({ u => u.added is .Some(_) || u.queue is .Some(_) })
     a.queue = [a.tracks[i].id.clone() for i in songs]
@@ -1335,7 +1333,7 @@ impl ui.App<Msg> for App {
             .Away => { a.shut(); a.put_away(a.nav.to > 0.5) }
             .Shut => if a.open() { a.shut() }
             .Part(part) => a.turn_to(if a.top_place() is .Library && a.part == part && part != .Songs { .All } else { part })
-            .Sort => if a.open() { a.shut() } else { a.sorting = true; a.fold.go(1.0, a.clock) }
+            .Sort => if a.open() { a.shut() } else { a.moved_on(); a.sorting = true; a.fold.go(1.0, a.clock) }
             .Sorted(order) => { a.kept.order = order; a.wishes.push(.Keep); a.shut(); a.lay(); a.to_top() }
             .Covers(covers) => { a.kept.covers = covers; a.wishes.push(.Keep); a.shut(); a.lay(); a.to_top() }
             .Do(act) => a.act(act)

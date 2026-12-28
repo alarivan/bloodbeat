@@ -153,4 +153,4 @@ const CARD_GAP: f32 = 4.0
 /// The filters' row on Library's foot: its boxes are `BOX` high, and what is pressed reaches up into the page and down.
 const FILTERS: f32 = 36.0
 const FILTERS_UP: f32 = 6.0
-const FILTERS_DOWN: f32 = 6.0
+const FILTERS_DOWN: f32 = 4.0

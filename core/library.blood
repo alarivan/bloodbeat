@@ -38,6 +38,8 @@ pub struct Kept {
     pub artists: Vec<bloodbeat.sources.Artist> = []
     /// What was opened or played from Search, the latest first.
     pub lately: Vec<Late> = []
+    /// What the playing queue was started from, once it sounded.
+    pub going: Option<Late> = .None
     /// Where music comes from.
     pub youtube: bool = true
     pub torbox: str = ""
@@ -138,7 +140,7 @@ pub fn App.recall(mut a: App, data: str) -> bool {
     a.kept = move kept
     // What was done before cannot be taken back over what came.
     a.say(.None)
-    if a.top_place() is .Home { a.home_shown() }
+    if a.top_place() is .Home { a.home_shown() } else if a.top_place() is .Library { a.see_played() }
     a.library_changed()
     true
 }

@@ -571,7 +571,8 @@ fn tile(a: App, mut v: ui.View<Msg>, p: Page, k: u64, side: f32, tall: f32, look
     }
     // On an artist's own page, and among others of his, a record's year says more than his name.
     let his = a.artist_page(p.place) || a.album_page(p.place)
-    v.col_ix(k, ui.Box { w: .Fixed(side), h: .Fixed(tall), style: look.row }) { mut v =>
+    v.stack_ix(k, ui.Box { w: .Fixed(side), h: .Fixed(tall) }) { mut v =>
+    v.col("all", ui.Box { w: .Fixed(side), h: .Fixed(tall), style: look.row }) { mut v =>
         v.on_click(.Tile(k))
         match t {
             .New => {
@@ -615,6 +616,9 @@ fn tile(a: App, mut v: ui.View<Msg>, p: Page, k: u64, side: f32, tall: f32, look
             }
             .Gap => {}
         }
+    }
+    // Those three draw their own.
+    if !(t is .Saved | .Dir(_) | .Episode(_)) && a.tile_plays(p, t) { bars(mut v, side, t is .Artist(_) | .FarArtist(_), look) }
     }
 }
 

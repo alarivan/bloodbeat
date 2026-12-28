@@ -105,7 +105,8 @@ A note whose head is a drop of blood, on Bloodypipe's water with its reflection.
 ## 1 Home
 What was started last stands lowest, right over what plays, in a grid of eight cards, two across: a square picture flush at the
 card's edge (a circle for an artist) and the name beside it, on two lines where it needs them. Newest top left. A tap opens, a
-hold plays at once; over the one that plays stand bars, and its name has the cover's colour. The eight before them are under
+hold plays at once; over the one that plays stand bars, and its name has the cover's colour, also after the app was closed or
+Android made the screen anew. The eight before them are under
 **Earlier**, folded, over the grid; the grid does not fold and stays where it is, whatever comes or opens over it. Over Earlier
 stand the catalogs of the addons that are on, one part each in the addons' order, with the addon's name beside the catalog's,
 folded until they are opened.
@@ -115,8 +116,8 @@ folded until they are opened.
 - **Nothing reorders while Home is looked at;** what was started meanwhile stands first when it is come to again.
 - **Holding** an album or a playlist plays it, an artist his songs on the phone, else his top songs. A source's album is fetched
   whole, also where some of its songs are saved. What has to be fetched first leaves what plays alone until it comes, with Search's
-  pulsing line under the held cover; choosing another song meanwhile takes it back. If it does not come, "Could not play …" and
-  nothing else starts.
+  pulsing line at the foot of the held cover; choosing another song meanwhile takes it back. If it does not come, "Could not play …"
+  and nothing else starts.
 - **A catalog** is asked when Home is shown, two of them at a time, and kept until the app closes. Albums, artists and playlists are a
   sideways row; songs are a list, five and then Show more, and a tap plays on into the rest of that catalog only. It gives 100 at a
   time; the next are asked at the row's end. One with nothing in it is not there. One that did not come says "not reached", and in it
@@ -196,13 +197,15 @@ Undo is gone: after its ten seconds, or ten seconds from the press where it was 
 **One list** of everything: the playlists, albums, artists, the podcasts' top folders and the chosen folder's own episodes, one row
 each, with a small cover (a circle for an artist), the name, and under it what it is and by whom ("Album · Massive Attack",
 "Playlist · 9 songs", "Podcast · 4 episodes"; the phone sign before what is on the phone). **The saved songs stand first;** a tap
-opens them as a page. Over the one that plays stand bars. A tap opens, a hold plays at once: a folder of episodes plays the one
-last heard part of, else the first not heard.
+opens them as a page. Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
+at once: a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
 - **Filters** lie on the foot in one row: Playlists, Albums, Artists, Podcasts. One shows only its kind; tapped again, or Back, it
   lets go. Under Podcasts the folder stands as it is on the phone, its folders opening in place.
 - **One button** at the thumb's end of that row brings up a sheet: Lately played (what was started last first, then what was added
   last), Lately added, By name; as a list or as covers, four across; and, lowest, New playlist. The order and the way of showing
-  are kept.
+  are kept, and the one chosen is ticked. **Nothing reorders while Library is looked at;** what was started meanwhile stands first
+  when it is come to again. A saved album or artist is added the day it is saved; what was saved before that was written down
+  stands after what the last month added, the last saved first. By name, Ё is Е.
 - Where there is nothing, the page says why, with a button to choose the folder and one for a new playlist.
 Songs has a place of its own, in parts by when they came: Saved, Added this week, Earlier this month, Before that. What was saved
 last comes first, the phone's songs go by name. Where all came at one time there are no parts.

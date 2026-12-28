@@ -509,7 +509,7 @@ fn App.go(mut a: App, place: Place) {
     if place is .Queue | .Words && a.top_place() is .Queue | .Words { a.pops() }
     // The playlist under this page has its handles no more.
     if a.orders { a.orders = false; a.lay() }
-    if place is .Home { a.home_shown() }
+    if place is .Home { a.home_shown() } else if place is .Library { a.see_played() }
     let .Some(p) = a.page(place) else { return }
     if place is .Search | .Home { let _ = p.list.scroll_by(1.0e7) }
     a.pages.push(move p)
@@ -550,7 +550,7 @@ fn App.leave(mut a: App) {
 /// The page under what was left is to be seen again, as things are by now.
 fn App.come_back_to(mut a: App) {
     if a.top_place() is .Search { a.repage(.Search, false) }
-    if a.top_place() is .Home { a.home_shown(); a.repage(.Home, false) }
+    a.came_back()
 }
 
 /// Puts the player away, whatever of it is open.

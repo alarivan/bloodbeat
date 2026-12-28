@@ -157,6 +157,7 @@ fn sound_word(text: str) -> str {
             'ç' | 'ć' | 'č' => 'c'
             'ð' | 'ď' | 'đ' => 'd'
             'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => 'e'
+            'ё' => 'е'
             'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' | 'ı' => 'i'
             'ł' => 'l'
             'ñ' | 'ń' | 'ň' => 'n'
@@ -1172,13 +1173,13 @@ fn App.save(mut a: App, item: ToSave) {
         .Album(id) => {
             if saved { a.kept.albums.retain({ x => x.id != id }) }
             else if a.shelves.get_view(id) is .Some(s) {
-                to_front(mut a.kept.albums, bloodbeat.sources.Album { id: id.clone(), title: s.name.clone(), artist: s.by.clone(), artist_id: s.by_id.clone(), cover: s.cover.clone(), year: s.year })
+                to_front(mut a.kept.albums, bloodbeat.sources.Album { id: id.clone(), title: s.name.clone(), artist: s.by.clone(), artist_id: s.by_id.clone(), cover: s.cover.clone(), year: s.year, added: a.today })
             }
         }
         .Artist(id) => {
             if saved { a.kept.artists.retain({ x => x.id != id }) }
             else if a.shelves.get_view(id) is .Some(s) {
-                to_front(mut a.kept.artists, bloodbeat.sources.Artist { id: id.clone(), name: s.name.clone(), cover: s.cover.clone() })
+                to_front(mut a.kept.artists, bloodbeat.sources.Artist { id: id.clone(), name: s.name.clone(), cover: s.cover.clone(), added: a.today })
             }
         }
     }
