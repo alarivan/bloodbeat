@@ -176,7 +176,10 @@ fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
         // All that have it, where more than one does.
         if !others.is_empty() {
             let names: Vec<str> = [a.source_name(t.id)]
-            for o in others { names.push(o.says.clone()) }
+            for o in others {
+                let name = a.source_name(o.copy)
+                if !names.contains(name) { names.push(move name) }
+            }
             names.retain({ n => !n.is_empty() })
             from = std.text.join(names, " · ")
         }

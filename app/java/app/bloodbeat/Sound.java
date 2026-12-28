@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -46,7 +47,10 @@ final class Sound {
     private static final long CACHE_BYTES = 512L * 1024 * 1024;
     private static final String SOURCE = "source";
     private static volatile SimpleCache cache;
-    /** Which source each song's sound came from, by the song's id. */
+    /** By the key the sound is kept under: the source whose address was last given, and those past TorBox. */
+    private static final Map<String, String> tried = new ConcurrentHashMap<>();
+    private static final Set<String> passed = ConcurrentHashMap.newKeySet();
+    /** Which source each song's sound came from, by that key. */
     private static final Map<String, String> sources = new ConcurrentHashMap<>();
 
     private record Lease(Order.Stream stream, long until) {}
@@ -88,12 +92,34 @@ final class Sound {
         if (item.mediaId.startsWith("cast:")) return Podcasts.folder();
         SimpleCache kept = cache;
         if (!online(item) || kept == null) return "";
-        String name = sources.get(item.mediaId);
+        String key = item.localConfiguration.customCacheKey;
+        String name = sources.get(key);
         if (name == null) {
-            name = kept.getContentMetadata(item.mediaId).get(SOURCE, "");
-            if (!name.isEmpty()) sources.put(item.mediaId, name);
+            name = kept.getContentMetadata(key).get(SOURCE, "");
+            if (!name.isEmpty()) sources.put(key, name);
         }
         return name;
+    }
+
+    /**
+     * Whether this song, whose TorBox file would not play, is to be opened again without TorBox: once for each queue,
+     * with what was kept of that file dropped.
+     */
+    static boolean passTorbox(Context app, MediaItem item) {
+        if (!online(item)) return false;
+        String key = item.localConfiguration.customCacheKey;
+        if (!"torbox".equals(tried.get(key)) && !"TorBox".equals(from(item)) || !passed.add(key)) return false;
+        synchronized (addresses) {
+            addresses.remove(key);
+        }
+        sources.remove(key);
+        cache(app).removeResource(key);
+        return true;
+    }
+
+    /** A queue begun anew tries TorBox first again. */
+    static void forgetPassed() {
+        passed.clear();
     }
 
     /** NOW is told again when the source is first known, or another. */
@@ -126,12 +152,14 @@ final class Sound {
         // A sound from the net may carry no tags: a car has the album's name only from here.
         String record = song.optString("record");
         if (!record.isEmpty()) metadata.setAlbumTitle(record);
-        MediaItem item = new MediaItem.Builder().setUri(uri).setMediaId(id).setCustomCacheKey(id).setTag(song)
+        // What is kept of one source's sound is never played as another's.
+        String key = order.by().isEmpty() ? id : id + "\n" + order.by();
+        MediaItem item = new MediaItem.Builder().setUri(uri).setMediaId(id).setCustomCacheKey(key).setTag(song)
                 .setMediaMetadata(metadata.build()).build();
         DataSource.Factory cached = () -> new ResolvingDataSource(new CacheDataSource.Factory().setCache(cache(app))
-                .setUpstreamDataSourceFactory(() -> new Opening(app, order, id, uri))
+                .setUpstreamDataSourceFactory(() -> new Opening(app, order, key, uri))
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource(), spec -> {
-                    label(app, order, id);
+                    label(app, order, key);
                     return spec;
                 });
         return new ProgressiveMediaSource.Factory(cached).setLoadErrorHandlingPolicy(policy).createMediaSource(item);
@@ -182,9 +210,10 @@ final class Sound {
             if (old != null && old.until - System.nanoTime() > 0) return old.stream;
             addresses.remove(id);
         }
-        Order.Result result = order.resolve(Sound::ask);
+        Order.Result result = order.resolve(Sound::ask, passed.contains(id));
         Order.Stream stream = result.stream();
         if (stream == null) throw new Failure(result.offline(), true);
+        tried.put(id, stream.source());
         long holds = stream.holds();
         // An addon that says nothing may give an address good only once; others are trusted for a few minutes.
         if (holds == 0 && !stream.source().equals("eclipse")) holds = 300;

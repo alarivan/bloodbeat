@@ -9,7 +9,7 @@ import java.net.URL;
 import java.util.Map;
 
 /** The song and what can be asked for it. Nothing is asked until the player opens the song. */
-record Order(JSONObject song, JSONArray questions) {
+record Order(JSONObject song, JSONArray questions, String by) {
     /** {@code name} is the source's as people know it; {@code own} {@link Http#authority} of the addon that gave it. */
     record Stream(String url, Map<String, String> headers, String source, String name, long holds, String own) {}
     record Result(Stream stream, boolean offline) {}
@@ -20,15 +20,18 @@ record Order(JSONObject song, JSONArray questions) {
 
     static Order read(String line) throws JSONException {
         JSONObject order = new JSONObject(line);
-        return new Order(order.getJSONObject("song"), order.getJSONArray("ask"));
+        return new Order(order.getJSONObject("song"), order.getJSONArray("ask"), order.optString("by"));
     }
 
-    /** Offline when every question found no net: one source out of reach is not that. */
-    Result resolve(Ask ask) throws IOException {
+    /**
+     * Offline when every question found no net: one source out of reach is not that. {@code pastTorbox}: TorBox's file
+     * would not play, so the song's own source, asked after it, has its turn.
+     */
+    Result resolve(Ask ask, boolean pastTorbox) throws IOException {
         boolean offline = questions.length() > 0;
         for (int i = 0; i < questions.length(); i++) {
             JSONObject question = questions.optJSONObject(i);
-            if (question == null) continue;
+            if (question == null || pastTorbox && question.optString("source").equals("torbox")) continue;
             JSONObject answer = ask.answer(question);
             offline &= answer.optString("trouble").equals("offline");
             JSONObject found = answer.optJSONObject("found");

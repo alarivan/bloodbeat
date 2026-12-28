@@ -77,12 +77,18 @@ fn App.orders(a: App, id: str) -> str {
     if chosen is .None && (phone_id(id) || is_cast(id)) { return id.clone() }
     let song = if a.places.lookup(id) is .Some(i) { a.tracks.view_of()[i].clone() } else { bloodbeat.sources.Song { id: id.clone(), title: "", artist: "" } }
     let ask: Vec<bloodbeat.sources.Question> = []
-    if chosen is .Some(q) { ask.push(move q) } else {
+    let by = ""
+    if chosen is .Some(q) {
+        let of = if q.song is .Some(s) { s.id.clone() } else { "" }
+        let addon = if q.addon is .Some(x) { x.id.clone() } else { "" }
+        by = "${q.source}:$addon:$of"
+        ask.push(move q)
+    } else {
         for q in a.own_asks(song) { ask.push(q.clone()) }
         // A catalogue's song has no source of its own: there the first that has it plays. Another is never taken by itself.
         if catalogue_id(id) { for q in a.named_asks(song) { ask.push(q.clone()) } }
     }
-    std.json.encode(bloodbeat.sources.Order { song: move song, ask: move ask })
+    std.json.encode(bloodbeat.sources.Order { song: move song, ask: move ask, by: move by })
 }
 
 /// What the player is given for online songs of a queue it takes up again after the app ended, a line each. By what is

@@ -33,7 +33,10 @@ fn App.others(a: App, i: u64) -> Vec<Other> {
         if j == i || (a.song_keys[j] != a.song_keys[i] && (song.isrc.is_empty() || a.tracks[j].isrc != song.isrc)) { continue }
         let t = a.tracks.view_of()[j]
         let says = a.source_name(t.id)
-        if says.is_empty() || source_of(t.id) == own || out.any({ o => o.says == says }) || !same_song(song, t) { continue }
+        // A file that would not play may have a twin on the phone.
+        let twin = phone_id(t.id) && phone_id(song.id)
+        if twin { says = "another file" }
+        if says.is_empty() || (source_of(t.id) == own && !twin) || out.any({ o => o.says == says }) || !same_song(song, t) { continue }
         if phone_id(t.id) {
             to_front(mut out, Other { says: move says, copy: t.id.clone() })
         } else if a.for_source("stream", t.id) is .Some(q) && !(q.addon is .Some(x) && !x.plays && t.url.is_empty()) {
@@ -50,6 +53,8 @@ fn App.others(a: App, i: u64) -> Vec<Other> {
 
 /// What the card of the song that would not play offers: the way after the one that was just tried.
 fn App.next_way(a: App, id: str) -> Option<Other> {
+    // An episode is in its file and nowhere else; what another source had under its name would pass for it.
+    if is_cast(id) { return .None }
     let .Some(i) = a.places.lookup(id) else { return .None }
     let all = a.others(i)
     // A catalogue's song was asked for by its names already.
@@ -67,8 +72,8 @@ fn App.ways(a: App) -> Vec<Other> {
     all.retain({ o => !o.by_name })
     // Where another was chosen, the way back to the song's own.
     let id = a.tracks[song].id
-    if a.instead.contains(id) {
-        let own = a.source_name(id)
+    let own = a.source_name(id)
+    if a.instead.contains(id) && !own.is_empty() {
         all.retain({ o => o.says != own })
         to_front(mut all, Other { says: move own, copy: id.clone() })
     }
@@ -96,24 +101,17 @@ fn App.play_other(mut a: App, at: u64, move other: Other) {
     a.wishes.push(.Start(at))
 }
 
-/// A row of "Play from" was pressed.
+/// A row of "Play from" was pressed: what a tap on that row would queue plays, this song from the source pressed.
 fn App.play_from(mut a: App, k: u64) {
     let ways = a.ways()
     if k >= ways.len() { return }
     let other = ways[k].clone()
     let held = a.held
-    let p = a.pages.view_of()[a.pages.len() - 1]
-    let at = a.at
-    if held is .Some(h) && p.place is .Queue { at = a.at + h }
-    let songs: Vec<u64> = []
-    if held is .Some(h) && !(p.place is .Queue) {
-        for n in 0..p.songs.len() {
-            if n == h { at = songs.len() }
-            if p.songs[n] != GONE { songs.push(p.songs[n]) }
-        }
-    }
+    let queued = a.top_place() is .Queue
+    let searched = a.top_place() is .Search
     a.shut_now()
-    if !songs.is_empty() { a.start(songs, at) }
+    if held is .Some(h) && !queued { a.play_tap(h, searched) }
+    let at = if held is .Some(h) && queued { a.at + h } else { a.at }
     a.play_other(at, move other)
 }
 
@@ -123,9 +121,13 @@ fn App.play_offered(mut a: App) {
     let .Some(other) = u.other.clone() else { return }
     let id = u.song.clone()
     a.card.go(0.0, a.clock)
+    // Where the queue still has it, the one that stands first: the queue stays.
     let at = a.at
     if !(at < a.queue.len() && a.queue[at] == id) {
-        // It is not what the player stands at any more: it plays by itself.
+        at = a.queue.len()
+        for k in 0..a.queue.len() { if a.queue[k] == id { at = k; break } }
+    }
+    if at == a.queue.len() {
         let .Some(i) = a.places.lookup(id) else { return }
         a.start([i], 0)
         at = 0

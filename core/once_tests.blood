@@ -207,3 +207,57 @@ test "an artist's page under another writing of his name has his songs" {
     let a = holding([own(1, "Nightswimming", "R.E.M.", 250_000)])?
     assert a.songs_by("REM").len() == 1
 }
+
+fn order_of(a: App, id: str) -> bloodbeat.sources.Order fails { std.json.Bad } { std.json.decode<bloodbeat.sources.Order>(a.line_for(id))? }
+
+test "what the player keeps of a chosen source's sound is not another's" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Teardrop", "Massive Attack", 331_000), far("youtube:o", "Angel", "Massive Attack", 380_000)] }))
+    assert order_of(a, "youtube:t")?.by == ""
+    does(mut a, .Part(.Songs))
+    options(mut a, 1)
+    does(mut a, .Do(.From(0)))
+    assert order_of(a, "phone:1")?.by != ""
+}
+
+test "an episode that would not play is offered from nowhere" {
+    let a = casting("Show")?
+    a.kept.youtube = true
+    assert a.next_way("cast:Show/Ep 9") is .None
+}
+
+test "a song of Search played from another source plays alone" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000), own(2, "Teardrop Two", "Massive Attack", 200_000)])?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Teardrop", "Massive Attack", 331_000)] }))
+    does(mut a, .Do(.Search))
+    seek(mut a, "teardrop")
+    options(mut a, 0)
+    does(mut a, .Do(.From(0)))
+    assert a.queue == ["phone:1"]
+}
+
+test "the card's offer for a song the queue still holds does not end the queue" {
+    let a = holding(made(1, 3))?
+    let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true }))
+    does(mut a, .Part(.Songs))
+    does(mut a, .Song(0))
+    let first = a.queue[0].clone()
+    a.silent(first)
+    a.jump(1)
+    does(mut a, .Offered)
+    assert a.queue.len() == 3 && a.at == 0
+}
+
+test "another file of the phone is a way too, and no way is without a name" {
+    let a = holding([own(1, "Teardrop", "Massive Attack", 330_000), own(2, "Teardrop", "Massive Attack", 330_000)])?
+    a.tracks[1].record = a.tracks[0].record.clone()
+    let i = a.places.lookup("phone:1") ?? GONE
+    assert a.others(i).any({ o => o.copy == "phone:2" })
+    let b = holding([])?
+    let _ = b.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("deezer:7", "Angel", "Massive Attack", 380_000), far("youtube:a", "Angel", "Massive Attack", 380_000)] }))
+    b.go(.Saved)
+    does(mut b, .Song(0))
+    options(mut b, 0)
+    does(mut b, .Do(.From(0)))
+    assert b.ways().all({ o => !o.says.is_empty() })
+}

@@ -130,6 +130,7 @@ final class Playback {
     static void start(Context context, String[] songs, int at, String[] order) {
         if (player == null) make(context);
         unshuffled = order;
+        Sound.forgetPassed();
         player.setMediaSources(items(songs), at, 0);
         repeatFor(player.getCurrentMediaItem().mediaId);
         player.prepare();
@@ -270,10 +271,14 @@ final class Playback {
      * tries it again.
      */
     private static void failed(PlaybackException error) {
-        Throwable cause = error.getCause();
-        while (cause != null && !(cause instanceof Sound.Changed)) cause = cause.getCause();
-        // Only the address was old: the same song again.
-        if (cause != null) {
+        boolean changed = false, offline = false;
+        for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause()) {
+            changed |= cause instanceof Sound.Changed;
+            offline |= cause instanceof Sound.Failure f && f.offline;
+        }
+        // Only the address was old: the same song again. Or TorBox's file would not play: the song's own source is next,
+        // by itself, which is the order he gave.
+        if (changed || !offline && Sound.passTorbox(app, player.getCurrentMediaItem())) {
             player.prepare();
             return;
         }

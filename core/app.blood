@@ -1475,6 +1475,28 @@ fn App.reverse(mut a: App, u: Undo) {
     }
 }
 
+/// Song `i` of the page on top was tapped: what that row plays is queued and starts. `searched`: it is a page of Search.
+fn App.play_tap(mut a: App, i: u64, searched: bool) {
+    let all = a.pages[a.pages.len() - 1].songs.view_of()
+    if i >= all.len() || all[i] == GONE { return }
+    // A found song plays alone, and so does an episode.
+    if searched || is_cast(a.tracks[all[i]].id) {
+        let song = all[i]
+        a.start([song], 0)
+        if searched { a.played_from_search(song) }
+    } else {
+        // On Home only the rest of its catalog follows.
+        let run: (u64, u64) = (0, all.len())
+        for r in a.pages[a.pages.len() - 1].runs { if r.0 <= i && i < r.1 { run = r } }
+        // The songs that are gone are passed over.
+        let from: u64 = 0
+        for j in run.0..i { if all[j] != GONE { from += 1 } }
+        // Library has episodes after its songs.
+        let queue = [x for x in all[run.0..run.1] if x != GONE && !is_cast(a.tracks[x].id)]
+        a.start(queue, from)
+    }
+}
+
 impl ui.App<Msg> for App {
     fn draw(a: App, mut v: ui.View<Msg>) { screen(a, mut v) }
 
@@ -1483,27 +1505,11 @@ impl ui.App<Msg> for App {
         let searched = a.top_place() is .Search
         match msg {
             .Song(i) => {
-                if a.open() { a.shut() } else if a.settling() { return } else {
+                if a.open() { a.shut() } else if a.settling() { return } else if a.top_place() is .Queue {
                     let all = a.pages[a.pages.len() - 1].songs.view_of()
                     if i >= all.len() || all[i] == GONE { return }
-                    if a.top_place() is .Queue { return a.queue_tap(i) }
-                    // A found song plays alone, and so does an episode.
-                    if searched || is_cast(a.tracks[all[i]].id) {
-                        let song = all[i]
-                        a.start([song], 0)
-                        if searched { a.played_from_search(song) }
-                    } else {
-                        // On Home only the rest of its catalog follows.
-                        let run: (u64, u64) = (0, all.len())
-                        for r in a.pages[a.pages.len() - 1].runs { if r.0 <= i && i < r.1 { run = r } }
-                        // The songs that are gone are passed over.
-                        let from: u64 = 0
-                        for j in run.0..i { if all[j] != GONE { from += 1 } }
-                        // Library has episodes after its songs.
-                        let queue = [x for x in all[run.0..run.1] if x != GONE && !is_cast(a.tracks[x].id)]
-                        a.start(queue, from)
-                    }
-                }
+                    return a.queue_tap(i)
+                } else { a.play_tap(i, searched) }
             }
             .More(i) => if !a.settling() { a.options(i) }
             .Tile(i) => {

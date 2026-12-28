@@ -189,6 +189,8 @@ pub struct Answer {
 pub struct Order {
     pub song: Song
     pub ask: Vec<Question>
+    /// Which source was chosen for it, empty where none was: the player keeps that one's address and sound apart.
+    pub by: str = ""
 }
 
 /// `text` as it stands in an address: everything but letters, digits and `-._~` in percents.
