@@ -151,7 +151,7 @@ fn App.play_offered(mut a: App) {
 /// so this is only said, once.
 fn App.has_copy(a: App, at: u64, songs: [u64]) -> bool {
     for e in a.kept.lists[at].songs {
-        let j = a.find(e.clone())
+        let j = a.find(e)
         if j == GONE { continue }
         for i in songs {
             if i != GONE && a.tracks[i].id != e.id && same_song(a.tracks.view_of()[i], a.tracks.view_of()[j]) { return true }
