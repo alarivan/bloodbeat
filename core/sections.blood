@@ -250,7 +250,6 @@ fn App.library_rows(a: App, mut p: Page) {
     let all = a.part == .All
     // Said over what was read last: none of it plays.
     let gone = all && a.reading == .Gone
-    if gone { a.nothing(mut p) }
     let them: Vec<Tile> = []
     if all || a.part == .Lists { for t in a.own_lists() { them.push(t) } }
     if all || a.part == .Albums { for t in a.own_albums(mut p) { them.push(t) } }
@@ -262,6 +261,10 @@ fn App.library_rows(a: App, mut p: Page) {
     let ordered: Vec<Tile> = []
     if (all || a.part == .Lists) && !a.kept.songs.is_empty() { ordered.push(.Saved) }
     for t in a.ordered(p, them) { ordered.push(t) }
+    // A list's first row holds half the padding over its cover; a cover reaches the top of its row. A page with nothing
+    // stands on the foot.
+    if !ordered.is_empty() { p.rows.push(.Over((if a.kept.covers { GAP } else { GAP - (ROW - COVER) / 2.0 }).to_u64())) }
+    if gone { a.nothing(mut p) }
     if ordered.is_empty() {
         if !gone { a.nothing(mut p) }
         p.rows.push(.Make)
@@ -572,7 +575,12 @@ fn App.talls(a: App, p: Page) -> Vec<f32> {
     let out = a.unrolled(p)
     let n = out.len()
     // A page at its end stands a whole `GAP` clear of what is under it. A row still on its way is left as it is.
-    if n > 0 && !of_song(p.place) && out[n - 1] == a.tall(p, p.rows[n - 1]) { out[n - 1] += std.num.max<f32>(GAP - under(p.rows[n - 1]), 0.0) }
+    if n > 0 && !of_song(p.place) && out[n - 1] == a.tall(p, p.rows[n - 1]) {
+        let r = p.rows[n - 1]
+        // A part's low row holds half the gap under its name, a higher one more than the whole.
+        let kept = if r is .Sect(_) && out[n - 1] == SECT { (ROW - COVER) / 2.0 } else { under(r) }
+        out[n - 1] += std.num.max<f32>(GAP - kept, 0.0)
+    }
     out
 }
 
@@ -671,7 +679,9 @@ fn sect_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
         // The name goes before what is only a hint of the rest.
         let name = std.num.min<f32>(v.measure_text(s.name, ui.Font.sized(size, ui.FACE_BOLD)) + 1.0, std.num.max<f32>(room - many - pictures - PAD, 0.0))
         let rest = std.num.max<f32>(room - name - many - PAD, 0.0)
-        let pad = ui.Insets { left: if hand { 8.0 } else { left }, top: 0.0, right: if hand { SIDES } else { 8.0 }, bottom: 0.0 }
+        // The arrow's ink, not its place, stands `GAP` from the edge.
+        let out = GAP - (arrow - ICON_ROW) / 2.0 - ink_in(.Down) * ICON_ROW / 24.0
+        let pad = ui.Insets { left: if hand { out } else { left }, top: 0.0, right: if hand { SIDES } else { out }, bottom: 0.0 }
         v.row("mark", ui.Box { h: .Fixed(h), align: .Center, pad }) { mut v =>
             if hand {
                 v.col("arrow", ui.Box { w: .Fixed(arrow), align: .Center }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
@@ -703,11 +713,15 @@ fn sect_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
         }
         v.decorative()
         let how = if to { "open" } else { "folded" }
-        v.button_box("press", if s.many.is_empty() { "${s.name}, $how" } else if s.dir { "${s.name}, ${s.many} episode${if s.many == "1" { "" } else { "s" }}, $how" } else { "${s.name}, ${s.many}, $how" }, .Fill, .Fixed(h), look.press, .Sect(i))
-        if to { v.describe(ui.EXPANDED, "") }
+        // What is pressed is never under 44: out of a low row it reaches up, over what takes no press there.
+        let pressed = std.num.max<f32>(h, KEY)
+        v.col("over", ui.Box { h: .Fixed(h), justify: .End }) { mut v =>
+            v.button_box("press", if s.many.is_empty() { "${s.name}, $how" } else if s.dir { "${s.name}, ${s.many} episode${if s.many == "1" { "" } else { "s" }}, $how" } else { "${s.name}, ${s.many}, $how" }, .Fill, .Fixed(pressed), look.press, .Sect(i))
+            if to { v.describe(ui.EXPANDED, "") }
+        }
         if to && s.to is .Some(msg) {
             let after = if hand { end + left - SIDES + sign + name + many + 8.0 } else { 0.0 }
-            v.row("all", ui.Box { h: .Fixed(h), align: .Center, justify: a.far(), pad: ui.Insets { left: after, top: 0.0, right: if hand { 0.0 } else { end + 4.0 }, bottom: 0.0 } }) { mut v =>
+            v.row("all", ui.Box { h: .Fixed(h), align: .End, justify: a.far(), pad: ui.Insets { left: after, top: 0.0, right: if hand { 0.0 } else { end + 4.0 }, bottom: 0.0 } }) { mut v =>
                 v.stack("all", ui.Box { w: .Fixed(END_KEY), h: .Fixed(KEY) }) { mut v =>
                     linked(mut v, "All", END_KEY, KEY, !hand, look)
                     v.button_box("press", "All of ${s.name}", .Fixed(END_KEY), .Fixed(KEY), look.press, msg)
@@ -803,12 +817,16 @@ fn order_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
     }
 }
 
+fn App.piece_width(a: App, p: Page) -> f32 {
+    let n = std.num.max<u64>(p.pieces.len(), 1).to_f32()
+    std.num.max<f32>(a.width - 2.0 * CARD_SIDE, 0.0) / n
+}
+
 /// The parts of an artist, over what can be done with the page; the one that shows has a light ground. What is pressed is
 /// drawn by `foot_keys`, reaching up over the page.
 fn pieces_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
-    let n = std.num.max<u64>(p.pieces.len(), 1).to_f32()
-    let wide = std.num.max<f32>(a.width - 2.0 * CARD_SIDE + 8.0, 0.0) / n
-    v.row("pieces", ui.Box { h: .Fixed(PIECES), pad: ui.Insets.xy(CARD_SIDE - 4.0, 0.0) }) { mut v =>
+    let wide = a.piece_width(p)
+    v.row("pieces", ui.Box { h: .Fixed(PIECES), pad: ui.Insets.xy(CARD_SIDE, 0.0) }) { mut v =>
         for k in 0..p.pieces.len() {
             let piece = p.pieces[a.nth(k, p.pieces.len())]
             let on = piece == p.piece

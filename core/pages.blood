@@ -20,6 +20,8 @@ pub enum Part { All, Lists, Albums, Artists, Songs, Podcasts }
 enum Row {
     /// The page's name.
     Title
+    /// Room this high over Library's first thing, so that the padding is seen under the status bar.
+    Over(u64)
     /// Of Library as a list: one thing, at this place in `Page.tiles`.
     Item(u64)
     /// Of Home's grid: two cards from this place in `Page.tiles`.
@@ -318,6 +320,7 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
     match r {
         // The status bar is over it, too.
         .Title => a.top + TITLE
+        .Over(h) => h.to_f32()
         .Head => a.head_tall(p.place)
         .About(tall) => tall.to_f32()
         .Song(_) | .Recent { .. } | .Hit(_) => ROW
@@ -326,14 +329,24 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Cards(_) => CARD_H + GAP
         .Make => KEY + PAD
         .Apart => 2.0 * PAD
-        .Sect(i) => if p.sects[i].deep > 0 { SECT_IN } else { SECT }
+        .Sect(i) => {
+            let s = p.sects.view_of()[i]
+            if s.deep > 0 { SECT_IN } else if s.at == 0 { KEY } else {
+                // A folded head without an artist line is too short to lend 20 dp and still fit its fold target.
+                match p.rows[s.at - 1] {
+                    .Title => SECT
+                    .Head => if a.head_by(p.place).is_empty() { KEY } else { SECT }
+                    _ => KEY
+                }
+            }
+        }
         .Rail(i) => p.sects[i].wide + RAIL
         .Word => if p.place is .Search { WORD } else { SECT }
         .More(_) | .Longer(_) => KEY
         .Order => ROW
         // Home's words take up to three lines.
-        .Says => if p.place is .Home { 60.0 } else { ROW }
-        .Wait | .Empty | .Unreached(_) => ROW
+        .Says | .Unreached(_) => if p.place is .Home { 60.0 } else { ROW }
+        .Wait | .Empty => ROW
         .Press | .Find | .Again(_) => KEY + PAD
         .Set(_) | .Pick(_) => ITEM
     }

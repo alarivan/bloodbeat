@@ -328,8 +328,8 @@ fn card_row(a: App, mut v: ui.View<Msg>, r: u64, c: Card, look: Look) {
                 }
                 _ => match c.end {
                     .None => {}
-                    .Dots(i) => dots(mut v, i, c.name, look)
-                    .Cross(at) => sign_button(mut v, "cross", .Wipe, END_KEY, ROW, ICON_ROW, look.ink.soft, .Unrecent(at), "Remove ${c.name} from Recent", look)
+                    .Dots(i) => dots(a, mut v, i, c.name, true, look)
+                    .Cross(at) => nudged(mut v, "cross", .Wipe, END_KEY, ROW, ICON_ROW, look.ink.soft, edge_nudge(.Wipe, ICON_ROW, END_KEY, !a.kept.left), .Unrecent(at), "Remove ${c.name} from Recent", look)
                 }
             }
         }
@@ -370,7 +370,7 @@ fn found_thing(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: Look)
 /// The small word over Recent's rows, or over an artist's albums that are one's own.
 fn word_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
     let (says, size, rgb): (str, f32, u32) = if p.place is .Search { ("Recent", T_SMALL, look.ink.soft) } else { ("Albums of yours", T_PART, WHITE) }
-    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, .Word)), align: .End, justify: a.near(), pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 6.0 }, style: look.row }) { mut v =>
+    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, .Word)), align: .End, justify: a.near(), pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: if p.place is .Search { 6.0 } else { 1.0 } }, style: look.row }) { mut v =>
         let w = if p.place is .Search { v.measure_text(says, ui.Font.sized(size, ui.FACE_MEDIUM)) + 1.0 } else { std.num.max<f32>(a.width - 2.0 * SIDES, 0.0) }
         line(mut v, "name", says, w, size + 6.0, rgb, size, if p.place is .Search { ui.FACE_MEDIUM } else { ui.FACE_BOLD })
     }

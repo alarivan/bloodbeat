@@ -1,0 +1,99 @@
+namespace bloodbeat.core
+
+/// Forty songs, the library's songs in view, one of them playing.
+fn long_list() -> App fails { std.json.Bad } {
+    let a = holding(made(1, 40))?
+    does(mut a, .Part(.Songs))
+    player_at(mut a, "phone:0", 0)
+    later(mut a, 400)
+    a
+}
+
+test "the list runs on behind the foot down to the screen's edge" {
+    let a = long_list()?
+    let _ = a.scroll_page(0.0 - 1.0e7)
+    let p = a.pages.view_of()[top(a)]
+    let drawn = a.drawn(p)
+    assert drawn.end > p.list.shown().end
+    // The last row drawn reaches the screen's edge, and no row past it is drawn.
+    assert row_top(a, drawn.end - 1) < a.height && row_top(a, drawn.end - 1) + p.talls[drawn.end - 1] >= a.height
+}
+
+test "a list at its end stops over the foot as before, with nothing left behind it" {
+    let a = long_list()?
+    let _ = a.scroll_page(1.0e7)
+    let p = a.pages.view_of()[top(a)]
+    let last = p.rows.len() - 1
+    assert (row_top(a, last) + p.talls[last] - a.above(p.place) - a.room(p.place)).abs() < 0.1
+    assert a.drawn(p).end == p.rows.len()
+}
+
+test "what is seen through the foot is not pressed, held or carried" {
+    let a = long_list()?
+    let _ = a.scroll_page(0.0 - 1.0e7)
+    let y = a.above(.Library) + a.room(.Library) + 6.0
+    assert a.row_at(y) is .None && a.song_at(y) is .None && a.gripped(y) is .None
+    let _ = a.down(y)
+    assert !(a.finger is .On { .. }) && !(a.finger is .Holds { .. })
+}
+
+/// What is pressed of a part's name is 44, up from the lower edge of its row: what reaches out of it must take no press.
+fn pressed_within(a: App) -> bool {
+    let p = a.pages.view_of()[top(a)]
+    for r in 0..p.rows.len() {
+        if p.rows[r] is .Sect(_) && p.talls[r] < KEY && (r == 0 || !(p.rows[r - 1] is .Title | .Head)) { return false }
+    }
+    true
+}
+
+test "a part's name takes no press from the song, the setting or the name over it" {
+    let a = holding(made(2, 3))?
+    does(mut a, .Do(.Settings))
+    assert pressed_within(a)
+    folds(mut a, "Music from")
+    assert pressed_within(a)
+    a.go(.Album("al0"))
+    let p = a.pages.view_of()[top(a)]
+    // Right under a head the name keeps its one padding.
+    assert pressed_within(a) && p.rows[1] is .Sect(_) && p.talls[1] == SECT
+}
+
+test "a page that ends in a folded part stops a full gap over the foot" {
+    let a = holding(made(2, 3))?
+    a.go(.Album("al0"))
+    folds(mut a, "Songs")
+    let p = a.pages.view_of()[top(a)]
+    let last = p.rows.len() - 1
+    // Its row holds half the gap under its name; the other half is added.
+    assert p.rows[last] is .Sect(_) && p.talls[last] == SECT + GAP / 2.0
+}
+
+test "Library's first thing stands a gap under the status bar, and the room scrolls away with it" {
+    let a = holding(made(2, 1))?
+    let p = a.pages.view_of()[top(a)]
+    assert a.above(.Library) == a.top && p.rows[0] == Row.Over(6) && p.rows[1] is .Item(_)
+    a.kept.covers = true
+    a.lay()
+    let q = a.pages.view_of()[top(a)]
+    assert q.rows[0] == Row.Over(12) && q.rows[1] is .Tiles { .. }
+}
+
+test "a part after a spacer or at the start keeps its full target within its row" {
+    let a = holding(made(1, 1))?
+    let p = Page {
+        place: .Home, list: empty_list(), rows: [.Sect(0), .Apart, .Sect(1)],
+        sects: [Sect { id: "first", name: "First" }, Sect { id: "next", name: "Next", at: 2 }],
+    }
+    assert a.tall(p, p.rows[0]) == KEY && a.tall(p, p.rows[2]) == KEY
+}
+
+test "a folded playlist without an artist line does not lend its fold target to Songs" {
+    let a = holding(made(1, 5))?
+    with_list(mut a, [0, 1, 2, 3, 4])
+    open_list(mut a, 0)
+    a.fit(320.0, 350.0, 0.0, 20.0)
+    does(mut a, .Picture)
+    later(mut a, 400)
+    let p = a.pages.view_of()[top(a)]
+    assert p.rows[1] is .Sect(_) && p.talls[1] == KEY
+}

@@ -115,8 +115,8 @@ fn App.act_at(a: App, x: f32, y: f32) -> Option<Act> {
     let total = 4.0 * acts.len().saturating_sub(1).to_f32()
     for w in wide { total += w }
     // As `near` has it: the row begins away from the thumb where it does not fill the width.
-    let left: f32 = CARD_SIDE - 4.0
-    if a.kept.left { left = a.width - left - total }
+    let left: f32 = 0.0
+    if a.kept.left { left = a.width - total }
     for k in 0..acts.len() {
         if x >= left && x < left + wide[k] {
             let off = p.songs.is_empty() && (acts[k] == .Shuffle || acts[k] == .Play)
@@ -144,15 +144,17 @@ fn App.press_up(mut a: App, did: bool) {
 fn acts_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look, lit: u32) {
     let (acts, wide) = a.act_keys(p)
     let none = p.songs.is_empty()
-    v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, justify: a.near(), pad: ui.Insets.xy(CARD_SIDE - 4.0, 0.0) }) { mut v =>
+    v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, justify: a.near() }) { mut v =>
         for k in 0..acts.len() {
             let act = acts[k]
             let off = none && (act == .Shuffle || act == .Play)
+            // What stands at an end of the row is seen `GAP` from the screen's edge: -1 the left end, 1 the right.
+            let end: i64 = if k == 0 && (k + 1 < acts.len() || !a.kept.left) { -1 } else if k + 1 == acts.len() { 1 } else { 0 }
             match act {
-                .Play => play_key(a, mut v, wide[k], if off { .Some(look.ink.faint) } else { .None }, lit)
+                .Play => play_key(a, mut v, wide[k], end, if off { .Some(look.ink.faint) } else { .None }, lit)
                 .Shuffle => shuffle_key(a, mut v, wide[k], if off { look.ink.faint } else { WHITE }, look)
                 .Save | .Saved => save_key(a, mut v, wide[k], act, lit)
-                _ => plain_key(a, mut v, wide[k], act)
+                _ => plain_key(a, mut v, wide[k], end, act)
             }
             v.decorative()
         }
@@ -164,10 +166,12 @@ fn word_in(mut v: ui.View<Msg>, name: str, w: f32, size: f32, face: u8, rgb: u32
     v.text_box("says", name, .Fixed(w), .Fixed(L_SUB * 1.25), style)
 }
 
-fn plain_key(a: App, mut v: ui.View<Msg>, w: f32, act: Act) {
+fn plain_key(a: App, mut v: ui.View<Msg>, w: f32, end: i64, act: Act) {
     let (name, sign) = said(act)
     let s = a.posed(act)
-    v.row(name, ui.Box { w: .Fixed(w), h: .Fixed(ACTS), gap: PAD - 1.0, align: .Center, justify: .Center }) { mut v =>
+    let pad = ui.Insets { left: if end < 0 { GAP - ink_in(sign) * ICON_BTN / 24.0 } else { 0.0 }, top: 0.0, right: if end > 0 { GAP } else { 0.0 }, bottom: 0.0 }
+    let justify: ui.Justify = if end < 0 { .Start } else if end > 0 { .End } else { .Center }
+    v.row(name, ui.Box { w: .Fixed(w), h: .Fixed(ACTS), gap: PAD - 1.0, align: .Center, justify, pad }) { mut v =>
         sign_in(mut v, sign, ICON_BTN * s, WHITE)
         let wide = v.measure_text(name, ui.Font.sized(T_SMALL * s, ui.FACE_MEDIUM)) + 1.0
         word_in(mut v, name, wide, T_SMALL * s, ui.FACE_MEDIUM, WHITE)
@@ -298,7 +302,7 @@ const RIGHT_PAUSE: [f32; 8] = [14.5, 4.5, 17.5, 4.5, 17.5, 19.5, 14.5, 19.5]
 
 /// Play or Pause: the sign alone, white, in a border and a finer outline which take the page's colour while its songs are
 /// the queue's.
-fn play_key(a: App, mut v: ui.View<Msg>, w: f32, off: Option<u32>, lit: u32) {
+fn play_key(a: App, mut v: ui.View<Msg>, w: f32, end: i64, off: Option<u32>, lit: u32) {
     let sounds = a.moves.sounds
     let t = a.part(a.moves.sounded, 230)
     let ease = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
@@ -315,8 +319,10 @@ fn play_key(a: App, mut v: ui.View<Msg>, w: f32, off: Option<u32>, lit: u32) {
         if q < 1.0 { d = over(q, 1.0, 7.0, 0.5, 4.0) }
     }
     let run = a.part(a.moves.sounded, 340)
+    // At an end of the row, its outline at rest is `GAP` from the screen's edge.
+    let half_out: f32 = 30.0
     v.canvas("Play", ui.Size { w, h: ACTS }) { mut c, _time =>
-        let cx = w / 2.0
+        let cx = if end < 0 { GAP + half_out } else if end > 0 { w - GAP - half_out } else { w / 2.0 }
         let cy = ACTS / 2.0
         let pen = ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.from_rgb(lines, 1.0), caps: ui.CAP_ROUND }
         round_box(mut c, cx - 25.0, cy - 14.0, 50.0, 28.0, 4.0, 1.0, pen)

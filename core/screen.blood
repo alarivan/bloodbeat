@@ -72,7 +72,9 @@ fn screen(a: App, mut v: ui.View<Msg>) {
         if up < 1.0 {
             let fall = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(look.ink.top, 1.0), to: ui.Color.from_rgb(look.ink.ground, 1.0), vertical: true }) })
             v.rect("fall", ui.Box { h: .Fixed(a.height * 0.62), style: fall })
-            v.col("body", ui.Box { h: .Fixed(a.above(p.place) + a.room(p.place)), pad: ui.Insets { left: 0.0, top: a.above(p.place), right: 0.0, bottom: 0.0 } }) { mut v => rows_of(a, mut v, p, a.room(p.place), look) }
+            v.col("body", ui.Box { h: .Fixed(a.above(p.place) + a.reaches(p.place)), pad: ui.Insets { left: 0.0, top: a.above(p.place), right: 0.0, bottom: 0.0 } }) { mut v => rows_of(a, mut v, p, a.reaches(p.place), look) }
+            // What is seen of a row under the page's room, through the foot or in the strip it reaches up over, is not pressed.
+            v.col("behind", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: a.above(p.place) + a.room(p.place), right: 0.0, bottom: 0.0 } }) { mut v => blocks(mut v) }
             // The clock and the battery stand on the picture of a head, but no letters go under them: once the page has moved
             // on, its own colour stands there, with a soft edge.
             let top = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0, veil(0.5)), to: ui.Color.from_rgb(0, 0.0), vertical: true }) })
@@ -136,6 +138,24 @@ fn App.strip(a: App, p: Page) -> f32 {
     std.num.clamp<f32>((ui.engine.points(p.list.offset()) - first + a.top) / ramp + 1.0, 0.0, 1.0)
 }
 
+/// How far down from where a page's rows begin they are drawn: to the screen's edge, where the foot lets them be seen. The
+/// room over the foot stays what the page scrolls in and what is pressed.
+fn App.reaches(a: App, place: Place) -> f32 {
+    if of_song(place) { return a.room(place) }
+    std.num.max<f32>(a.height - a.above(place) - if a.aside(place) { a.bottom } else { 0.0 }, a.room(place))
+}
+
+/// The rows of `p` that are drawn: those its list has in view, and those seen through the foot under it.
+fn App.drawn(a: App, p: Page) -> ui.ListAt {
+    let at = p.list.shown()
+    if of_song(p.place) { return at }
+    let below = a.reaches(p.place) - a.page_gap(p)
+    let y = at.top
+    let end = at.anchor
+    while end < p.talls.len() && y < below { y += p.talls[end]; end += 1 }
+    ui.ListAt { end: std.num.max<u64>(end, at.end), ..at }
+}
+
 /// A page's rows in the `room` they have.
 fn rows_of(a: App, mut v: ui.View<Msg>, p: Page, room: f32, look: Look) {
     let gap = a.page_gap(p)
@@ -143,14 +163,27 @@ fn rows_of(a: App, mut v: ui.View<Msg>, p: Page, room: f32, look: Look) {
     let clip = v.style(ui.Style { bg: .Some(ui.Color.clear()), clip_children: true })
     v.stack("list", ui.Box { h: .Fixed(room) }) { mut v =>
         v.col("still", ui.Box { pad: ui.Insets { left: 0.0, top: gap, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.list("rows", ui.Box { h: .Fixed(room - gap) }, p.list.shown()) { mut v =>
-                let at = p.list.shown()
-                for r in at.first..at.end {
-                    // A row on its way is cut at what is out of it.
-                    if p.talls[r] < a.tall(p, p.rows[r]) {
-                        v.stack_at("cut", r, ui.Box { h: .Fixed(p.talls[r]), style: clip }) { mut v => row_of(a, mut v, p, r, phones, look) }
-                    } else { row_of(a, mut v, p, r, phones, look) }
+            let at = a.drawn(p)
+            let high = room - gap
+            let seen = if of_song(p.place) { high } else { a.room(p.place) - gap }
+            let first = at.anchor
+            let y = at.top
+            while first < at.end && y + p.talls[first] <= seen { y += p.talls[first]; first += 1 }
+            if seen > 0.0 {
+                // Leave out a hidden header even when its button would reach up into the visible list.
+                let end = first + if first < at.end && y < seen { 1 } else { 0 }
+                v.list("rows", ui.Box { h: .Fixed(seen), style: clip }, ui.ListAt { end, ..at }) { mut v =>
+                    list_rows(a, mut v, p, at.first, end, phones, clip, look)
                 }
+            }
+            if high > seen && first < at.end {
+                // Repeat only the crossing row and what lies below it. This list paints, but has no input or semantics.
+                let tail = ui.ListAt { first, anchor: first, top: y - seen, ..at }
+                v.list("through foot", ui.Box { h: .Fixed(high - seen), style: clip }, tail) { mut v =>
+                    list_rows(a, mut v, p, first, at.end, phones, clip, look)
+                }
+                v.describe(ui.DISABLED, "")
+                v.decorative()
             }
         }
         // The carried song, over the others.
@@ -160,6 +193,15 @@ fn rows_of(a: App, mut v: ui.View<Msg>, p: Page, room: f32, look: Look) {
                 v.col("carried", ui.Box { pad: ui.Insets { left: 0.0, top: a.float_top() - a.above(p.place), right: 0.0, bottom: 0.0 } }) { mut v => song_row(a, mut v, p, r, i, phones, look) }
             }
         }
+    }
+}
+
+fn list_rows(a: App, mut v: ui.View<Msg>, p: Page, first: u64, end: u64, phones: bool, clip: ui.StyleId, look: Look) {
+    for r in first..end {
+        // A row on its way is cut at what is out of it.
+        if p.talls[r] < a.tall(p, p.rows[r]) {
+            v.stack_at("cut", r, ui.Box { h: .Fixed(p.talls[r]), style: clip }) { mut v => row_of(a, mut v, p, r, phones, look) }
+        } else { row_of(a, mut v, p, r, phones, look) }
     }
 }
 
@@ -189,7 +231,7 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Rail(i) => rail_row(a, mut v, p, r, i, look)
         .Song(i) => track_row(a, mut v, p, r, i, phones, look)
         .Empty => says_row(a, mut v, p, r, a.cast_says(), look)
-        .About(_) => about_row(a, mut v, p, r, look)
+        .About(tall) => about_row(a, mut v, p, r, tall.to_f32(), look)
         .Tiles { at, across } => tile_row(a, mut v, p, r, at, across, look)
         .Squares(across) => squares_row(a, mut v, p, r, across, look)
         .Word => word_row(a, mut v, p, r, look)
@@ -207,7 +249,7 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Recent { at, song } => recent_row(a, mut v, r, at, song, look)
         .Item(k) => item_row(a, mut v, p, r, k, look)
         .Cards(at) => cards_row(a, mut v, p, r, at, look)
-        .Apart => v.row_ix(r, ui.Box { h: .Fixed(p.talls[r]), style: look.row }) { _v => }
+        .Apart | .Over(_) => v.row_ix(r, ui.Box { h: .Fixed(p.talls[r]), style: look.row }) { _v => }
         .Make => button_row(a, mut v, p, r, "New playlist", .Plus, .Do(.New), false, look)
         .Pick(_) => {}
     }
@@ -263,8 +305,11 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                 for k in 0..2 { v.col_ix(k, ui.Box { pad: ui.Insets { left: 0.0, top: high * 0.4, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("fade", ui.Box { h: .Fixed(high * 0.6), style: fade }) } }
             }
         } else if open > 0.0 {
-            let side = art - 14.0
-            v.col("art", ui.Box { h: .Fixed((a.top + art) * open), align: .Center, pad: ui.Insets { left: 0.0, top: a.top + 7.0, right: 0.0, bottom: 0.0 }, style: fades }) { mut v =>
+            // Under the status bar and over its names `GAP` is seen: the name's capitals begin 15 under where the
+            // picture's room ends.
+            let side = art + 15.0 - 2.0 * GAP
+            // The box clips: it is as high as where the picture ends, `GAP` under the status bar and `side` under that.
+            v.col("art", ui.Box { h: .Fixed((a.top + GAP + side) * open), align: .Center, pad: ui.Insets { left: 0.0, top: a.top + GAP, right: 0.0, bottom: 0.0 }, style: fades }) { mut v =>
                 v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v =>
                     if p.place is .List(_) { covers(a, mut v, .Tile, all, side, look) } else {
                         // One whose cover has not come yet is blank, not a playlist.
@@ -273,14 +318,16 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                 }
             }
         }
-        let by = a.head_by(p.place)
+        let by = owned_head_by(a, p.place)
+        let has_by = !by.is_empty()
+        let reach = if r + 1 < p.rows.len() && p.rows[r + 1] is .Sect(_) { std.num.max<f32>(KEY - a.tall(p, p.rows[r + 1]), 0.0) } else { 0.0 }
         // The height the names take, where the small picture and the arrow stand in the middle of.
-        let names = if opens { (if artist { L_ARTIST } else { L_HEAD * cut_lines(two) }) + (if by.is_empty() { 0.0 } else { L_SUB + 4.0 }) + L_SUB } else { L_NAME + 2.0 + L_SUB + if by.is_empty() { 0.0 } else { L_SUB } }
+        let names = if opens { (if artist { L_ARTIST } else { L_HEAD * cut_lines(two) }) + (if has_by { L_SUB + 4.0 } else { 0.0 }) + L_SUB } else { L_NAME + 2.0 + L_SUB + if has_by { L_SUB } else { 0.0 } }
         let mid = std.num.max<f32>(names, SMALL_ART)
-        v.col("words", ui.Box { h: .Fill, justify: .End, pad: a.sided(SIDES, 0.0, 0.0, if opens { 8.0 } else { 6.0 }) }) { mut v =>
+        v.col("words", ui.Box { h: .Fill, justify: .End, pad: a.sided(SIDES, 0.0, 0.0, GAP - 7.0) }) { mut v =>
             v.row("line", ui.Box { h: .Fixed(mid), align: .Center }) { mut v =>
-                for k in 0..5 {
-                    match a.nth(k, 5) {
+                for k in 0..4 {
+                    match a.nth(k, 4) {
                         0 => if lead > 0.0 {
                             let comes = v.style(ui.Style { opacity: 1.0 - open, clip_children: true })
                             v.row("small", ui.Box { w: .Fixed(lead), h: .Fixed(SMALL_ART), justify: a.near(), style: comes }) { mut v =>
@@ -294,27 +341,32 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                                 line(mut v, "name", cut[0], wide, L_HEAD, WHITE, T_HEAD, ui.FACE_BOLD)
                                 if two { line(mut v, "rest", std.text.join(cut.slice(1, cut.len()), " "), wide, L_HEAD, WHITE, T_HEAD, ui.FACE_BOLD) }
                             }
-                            if !by.is_empty() {
+                            if has_by {
                                 v.stack("by", ui.Box { h: .Fixed(if opens { L_SUB + 4.0 } else { L_SUB }) }) { mut v => line(mut v, "name", by, wide, L_SUB + 2.0, WHITE, if opens { T_NAME } else { T_SUB }, ui.FACE_MEDIUM) }
                             }
                             line(mut v, "facts", a.head_facts(p), wide, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR)
                         }
                         2 => v.spacer("between", .Fill, .Fixed(1.0))
-                        3 => v.stack("fold", ui.Box { w: .Fixed(END_KEY), h: .Fixed(END_KEY) }) { mut v =>
-                            v.col("mark", ui.Box { pad: ui.Insets.xy((END_KEY - ICON_ROW) / 2.0, (END_KEY - ICON_ROW) / 2.0) }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
-                            v.button_box("press", if opens { "Fold the picture" } else { "Open the picture" }, .Fixed(END_KEY), .Fixed(END_KEY), look.press, .Picture)
+                        _ => v.stack("fold", ui.Box { w: .Fixed(END_KEY), h: .Fixed(END_KEY) }) { mut v =>
+                            let side = (END_KEY - ICON_ROW) / 2.0
+                            let nudge = edge_nudge(.Down, ICON_ROW, END_KEY, !a.kept.left)
+                            v.col("mark", ui.Box { pad: ui.Insets { left: side + nudge, top: side, right: side - nudge, bottom: side } }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
+                            // End above the next header's reach, but only borrow from the arrow's room when needed.
+                            let lift = if reach > 0.0 { std.num.max<f32>(reach + END_KEY / 2.0 - (GAP - 7.0) - mid / 2.0, 0.0) } else { 0.0 }
+                            let pressed = if lift > 0.0 { KEY } else { END_KEY }
+                            v.col("over", ui.Box { h: .Fixed(END_KEY), justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: lift } }) { mut v => v.button_box("press", if opens { "Fold the picture" } else { "Open the picture" }, .Fixed(END_KEY), .Fixed(pressed), look.press, .Picture) }
                         }
-                        _ => v.spacer("edge", .Fixed(2.0), .Fixed(1.0))
                     }
                 }
             }
         }
         // The album's artist, above the line of its facts: the target is taller than the name, so it lies over the head.
-        if !by.is_empty() {
+        if has_by {
             let who = who_width(mut v, by, T_NAME, wide)
+            let label = "Artist, $by"
             let left = if a.kept.left { a.width - SIDES - lead - wide } else { SIDES + lead }
-            v.col("who", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 11.0 } }) { mut v =>
-                v.button_box("press", "Artist, $by", .Fixed(who), .Fixed(KEY), look.press, .Who(.Head))
+            v.col("who", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: std.num.max<f32>(11.0, reach) } }) { mut v =>
+                v.button_box("press", label, .Fixed(who), .Fixed(KEY), look.press, .Who(.Head))
             }
         }
     }
@@ -366,16 +418,18 @@ fn App.head_facts(a: App, p: Page) -> str {
 }
 
 /// The artist named in an album's head; nothing on other pages.
-fn App.head_by(a: App, place: Place) -> str {
+fn App.head_by(a: App, place: Place) -> view str from { a } {
     match place {
         .Album(id) => {
-            for x in a.albums { if x.id == id { return x.artist.clone() } }
+            for x in a.albums.view_of() { if x.id == id { return x.artist } }
             ""
         }
-        .Far(id) => if a.shelves.get_view(id) is .Some(s) && s.kind == "album" { s.by.clone() } else { "" }
+        .Far(id) => if a.shelves.get_view(id) is .Some(s) && s.kind == "album" { s.by } else { "" }
         _ => ""
     }
 }
+
+fn owned_head_by(a: App, place: Place) -> str { a.head_by(place).clone() }
 
 /// The width of a target over a name drawn elsewhere: as wide as the name, at least 48 dp.
 fn who_width(mut v: ui.View<Msg>, name: str, size: f32, most: f32) -> f32 {
@@ -403,10 +457,11 @@ fn artist_line(mut v: ui.View<Msg>, name: str, phone: bool, w: f32, look: Look) 
 }
 
 /// What else is known of an album: read, not tapped.
-fn about_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
+fn about_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, tall: f32, look: Look) {
     let lines = a.about_lines(p.place)
     let text = ink(mut v, look.ink.soft, T_NAME, ui.FACE_REGULAR, .Left)
-    v.col_ix(r, ui.Box { gap: 4.0, pad: ui.Insets { left: SIDES, top: 2.0, right: SIDES, bottom: 12.0 }, style: look.row }) { mut v =>
+    // The scroll list and the paint behind the foot use the same reserved height.
+    v.col_ix(r, ui.Box { h: .Fixed(tall), gap: 4.0, pad: ui.Insets { left: SIDES, top: 2.0, right: SIDES, bottom: 12.0 }, style: look.row }) { mut v =>
         for i in 0..lines.len() { v.row_ix(i, ui.Box {}) { mut v => v.text_box("line", lines[i], .Fill, .Hug, text) } }
     }
 }
@@ -548,8 +603,10 @@ fn row_cover(a: App, mut v: ui.View<Msg>, cover: str, lit: bool, sign: Sign, loo
 fn App.dotted(a: App, p: Page, i: u64) -> bool { !(p.place is .Queue) || i > 0 || !a.leads(p.songs[i]).is_empty() }
 
 /// Opens a song's sheet; as tall as its row.
-fn dots(mut v: ui.View<Msg>, i: u64, title: str, look: Look) {
-    sign_button(mut v, "more", .Dots, END_KEY, ROW, ICON_ROW, look.ink.soft, .More(i), "Options for $title", look)
+/// `edge`: they are the last thing of the row, at the screen's edge.
+fn dots(a: App, mut v: ui.View<Msg>, i: u64, title: str, edge: bool, look: Look) {
+    let nudge = if edge { edge_nudge(.Dots, ICON_ROW, END_KEY, !a.kept.left) } else { 0.0 }
+    nudged(mut v, "more", .Dots, END_KEY, ROW, ICON_ROW, look.ink.soft, nudge, .More(i), "Options for $title", look)
 }
 
 /// What stands at a song's end: the dots, and where songs are carried by it, the handle; what plays stays where it is.
@@ -557,9 +614,11 @@ fn ending(a: App, mut v: ui.View<Msg>, p: Page, i: u64, title: str, look: Look) 
     v.row("ending", ui.Box { w: .Hug, h: .Fixed(ROW), align: .Center }) { mut v =>
         for k in 0..2 {
             if a.nth(k, 2) == 0 {
-                if p.songs[i] == GONE || a.dotted(p, i) { dots(mut v, i, title, look) } else { v.spacer("more", .Fixed(END_KEY), .Fixed(1.0)) }
+                if p.songs[i] == GONE || a.dotted(p, i) { dots(a, mut v, i, title, !a.grippy(p), look) } else { v.spacer("more", .Fixed(END_KEY), .Fixed(1.0)) }
             } else if a.grippy(p) {
-                v.col("grip", ui.Box { w: .Fixed(GRIP), h: .Fixed(ROW), align: .Center, justify: .Center }) { mut v => if !(p.place is .Queue) || i > 0 { sign_in(mut v, .Grip, ICON_ROW + 2.0, look.ink.soft) } }
+                let nudge = edge_nudge(.Grip, ICON_ROW + 2.0, GRIP, !a.kept.left)
+                let side = (GRIP - ICON_ROW - 2.0) / 2.0
+                v.col("grip", ui.Box { w: .Fixed(GRIP), h: .Fixed(ROW), justify: .Center, pad: ui.Insets { left: side + nudge, top: 0.0, right: side - nudge, bottom: 0.0 } }) { mut v => if !(p.place is .Queue) || i > 0 { sign_in(mut v, .Grip, ICON_ROW + 2.0, look.ink.soft) } }
                 v.decorative()
             }
         }
@@ -732,7 +791,7 @@ fn wait_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
 /// Why there is nothing here.
 fn says_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, says: str, look: Look) {
     let left = if within(p, r) is .Some(i) && p.sects[i].dir { inset(p.sects[i].deep + 1) } else { SIDES }
-    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, .Says)), align: .Center, pad: ui.Insets { left, top: 0.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
+    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), align: .Center, pad: ui.Insets { left, top: 0.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
         let style = ink(mut v, look.ink.soft, T_NAME, ui.FACE_REGULAR, .Left)
         v.text_box("says", says, .Fill, .Hug, style)
     }
