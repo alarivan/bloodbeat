@@ -167,9 +167,10 @@ fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
     if p.place is .Settings {
         if a.held is .Some(i) && i < a.kept.addons.len() { sheet_head(a, mut v, a.kept.addons[i].addon.name, "Addon", "", look) { mut v => sign_in(mut v, .Plug, CARD_ICON, look.ink.soft) } }
     } else if song == GONE {
-        let title = ""
-        if p.place is .List(id) && a.list_at(id) is .Some(at) && a.held is .Some(i) && i < a.kept.lists[at].songs.len() { title = a.kept.lists[at].songs[i].title.clone() }
-        sheet_head(a, mut v, title, "No longer to be found", "", look) { mut v => blank(mut v, .Song, CARD_COVER, look) }
+        if p.place is .List(id) && a.list_at(id) is .Some(at) && a.held is .Some(i) && i < a.kept.lists[at].songs.len() {
+            let e = a.kept.lists[at].songs.view_of()[i]
+            sheet_head(a, mut v, e.title, e.missing_note(), "", look) { mut v => blank(mut v, .Song, CARD_COVER, look) }
+        }
     } else {
         let t = a.tracks.view_of()[song]
         let from = if a.playing == .Some(song) { a.from() } else { a.found_at(t.id) }

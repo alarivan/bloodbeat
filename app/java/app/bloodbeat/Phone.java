@@ -20,11 +20,12 @@ import java.util.concurrent.ConcurrentHashMap;
 final class Phone {
     /** What Blood is told, as in {@code exports.blood}. */
     static final int COVER = 1, MUSIC = 2, NOW = 3, KEPT = 4, FOUND = 5, SILENT = 6, QUEUED = 7, FOLDER = 8, PODCASTS = 9,
-            REFUSED = 10, KEYBOARD = 11, TODAY = 12, DOWNLOADS = 13, DOWNLOAD_PROGRESS = 14, OPEN_DOWNLOADS = 15;
+            REFUSED = 10, KEYBOARD = 11, TODAY = 12, DOWNLOADS = 13, DOWNLOAD_PROGRESS = 14, OPEN_DOWNLOADS = 15,
+            RESTORE = 16, IMPORT_M3U = 17;
     /** What it asks. */
     private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7, JUMP = 8, REPEAT = 9,
             AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14, ASKED = 15, WAIT = 16, STOP_LYRICS = 17;
-    private static final int FULLSCREEN = 18, SLEEP_TIMER = 19;
+    private static final int FULLSCREEN = 18, SLEEP_TIMER = 19, BACKUP_PICKER = 20, RESTORE_FAILED = 21, M3U_PICKER = 22, M3U_FAILED = 23;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final ConcurrentHashMap<Long, CompletableFuture<JSONObject>> lyrics = new ConcurrentHashMap<>();
     private static volatile BloodView view;
@@ -72,6 +73,21 @@ final class Phone {
     static void tell(int what, byte[] data) {
         BloodView to = view;
         if (to != null) to.postEvent(what, data);
+    }
+
+    static void confirmBackup(MainActivity activity, byte[] data) {
+        BloodView to = view;
+        if (screen != activity || to == null || !to.postEvent(RESTORE, data)) BackupFiles.restored(app, false);
+    }
+
+    static void importM3u(byte[] data) {
+        BloodView to = view;
+        if (to == null) BackupFiles.invalidM3u(app);
+        else to.post(() -> {
+            if (view == to) {
+                if (!to.postEvent(IMPORT_M3U, data)) BackupFiles.invalidM3u(app);
+            } else importM3u(data);
+        });
     }
 
     private static String[] lines(byte[] ids) {
@@ -143,6 +159,12 @@ final class Phone {
         Kept.write(app, json);
     }
 
+    static boolean restore(byte[] json) {
+        boolean saved = Kept.restore(app, json);
+        BackupFiles.restored(app, saved);
+        return saved;
+    }
+
     static void download(byte[] request) {
         Context context = app;
         Kept.thread.execute(() -> Downloads.of(context).request(request));
@@ -205,6 +227,10 @@ final class Phone {
             else if (what == FULLSCREEN && screen != null) screen.videoFullscreen(value != 0);
             else if (what == ASKED) Playback.asked(value);
             else if (what == SLEEP_TIMER) Playback.sleepTimer(value);
+            else if (what == BACKUP_PICKER && screen != null) screen.askBackup(value != 0);
+            else if (what == RESTORE_FAILED) BackupFiles.restored(app, false);
+            else if (what == M3U_PICKER && screen != null) screen.askM3u(value);
+            else if (what == M3U_FAILED) BackupFiles.invalidM3u(app);
         });
     }
 }

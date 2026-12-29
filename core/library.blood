@@ -18,6 +18,12 @@ pub struct Entry {
     pub ms: u64 = 0
 }
 
+fn Entry.missing_note(e: Entry) -> str {
+    if e.id != M3U_MISSING { "No longer to be found" }
+    else if e.record.is_empty() { "Unmatched" }
+    else { "Unmatched · ${e.record}" }
+}
+
 @derive(std.Json)
 pub struct Playlist {
     pub id: u64
@@ -158,6 +164,11 @@ pub fn App.music(mut a: App, data: str) -> bool fails { std.json.Bad } {
 pub fn App.recall(mut a: App, data: str) -> bool {
     a.recalled = true
     let kept = try { std.json.decode<Kept>(data)? } catch { std.json.Bad { .. } => return false }
+    a.take_kept(move kept)
+    true
+}
+
+fn App.take_kept(mut a: App, move kept: Kept) {
     a.shut_now()
     a.kept = move kept
     // Only a library that came whole reconciles with what is downloaded: one that could not be
@@ -168,7 +179,6 @@ pub fn App.recall(mut a: App, data: str) -> bool {
     if a.top_place() is .Home { a.home_shown() } else if a.top_place() is .Library { a.see_played() }
     a.library_changed()
     if a.offline.error.is_empty() { a.reconcile_saved() }
-    true
 }
 
 /// Nothing was written down yet.
@@ -494,6 +504,7 @@ fn App.artist_at(a: App, name: str) -> Option<u64> { a.named.lookup(name_word(na
 
 /// Where a playlist's song is among the tracks, `GONE` when it is not.
 fn App.find(a: App, e: Entry) -> u64 {
+    if e.id == M3U_MISSING { return GONE }
     if !phone_id(e.id) { return a.places.lookup(e.id) ?? GONE }
     let tracks = a.tracks.view_of()
     if a.places.lookup(e.id) is .Some(i) && tracks[i].title == e.title && tracks[i].artist == e.artist { return i }
@@ -527,6 +538,18 @@ fn name_key(title: str, artist: str) -> str {
 fn App.entry(a: App, i: u64) -> Entry {
     let t = a.tracks.view_of()[i]
     Entry { id: t.id.clone(), isrc: t.isrc.clone(), title: t.title.clone(), artist: t.artist.clone(), artist_id: t.artist_id.clone(), artists: t.artists.clone(), album: t.album.clone(), record: t.record.clone(), cover: t.cover.clone(), ms: t.ms }
+}
+
+/// Imported songs must not take over a local playlist's downloads, including orphaned jobs.
+fn App.next_playlist_id(a: App) -> u64 {
+    let next = std.num.max<u64>(a.kept.next, 1)
+    for list in a.kept.lists { next = std.num.max(next, list.id.saturating_add(1)) }
+    for job in a.offline.jobs {
+        if !job.key.starts_with("mix:") { continue }
+        let id = std.num.parse_u64(job.key[4..job.key.len()]) ?? 0
+        next = std.num.max(next, id.saturating_add(1))
+    }
+    next
 }
 
 fn App.list_at(a: App, id: u64) -> Option<u64> {

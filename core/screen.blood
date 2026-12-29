@@ -250,6 +250,10 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Unreached(k) => says_row(a, mut v, p, r, "${if a.enabled_addon(p.catalogs[k]) is .Some(x) { x.name.clone() } else { "The addon" }} did not answer.", look)
         .Again(k) => button_row(a, mut v, p, r, "Try again", .Repeat, .Again(k), false, look)
         .Set(s) => setting_row(a, mut v, p, r, s, look)
+        .BackupNote => v.row_ix(r, ui.Box { h: .Fixed(p.talls[r]), align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+            let style = ink(mut v, look.ink.soft, T_SUB, ui.FACE_REGULAR, .Left)
+            v.text_box("note", "Backups leave out keys, addon addresses and folder permissions. Set them up again on a new device.", .Fill, .Hug, style)
+        }
         .DownloadLink => button_row(a, mut v, p, r, "Downloads", .Download, .Do(.Downloads), false, look)
         .DownloadSection(section) => v.col_ix(r, ui.Box { h: .Fixed(p.talls[r]), justify: .End, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: GAP / 2.0 } }) { mut v =>
             let style = ink(mut v, WHITE, T_PART, ui.FACE_BOLD, .Left)
@@ -536,7 +540,7 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
     let extra = if numbered { 10.0 - PAD } else { 0.0 }
     let place = ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(edge, 0.0, 0.0, 0.0), style: if carried { look.held } else { look.row } }
     v.row_ix(r, place) { mut v =>
-        v.on_click(.Song(i))
+        if song != GONE { v.on_click(.Song(i)) }
         let room = a.width - edge - 2.0 * PAD - END_KEY - if a.grippy(p) { GRIP } else { 0.0 }
         if song == GONE {
             // Only a playlist keeps a song that is gone.
@@ -549,7 +553,7 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
                     0 => framed(a, mut v, "cover", .Row, "", COVER, look.square, look)
                     1 => v.col("words", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), justify: .Center }) { mut v =>
                         line(mut v, "title", e.title, wide, L_NAME, look.ink.faint, T_NAME, ui.FACE_REGULAR)
-                        line(mut v, "artist", "No longer to be found", wide, L_SUB, look.ink.faint, T_SUB, ui.FACE_REGULAR)
+                        line(mut v, "artist", e.missing_note(), wide, L_SUB, look.ink.faint, T_SUB, ui.FACE_REGULAR)
                     }
                     _ => ending(a, mut v, p, i, e.title, look)
                 }
@@ -758,11 +762,16 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
         .Lyrics => ("Lyrics for all songs", "", .Words, .Some(a.kept.all_lyrics))
         .WifiDownloads => ("Download on Wi-Fi only", "", .Wifi, .Some(a.offline.wifi))
         .LeftHand => ("Left hand", "Everything you press stands on the left", .Hand, .Some(a.kept.left))
+        .Export => ("Export backup", "Save playlists, library and settings to a file", .Up, .None)
+        .Restore => ("Restore backup", "Replace them from a file", .Down, .None)
+        .ImportM3u => ("Import M3U", "Add a playlist from a file", .Down, .None)
     }
+    let backup = setting is .Export | .Restore | .ImportM3u
     // In the left hand the switch leads, so its room is held on every row and the names keep one edge.
-    let wide = std.num.max<f32>(a.width - 2.0 * SIDES - ICON_ROW - 2.0 * PAD - if on is .Some(_) || a.kept.left { SW_W + 2.0 * PAD } else { 0.0 }, 0.0)
+    let wide = std.num.max<f32>(a.width - 2.0 * SIDES - ICON_ROW - 2.0 * PAD - if on is .Some(_) || a.kept.left && !backup { SW_W + 2.0 * PAD } else { 0.0 }, 0.0)
+    let style = if backup { v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, 0.08)), inherit_hover: true, pressed_opacity: .Some(0.65) }) } else { look.row }
     v.stack_ix(r, ui.Box { h: .Fixed(h) }) { mut v =>
-        v.row("mark", ui.Box { h: .Fixed(h), gap: 2.0 * PAD, align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(h), gap: 2.0 * PAD, align: .Center, pad: ui.Insets.xy(SIDES, 0.0), style }) { mut v =>
             for k in 0..3 {
                 match a.nth(k, 3) {
                     0 => sign_in(mut v, sign, ICON_ROW, WHITE)
@@ -770,7 +779,7 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
                         line(mut v, "name", name, wide, L_NAME, WHITE, T_NAME, ui.FACE_REGULAR)
                         if !under.is_empty() { line(mut v, "under", under, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                     }
-                    _ => if on is .Some(x) { setting_switch(mut v, x, look) } else if a.kept.left { v.spacer("switch", .Fixed(SW_W), .Fixed(1.0)) }
+                    _ => if on is .Some(x) { setting_switch(mut v, x, look) } else if a.kept.left && !backup { v.spacer("switch", .Fixed(SW_W), .Fixed(1.0)) }
                 }
             }
         }

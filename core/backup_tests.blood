@@ -1,0 +1,120 @@
+namespace bloodbeat.core
+
+test "backup from a legacy snapshot keeps library and preferences but not credentials or media addresses" {
+    let old = r#"{"next":8,"lists":[{"id":7,"name":"Mix ♫","songs":[{"id":"eclipse:fixture:one","title":"One","artist":"Band","cover":"https://fixture.example/private?token=art"}]}],"songs":[{"id":"eclipse:fixture:one","title":"One","artist":"Band","url":"https://fixture.example/private/stream","artists":[{"id":"eclipse:fixture:band","name":"Band","cover":"https://fixture.example/private/artist"}]}],"albums":[{"id":"youtube:album","title":"Album","artist":"Band"}],"artists":[{"id":"youtube:band","name":"Band"}],"lately":[{"kind":"song","id":"eclipse:fixture:one","name":"One","song":{"id":"eclipse:fixture:one","title":"One","artist":"Band","cover":"https://fixture.example/private/recent"}}],"played":[{"kind":"mix","id":"7","name":"Mix ♫"}],"left":true,"youtube":false,"similar":true,"all_lyrics":true,"sound_only":true,"covers":true,"order":"Name","torbox":"old-fixture-key","addons":[{"addon":{"id":"fixture","name":"Fixture","base":"https://fixture.example/private","query":"ticket=fixture-query","settings":"setting=fixture-value"}}]}"#
+    let .Some(file) = backup_export(old, "[]") else { assert false; return }
+    assert !file.contains("fixture.example") && !file.contains("fixture-key") && !file.contains("fixture-query") && !file.contains("fixture-value")
+    assert !file.contains("\"torbox\"") && !file.contains("\"addons\"")
+    assert backup_summary(file) == .Some("1 playlist · 1 saved song · 1 album · 1 artist")
+
+    let a = App.new()
+    assert a.recall(r#"{"next":2,"torbox":"device-key","addons":[{"addon":{"id":"device","name":"Device","base":"https://device.example/private","query":"ticket=device-query"}}],"lists":[{"id":1,"name":"Before","songs":[]}],"going_songs":["youtube:queue"]}"#)
+    a.folder_is("Device music", false)
+    let .Some(candidate) = a.backup_candidate(file) else { assert false; return }
+    assert a.kept.lists[0].name == "Before" && !a.kept.left
+    a.backup_restored(move candidate)
+    assert a.kept.next == 3 && a.kept.lists[0].id == 2 && a.kept.lists[0].name == "Mix ♫" && a.kept.lists[0].songs[0].id == "eclipse:fixture:one"
+    assert a.kept.songs[0].artists[0].name == "Band" && a.kept.albums[0].title == "Album" && a.kept.artists[0].name == "Band"
+    assert a.kept.lately[0].id == "eclipse:fixture:one" && a.kept.played[0].id == "2" && a.kept.played[0].name == "Mix ♫"
+    assert a.kept.left && !a.kept.youtube && a.kept.similar && a.kept.all_lyrics && a.kept.sound_only && a.kept.covers && a.kept.order == .Name
+    assert a.folder == "Device music" && a.kept.going_songs[0] == "youtube:queue"
+    assert a.kept.torbox == "device-key" && a.kept.addons[0].addon.query == "ticket=device-query"
+    // Restoring still writes the previous release's snapshot schema, without plaintext source settings.
+    let (public, _) = storage_parts(a.written(), true)? ?? ("", "")
+    let older = std.json.decode<Kept>(public)?
+    assert older.lists[0].name == "Mix ♫" && older.torbox.is_empty() && older.addons.is_empty()
+}
+
+test "restoring another device's playlist does not take over a download with the same ID" {
+    let a = App.new()
+    assert a.recall(r#"{"lists":[{"id":1,"name":"Device playlist","songs":[{"id":"youtube:fixture001","title":"One","artist":"Fixture"}]}]}"#)
+    let song = bloodbeat.sources.Song { id: "youtube:fixture001", title: "One", artist: "Fixture" }
+    let offline = std.json.encode(Offline { wifi: false, jobs: [
+        DownloadJob { key: "mix:1", name: "Device playlist", songs: [song.clone()], state: "done", total: 1, done: 1 },
+        DownloadJob { key: "mix:8", name: "Deleted on this phone", songs: [song.clone()], state: "done", total: 1, done: 1 },
+    ], copies: [song.id.clone()] })
+    assert a.downloads(offline)
+    let .Some(file) = backup_export(r#"{"next":3,"lists":[{"id":1,"name":"Imported playlist","songs":[]}],"played":[{"kind":"mix","id":"1","name":"Imported playlist"},{"kind":"mix","id":"2","name":"Deleted playlist"},{"kind":"mix","id":"cast:fixture","name":"Podcasts"}]}"#, "[]") else { assert false; return }
+    let .Some(candidate) = a.backup_candidate(file) else { assert false; return }
+    a.backup_restored(move candidate)
+    assert a.kept.lists[0].id == 9 && a.kept.lists[0].name == "Imported playlist"
+    assert a.kept.played.len() == 2 && a.kept.played[0].id == "9" && a.kept.played[1].id == "cast:fixture"
+    assert !a.wishes.any({ wish => wish is .Download(_) })
+    a.wishes.clear()
+    assert a.downloads(offline)
+    assert !a.offline.wifi && a.download_mark(song.id) == .Some(.Phone) && a.download_updates().is_empty()
+    assert !a.wishes.any({ wish => wish is .Download(_) })
+}
+
+test "backup rejects incomplete, ambiguous, incompatible and address-bearing documents" {
+    let .Some(file) = backup_export(r#"{"next":2,"lists":[{"id":1,"name":"Mix","songs":[]}],"songs":[{"id":"youtube:one","title":"One","artist":"Band"}],"played":[{"kind":"album","id":"youtube:album","name":"Album","song":{"id":"youtube:one","title":"One","artist":"Band","ms":915}}]}"#, "[]") else { assert false; return }
+    assert backup_summary(" \n$file\n ").is_some()
+    assert backup_summary(file.replace("\"name\":\"Mix\"", "\"name\":\"M\\u0069x\"")).is_some()
+    for invalid in [file[0..file.len() - 1].clone(), "$file {}", "{}", file.replace("\"version\":1", "\"version\":2"),
+        file.replace("\"next\":2", "\"next\":1"), file.replace("\"left\":false", "\"left\":0"),
+        file.replace(",\"left\":false", ""), file.replace("\"name\":\"Mix\"", "\"name\":\"Mix\",\"extra\":0"),
+        file.replace("\"version\":1", "\"version\":1,\"version\":1"),
+        file.replace("\"name\":\"Mix\"", "\"name\":\"Mix\",\"name\":\"Other\""),
+        file.replace("\"url\":\"\"", "\"url\":\"https://fixture.example/private\""),
+        file.replace("\"ms\":0", "\"ms\":18446744073709551615"),
+        file.replace("\"ms\":915", "\"ms\":18446744073709551615"),
+        file.replace("\"covers\":false", "\"covers\":false,\"torbox\":\"fixture\"")] {
+        assert invalid != file && backup_summary(invalid).is_none()
+    }
+    assert backup_export(r#"{"torbox":"fixture-secret-key","next":2,"lists":[{"id":1,"name":"fixture-secret-key","songs":[]}]}"#, "[]").is_none()
+}
+
+test "an empty backup is restorable even when short source values match JSON primitives and keys" {
+    let .Some(file) = backup_export(r#"{"torbox":"true","addons":[{"addon":{"id":"fixture","name":"Fixture","base":"https://fixture.example/private","query":"1","settings":"id"}}]}"#, "[]") else { assert false; return }
+    assert backup_summary(file) == .Some("0 playlists · 0 saved songs · 0 albums · 0 artists")
+    let .Some(blank) = backup_export("{}", "[]") else { assert false; return }
+    assert file == blank
+}
+
+fn album_job(key: str, state: str, album: str) -> DownloadJob {
+    DownloadJob { key: key.clone(), state: state.clone(), name: "From Downloads", songs: [
+        bloodbeat.sources.Song { id: "youtube:fixture", title: "A song", artist: "The Band",
+            album: album.clone(), record: "From Downloads", year: 2019, url: "https://media.example.invalid/private" }
+    ] }
+}
+
+test "backup counts a saved and downloaded album once and preserves the saved metadata" {
+    let saved = r#"{"albums":[{"id":"youtube:same","title":"Saved title","artist":"Saved Artist","kind":"Single","added":42}]}"#
+    let jobs = std.json.encode<Vec<DownloadJob>>([album_job("album:youtube:same", "done", "youtube:same")])
+    let file = backup_export(saved, jobs) ?? ""
+    assert backup_summary(file) == .Some("0 playlists · 0 saved songs · 1 album · 0 artists")
+    let decoded = std.json.decode<Backup>(file)?
+    let album = decoded.albums[0]
+    assert album.title == "Saved title" && album.artist == "Saved Artist" && album.kind == .Single && album.added == 42
+}
+
+test "backup restores a downloaded-only album as a saved album without audio or a download job" {
+    let jobs = std.json.encode<Vec<DownloadJob>>([album_job("album:youtube:only", "done", "youtube:only")])
+    let file = backup_export("{}", jobs) ?? ""
+    assert backup_summary(file) == .Some("0 playlists · 0 saved songs · 1 album · 0 artists")
+    assert !file.contains("media.example.invalid") && !file.contains("\"jobs\"")
+    let a = App.new()
+    assert a.recall("{}")
+    let .Some(candidate) = a.backup_candidate(file) else { assert false; return }
+    a.backup_restored(move candidate)
+    let album = a.kept.albums[0]
+    assert album.id == "youtube:only" && album.title == "From Downloads" && album.artist == "The Band" && album.year == 2019
+    assert a.offline.jobs.is_empty() && !a.wishes.any({ w => w is .Download(_) })
+    assert a.shelf_for("youtube:only") is .Some(s) && s.kind == "album"
+}
+
+test "backup combines saved and completed downloaded albums but excludes unfinished and non-album jobs" {
+    let saved = r#"{"albums":[{"id":"youtube:saved","title":"Only saved","artist":"One"},{"id":"youtube:same","title":"Both","artist":"Two"}],"artists":[{"id":"youtube:band","name":"One"}]}"#
+    let jobs = std.json.encode<Vec<DownloadJob>>([
+        album_job("album:youtube:same", "done", "youtube:same"),
+        album_job("album:eclipse:fixture:only", "done", "eclipse:fixture:only"),
+        album_job("album:phone:local", "done", "deezer:12"),
+        album_job("album:youtube:broken", "missing", "youtube:broken"),
+        album_job("mix:1", "done", "youtube:playlist-item"),
+        album_job("song:youtube:track", "done", "youtube:track-album"),
+    ])
+    let file = backup_export(saved, jobs) ?? ""
+    assert backup_summary(file) == .Some("0 playlists · 0 saved songs · 4 albums · 1 artist")
+    let decoded = std.json.decode<Backup>(file)?
+    assert decoded.version == 1 && [x.id.clone() for x in decoded.albums] == ["youtube:saved", "youtube:same", "eclipse:fixture:only", "deezer:12"]
+}

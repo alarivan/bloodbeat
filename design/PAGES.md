@@ -271,6 +271,8 @@ A song's own sheet also has Remove; held and moved, it changes place, and Order 
   Where the list has the song already from another source, its row says "Already there · press again to add", and a second tap
   adds it.
 - A song that is no longer to be found stays in its playlist, faint, and is passed over.
+- More on a playlist has Export M3U. Android asks where to save the selected playlist as an extended UTF-8 M3U file.
+  It includes track names and known lengths; it does not copy audio or expose private stream addresses.
 - **Asked by itself** for an online song: TorBox (with a key), then the song's own source. YouTube by the song's names, addons
   that find it, and another source's copy are asked only at a press. A song from a catalogue (Deezer) has no source of its own:
   there the first that has it plays, and the player names it. A TorBox file that will not play gives way to the song's own
@@ -341,6 +343,15 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
 - This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), Lyrics
   for all songs (off by default), Download on Wi-Fi only (on by default), and Left hand (off: the right hand). Not built:
   Computer (when the library last synced; a tap syncs).
+- Below This phone, Export backup and Restore backup use Android's file picker. The JSON file holds playlists, saved songs,
+  albums and artists, Recent and listening history, and portable settings. It leaves out cover and stream addresses,
+  the playing queue, offline downloads and their Wi-Fi setting, keys, addon addresses and folder permissions.
+  Completed downloaded albums are included as saved albums, once each; their audio stays on this phone. On a new device,
+  download music again and set up sources and folders. Existing downloads, keys, addons and grants are not replaced.
+  Restore checks the file before asking to replace the backed-up parts of the library and settings.
+- Import M3U below the backup actions also uses Android's file picker. Each file becomes a new playlist named after the file.
+  It matches only known tracks, without asking sources or reading any of the paths listed in the file. Unmatched entries stay
+  in order, marked Unmatched, and do not play. Undo removes the imported playlist.
 - **Left hand** mirrors the screen at once, for every page, and stays so: the page's actions, what plays, the places and More, the
   player's buttons, the sheets, the dots, crosses of Recent and handles with covers on the other side of the names, settings' switches, and the card
   of Undo, which then comes from the left edge and is flicked off over it. Words stay left-aligned. What means a way keeps it:

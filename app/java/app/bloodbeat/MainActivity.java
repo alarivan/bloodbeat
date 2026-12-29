@@ -35,9 +35,11 @@ public final class MainActivity extends Activity {
     private int normalBarsBehavior;
     /** The screen's width in dp while the keyboard is up under a window that has the keys; else 0. */
     private int typing;
+    private long m3uPlaylist;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) m3uPlaylist = state.getLong("m3uPlaylist");
         screen = new BloodView(this);
         // Android hands it its snapshot back by this.
         screen.setId(R.id.screen);
@@ -184,6 +186,28 @@ public final class MainActivity extends Activity {
                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION), 1);
     }
 
+    void askBackup(boolean export) {
+        document(export ? BackupFiles.EXPORT : BackupFiles.RESTORE, export ? "application/json" : "*/*",
+                export ? "bloodbeat-backup.json" : null);
+    }
+
+    void askM3u(long playlist) {
+        m3uPlaylist = playlist;
+        if (playlist == 0) document(BackupFiles.IMPORT_M3U, "*/*", null);
+        else document(BackupFiles.EXPORT_M3U, "application/vnd.apple.mpegurl", "bloodbeat-playlist.m3u8");
+    }
+
+    private void document(int request, String mime, String name) {
+        Intent picker = new Intent(name == null ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType(mime);
+        if (name != null) picker.putExtra(Intent.EXTRA_TITLE, name);
+        try {
+            startActivityForResult(picker, request);
+        } catch (ActivityNotFoundException e) {
+            BackupFiles.notice(this, "No file picker is available.");
+        }
+    }
+
     /** The list, open at the folder already chosen, so that it can be seen to have been taken; else at the usual one. */
     private static Intent folders(Uri chosen, String usual) {
         Uri at = chosen == null ? DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", usual)
@@ -191,12 +215,30 @@ public final class MainActivity extends Activity {
         return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, at);
     }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putLong("m3uPlaylist", m3uPlaylist);
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == BackupFiles.EXPORT_M3U) {
+            long playlist = m3uPlaylist;
+            m3uPlaylist = 0;
+            if (result == RESULT_OK && data != null && data.getData() != null && playlist != 0) {
+                BackupFiles.exportM3u(getApplicationContext(), data.getData(), playlist);
+            }
+            return;
+        }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         // The music leaves out what is the podcasts'.
         if (request == 0) Music.choose(getApplicationContext(), data.getData());
-        else if (Podcasts.choose(getApplicationContext(), data)) Music.read(getApplicationContext());
-        else Toast.makeText(this, "That folder holds your music. Choose one with only podcasts.", Toast.LENGTH_LONG).show();
+        else if (request == 1) {
+            if (Podcasts.choose(getApplicationContext(), data)) Music.read(getApplicationContext());
+            else Toast.makeText(this, "That folder holds your music. Choose one with only podcasts.", Toast.LENGTH_LONG).show();
+        } else if (request == BackupFiles.EXPORT) BackupFiles.export(getApplicationContext(), data.getData());
+        else if (request == BackupFiles.RESTORE) BackupFiles.preview(this, data.getData());
+        else if (request == BackupFiles.IMPORT_M3U) BackupFiles.importM3u(getApplicationContext(), data.getData());
     }
 
     @Override protected void onDestroy() {
