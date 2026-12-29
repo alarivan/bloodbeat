@@ -195,7 +195,8 @@ fn App.chip_breaks(a: App) -> Vec<u64> {
     breaks
 }
 
-fn App.filter_height(a: App) -> f32 { a.chip_breaks().len().to_f32() * FILTER_ROW }
+/// The strip's height: one spacing over its first row of chips, one between each two, one under the last.
+fn App.filter_height(a: App) -> f32 { a.chip_breaks().len().to_f32() * (FILTER_CHIP + CHIP_GAP) + CHIP_GAP }
 
 /// Both the drawn chips and their taller targets use the same rows and widths: a chip hugs its word, so what is drawn
 /// tells the truth of the room its row gave it.
@@ -203,14 +204,17 @@ fn filter_rows(a: App, mut v: ui.View<Msg>, place: Place, keys: bool, look: Look
     let active = a.active_part(place)
     let hand = a.kept.left
     let breaks = a.chip_breaks()
-    v.col(if keys { "keys" } else { "filters" }, ui.Box { h: .Fixed(breaks.len().to_f32() * FILTER_ROW), pad: ui.Insets.xy(CARD_SIDE, 0.0) }) { mut v =>
+    // The rows lie one over another, each held a chip-and-spacing below the one before, so the chips stand one spacing
+    // apart top to bottom as they do side to side; their pressed boxes cross by that one spacing at the seam.
+    v.stack(if keys { "keys" } else { "filters" }, ui.Box { h: .Fixed(a.filter_height()), pad: ui.Insets.xy(CARD_SIDE, 0.0) }) { mut v =>
         for row in 0..breaks.len() {
             let from = breaks[row]
             let to = if row + 1 < breaks.len() { breaks[row + 1] } else { SHOWN_PARTS }
             let chips = to - from
             let last = row + 1 == breaks.len()
+            let over = row.to_f32() * (FILTER_CHIP + CHIP_GAP)
             // The chips read from the row's start, one spacing between them; the Order key keeps the thumb's end of the last.
-            v.row_ix(row, ui.Box { h: .Fixed(FILTER_ROW), align: .Center, justify: a.near() }) { mut v =>
+            v.row_ix(row, ui.Box { h: .Fixed(over + FILTER_ROW), pad: ui.Insets { left: 0.0, top: over, right: 0.0, bottom: 0.0 }, align: .Center, justify: a.near() }) { mut v =>
                 if last && hand {
                     order_key(a, mut v, keys, look)
                     v.spacer("slack", .Fill, .Fixed(1.0))

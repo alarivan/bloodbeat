@@ -84,7 +84,7 @@ test "the Library strip keeps room for all filters, even at 320 dp, and follows 
         a.fit(width, 530.0, 24.0, 20.0)
         let cut = a.chip_breaks()
         if width < 400.0 { assert cut == [0u64, 4] } else if width < 500.0 { assert cut == [0u64, 5] } else { assert cut == [0u64] }
-        assert a.filter_height() == cut.len().to_f32() * FILTER_ROW
+        assert a.filter_height() == cut.len().to_f32() * (FILTER_CHIP + CHIP_GAP) + CHIP_GAP
         // Every row fits its chips with the active one's cross, the last also the Order key; each was cut as late as that.
         let wide = width - 2.0 * CARD_SIDE
         for r in 0..cut.len() {

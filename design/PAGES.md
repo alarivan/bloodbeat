@@ -258,7 +258,7 @@ Over the one that plays stand bars, in the list as in the covers, an episode too
 at once: a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
 - **Filters** lie on the foot: Playlists, Albums, Artists, Podcasts, Tracks, Downloads. Each chip hugs its word, taller than
   a button and tightly padded, and the rows are cut where the next chip would not fit: one row where they all have room,
-  two tight ones on a narrow screen, the strip never taller than its rows. One shows only its kind and the cross that takes
+  two tight ones on a narrow screen, one spacing over the first row, between the two and under the last. One shows only its kind and the cross that takes
   it out; tapped again, or Back, it lets go. Under Podcasts the folder stands
   as it is on the phone, its folders opening in place. Downloads lives only in these filters, not above the list or covers.
 - **One button** at the thumb's end of the filter strip brings up a sheet: Lately played (what was started last first, then what was added
