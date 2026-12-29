@@ -1,5 +1,6 @@
 /// The signs, in a square of 24: strokes with round ends, those that start or stop something filled. Where a word stands
-/// beside one it says the same.
+/// beside one it says the same. Every stroke is `STROKE`; a glyph that needs more is named so where it is drawn:
+/// Pause's bars 3.6, the ends of Next and Previous 2.2, Saved 2.4, and Grip 2.2.
 namespace bloodbeat.core
 
 @derive(Copy, Eq)

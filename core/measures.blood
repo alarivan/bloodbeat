@@ -166,3 +166,5 @@ const FILTERS: f32 = BOX + 2.0 * GAP
 const DENSE: f32 = 4.0
 /// The share of white in a progress rail: the one line wherever one is drawn.
 const RAIL_SHARE: f32 = 0.15
+/// How much of an empty cover's side the sign standing in it takes.
+const PLACE_SHARE: f32 = 0.44

@@ -497,7 +497,7 @@ fn shot(a: App, mut v: ui.View<Msg>, size: Size, cover: str, side: f32, look: Lo
 fn blank(mut v: ui.View<Msg>, sign: Sign, side: f32, look: Look) {
     let ground = v.style(ui.Style { bg: fill(look.ink.up) })
     v.col("picture", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: ground }) { mut v =>
-        sign_in(mut v, sign, std.num.min<f32>(side * 0.44, 96.0), look.ink.soft)
+        sign_in(mut v, sign, std.num.min<f32>(side * PLACE_SHARE, 96.0), look.ink.soft)
     }
 }
 
@@ -541,11 +541,13 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
     let numbered = a.album_page(p.place)
     // An album's numbers stand close to the edge; the rest keeps the page's padding.
     let edge = if numbered { 4.0 } else { SIDES }
+    // The numbered album row keeps its tight gap: its names stand at 30 from the edge, as the page has it.
+    let near = if numbered { PAD } else { GAP }
     let extra = if numbered { 10.0 - PAD } else { 0.0 }
-    let place = ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(edge, 0.0, 0.0, 0.0), style: if carried { look.held } else { look.row } }
+    let place = ui.Box { h: .Fixed(ROW), gap: near, align: .Center, justify: a.near(), pad: a.sided(edge, 0.0, 0.0, 0.0), style: if carried { look.held } else { look.row } }
     v.row_ix(r, place) { mut v =>
         if song != GONE { v.on_click(.Song(i)) }
-        let room = a.width - edge - 2.0 * PAD - END_KEY - if a.grippy(p) { GRIP } else { 0.0 }
+        let room = a.width - edge - 2.0 * near - END_KEY - if a.grippy(p) { GRIP } else { 0.0 }
         if song == GONE {
             // Only a playlist keeps a song that is gone.
             let .List(id) = p.place else { return }
@@ -570,7 +572,7 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
             let column = if !numbered { COVER } else if three { v.measure_text("000", ui.Font.sized(T_SMALL, ui.FACE_REGULAR)) + 1.0 } else { BARS_WIDE }
             let long = if numbered && t.ms > 0 { clock(t.ms) } else { "" }
             let length = if long.is_empty() { 0.0 } else { v.measure_text(long, ui.Font.sized(T_SUB, ui.FACE_REGULAR)) + 1.0 }
-            let wide = std.num.max<f32>(room - column - extra - if length > 0.0 { length + PAD } else { 0.0 }, 0.0)
+            let wide = std.num.max<f32>(room - column - extra - if length > 0.0 { length + near } else { 0.0 }, 0.0)
             let phone = phones && phone_id(t.id)
             let mark = a.download_mark(t.id)
             let above = (ROW - if t.artist.is_empty() && mark.is_none() { L_NAME } else { L_NAME + L_SUB }) / 2.0
@@ -583,7 +585,7 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
                                 v.text_box("number", "${album_no(t.number, i, whole)}", .Fixed(column), .Fixed(L_SUB), style)
                             }
                         }
-                    } else { row_cover(a, mut v, t.cover, lit, .Song, look) }
+                    } else { row_cover(a, mut v, t.cover, lit, .Song, COVER, look) }
                     1 => v.col("words", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
                         line(mut v, "title", t.title, wide, L_NAME, if lit { look.ink.lit } else { WHITE }, T_NAME, ui.FACE_REGULAR)
                         // Less than the row's height, so that the name above still plays.
@@ -612,11 +614,11 @@ fn App.three_figures(a: App, p: Page, whole: bool) -> bool {
 }
 
 /// A row's square cover, with three bars over it while its song plays; `sign` stands where there is no picture.
-fn row_cover(a: App, mut v: ui.View<Msg>, cover: str, lit: bool, sign: Sign, look: Look) {
-    v.stack("cover", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v =>
+fn row_cover(a: App, mut v: ui.View<Msg>, cover: str, lit: bool, sign: Sign, side: f32, look: Look) {
+    v.stack("cover", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v =>
         if !cover.is_empty() && a.covers.get_view(picture(.Row, cover)) is .Some(image) {
-            v.image("picture", ui.Size { w: COVER, h: COVER }, image)
-        } else { blank(mut v, sign, COVER, look) }
+            v.image("picture", ui.Size { w: side, h: side }, image)
+        } else { blank(mut v, sign, side, look) }
         if lit {
             let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.6))) })
             v.col("plays", ui.Box { h: .Fill, align: .Center, justify: .Center, style: dark }) { mut v => sound_bars(a, mut v, look.ink.lit) }
@@ -748,7 +750,7 @@ fn round_cover(a: App, mut v: ui.View<Msg>, cover: str, side: f32, look: Look) {
     let round = v.style(ui.Style { corners: .Circle, clip_children: true })
     if cover.is_empty() {
         let none = v.style(ui.Style { bg: fill(look.ink.up), corners: .Circle })
-        v.col("art", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: none }) { mut v => sign_in(mut v, .Person, side * 0.44, look.ink.soft) }
+        v.col("art", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: none }) { mut v => sign_in(mut v, .Person, side * PLACE_SHARE, look.ink.soft) }
     } else { framed(a, mut v, "art", .Round, cover, side, round, look) }
 }
 

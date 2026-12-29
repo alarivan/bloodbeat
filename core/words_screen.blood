@@ -49,7 +49,7 @@ fn words_page(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
                         }
                     }
                     // A break in the singing.
-                    if timed && pieces[j].is_empty() { sign_in(mut v, .Song, T_LINE, if sung { look.ink.lit } else { look.ink.sung }) }
+                    if timed && pieces[j].is_empty() { sign_in(mut v, .Song, CARD_ICON, if sung { look.ink.lit } else { look.ink.sung }) }
                 }
                 if timed {
                     v.decorative()

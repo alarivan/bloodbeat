@@ -1,49 +1,18 @@
 /// How an episode is drawn.
 namespace bloodbeat.core
 
-/// An episode, `i` its place in the page's songs: its title, what is left of it and how far it is, and the bin.
+/// An episode, `i` its place in the page's songs: the one row, with its bin at the end and how far it is under its status.
 fn episode_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
     let song = p.songs[i]
+    // How deep in its directories it stands stays at the left, in either hand.
     let left = if within(p, r) is .Some(k) && p.sects[k].dir { inset(p.sects[k].deep + 1) } else { SIDES }
     let t = a.tracks.view_of()[song]
     let .Some(n) = a.episode_at(t.id) else { return }
     let e = a.casts.episodes.view_of()[n]
-    let status = e.status()
     let lit = a.playing is .Some(x) && x == song
-    let wide = std.num.max<f32>(a.width - left - COVER - 2.0 * PAD - END_KEY, 0.0)
-    v.row_at("episode", i, ui.Box { h: .Fixed(ROW), style: look.row }) { mut v =>
-        for part in 0..2 {
-            if a.nth(part, 2) == 1 {
-                nudged(mut v, "bin", .Bin, END_KEY, ROW, ICON_ROW, WHITE, edge_nudge(.Bin, ICON_ROW, END_KEY, !a.kept.left), .Erase(i), "Delete ${t.title}", look)
-                continue
-            }
-            v.stack("main", ui.Box { w: .Fill, h: .Fixed(ROW) }) { mut v =>
-                // In the left hand the cover goes to the right; how deep in its directories it is stays at the left.
-                let pad = ui.Insets { left: if a.kept.left { left - SIDES } else { left }, top: 0.0, right: if a.kept.left { SIDES } else { 0.0 }, bottom: 0.0 }
-                v.row("mark", ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad }) { mut v =>
-                    for k in 0..2 {
-                        if a.nth(k, 2) == 0 {
-                            v.stack("sign", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), style: look.square }) { mut v =>
-                                if lit {
-                                    let ground = v.style(ui.Style { bg: fill(look.ink.up) })
-                                    v.col("picture", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER), align: .Center, justify: .Center, style: ground }) { mut v => sound_bars(a, mut v, look.ink.lit) }
-                                } else { blank(mut v, .Podcast, COVER, look) }
-                            }
-                            continue
-                        }
-                        v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
-                            line(mut v, "title", t.title, wide, L_NAME, if lit { look.ink.lit } else { WHITE }, T_NAME, ui.FACE_REGULAR)
-                            line(mut v, "status", status, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
-                            if e.at > 0 && e.ms > 0 {
-                                let rail = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, RAIL_SHARE)) })
-                                v.stack("far", ui.Box { h: .Fixed(2.0), style: rail }) { mut v => lit_line(mut v, wide * std.num.min<f32>(e.at.to_f32() / e.ms.to_f32(), 1.0), 2.0, false, look.ink.lit) }
-                            }
-                        }
-                    }
-                }
-                v.decorative()
-                v.button_box("press", if status.is_empty() { t.title.clone() } else { "${t.title}, $status" }, .Fill, .Fixed(ROW), look.press, .Song(i))
-            }
-        }
-    }
+    card_row(a, mut v, r, Card {
+        cover: "", sort: .List, name: t.title.clone(), under: e.status(), lit, kind: false, inset: left - SIDES, mark: .Some(.Podcast)
+        rail: if e.at > 0 && e.ms > 0 { std.num.min<f32>(e.at.to_f32() / e.ms.to_f32(), 1.0) } else { -1.0 }
+        tap: .Song(i), end: .Bin(i)
+    }, look)
 }

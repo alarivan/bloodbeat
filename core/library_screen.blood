@@ -52,7 +52,7 @@ fn thing_art(a: App, mut v: ui.View<Msg>, p: Page, t: Tile, size: Size, side: f3
             .List(x) => v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v => covers(a, mut v, .Row, a.list_covers(x), side, look) }
             .Saved => {
                 let key = v.style(ui.Style { bg: fill(look.ink.key), radius: CORNER })
-                v.col("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: key }) { mut v => sign_in(mut v, .Tick, side * 0.44, WHITE) }
+                v.col("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: key }) { mut v => sign_in(mut v, .Tick, side * PLACE_SHARE, WHITE) }
             }
             .Dir(_) | .Episode(_) => v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v => blank(mut v, .Podcast, side, look) }
             .Gap | .New => {}
@@ -80,29 +80,15 @@ fn bars(a: App, mut v: ui.View<Msg>, side: f32, round: bool, look: Look) {
     v.decorative()
 }
 
-/// One thing of Library as a list: its picture, its name, what it is and by whom.
+/// One thing of Library as a list: the one row, with its own tile for a picture and the kind said in its under line.
 fn item_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: Look) {
     let t = p.tiles[k]
-    let name = a.thing_name(p, t)
-    let (under, phone, _kind) = a.thing_under(p, t, false)
-    let wide = std.num.max<f32>(a.width - 2.0 * SIDES - LCOVER - 2.0 * PAD, 0.0)
     let lit = a.tile_plays(p, t)
-    v.row_ix(r, ui.Box { h: .Fixed(LROW), gap: 2.0 * PAD, align: .Center, justify: a.near(), pad: ui.Insets.xy(SIDES, 0.0), style: look.row }) { mut v =>
-        v.on_click(.Tile(k))
-        for i in 0..2 {
-            if a.nth(i, 2) == 0 {
-                thing_art(a, mut v, p, t, .Row, LCOVER, look)
-                continue
-            }
-            v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
-                line(mut v, "name", name, wide, L_NAME, if lit { look.ink.lit } else { WHITE }, T_NAME, ui.FACE_MEDIUM)
-                v.row("under", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
-                    if phone { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
-                    line(mut v, "text", under, std.num.max<f32>(wide - if phone { T_SUB + 4.0 } else { 0.0 }, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
-                }
-            }
-        }
-    }
+    let (under, phone, _kind) = a.thing_under(p, t, false)
+    card_row(a, mut v, r, Card {
+        cover: "", sort: .List, name: a.thing_name(p, t), under: under.clone(), phone, lit
+        face: ui.FACE_MEDIUM, side: LCOVER, kind: false, tap: .Tile(k), tile: .Some((p.clone(), t))
+    }, look)
 }
 
 /// Two cards of Home's grid: the picture flush at the card's edge, the name beside it, on two lines where it needs them.
