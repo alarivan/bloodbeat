@@ -300,16 +300,19 @@ test "downloading from a page marks it saved at once, phone records apart" {
     let a = App.new()
     a.today = 1000
     a.shelves.insert("youtube:fixturealbum", Shelf { id: "youtube:fixturealbum", kind: "album", name: "Fixture Album", by: "Fixture artist", single: true })
-    assert a.mark_saved("album:youtube:fixturealbum", "Fixture Album", [])
+    a.save_downloaded("album:youtube:fixturealbum", "Fixture Album", [])
     assert a.kept.albums.len() == 1 && a.kept.albums[0].kind == .Single && a.kept.albums[0].added == 1000
     // An album of the phone with remote gap-fills is not written down: it is the phone's own.
     assert !a.mark_saved("album:phone:12", "Phone record", [])
     assert a.kept.albums.len() == 1
     // What is saved stays as it was, and a song's address is not kept.
-    assert a.mark_saved("song:youtube:fixture001", "Fixture tone", [download_song("youtube:fixture001")])
-    assert !a.mark_saved("song:youtube:fixture001", "Fixture tone", [download_song("youtube:fixture001")])
+    a.save_downloaded("song:youtube:fixture001", "Fixture tone", [download_song("youtube:fixture001")])
+    a.save_downloaded("song:youtube:fixture001", "Fixture tone", [download_song("youtube:fixture001")])
     assert a.kept.songs.len() == 1 && a.kept.songs[0].url.is_empty()
-    assert a.wishes.contains(.Keep)
+    let keeps = 0u64
+    for wish in a.wishes { if wish is .Keep { keeps += 1 } }
+    // Each begun download says so once; one already saved says nothing.
+    assert keeps == 2
 }
 
 test "taking a downloaded song out of the saved music asks, and the card stands over its going" {
@@ -400,4 +403,35 @@ test "a playlist saved at a source stands in Library, and saves and goes out as 
     assert a.kept.far_lists.is_empty() && a.card_words().0 == "Taken out"
     does(mut a, .Undo)
     assert a.kept.far_lists.len() == 1
+}
+
+test "a take-out still on its way is not saved back by a tell in between" {
+    let a = App.new()
+    assert a.recall(std.json.encode(Kept { next: 9 }))
+    let id = "youtube:fixture001"
+    let job = DownloadJob { key: "song:$id", name: "Fixture tone", songs: [download_song(id)], state: "done", total: 1, done: 1 }
+    let told = std.json.encode(Offline { jobs: [job], copies: [id.clone()] })
+    assert a.downloads(told)
+    assert a.kept.songs.len() == 1
+    let i = a.places.lookup(id) ?? GONE
+    a.save_asked(.Song(i))
+    does(mut a, .Do(.TakeOut))
+    assert a.kept.songs.is_empty()
+    // The phone has not deleted it yet: what is on its way out is not saved back.
+    assert a.downloads(told)
+    assert a.kept.songs.is_empty() && a.job_at.contains("song:$id")
+}
+
+test "a library that could not be read leaves the downloads alone" {
+    let a = App.new()
+    assert !a.recall("{not json")
+    let one = "youtube:fixture001"
+    let told = std.json.encode(Offline { jobs: [
+        DownloadJob { key: "mix:7", name: "Tones", songs: [download_song(one)], state: "done", total: 1, done: 1 },
+        DownloadJob { key: "album:youtube:fixturealbum", name: "Fixture record", songs: [download_song(one)], state: "done", total: 1, done: 1 }
+    ], copies: [one.clone()] })
+    assert a.downloads(told)
+    // Nothing is saved over a library that did not come whole, and no audio is taken.
+    assert a.kept.lists.is_empty() && a.kept.albums.is_empty() && a.kept.songs.is_empty()
+    for wish in a.wishes { assert !(wish is .Download(_)) }
 }

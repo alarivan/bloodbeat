@@ -160,10 +160,14 @@ pub fn App.recall(mut a: App, data: str) -> bool {
     let kept = try { std.json.decode<Kept>(data)? } catch { std.json.Bad { .. } => return false }
     a.shut_now()
     a.kept = move kept
+    // Only a library that came whole reconciles with what is downloaded: one that could not be
+    // read must not have its downloads taken for orphans.
+    a.kept_read = true
     // What was done before cannot be taken back over what came.
     a.say(.None)
     if a.top_place() is .Home { a.home_shown() } else if a.top_place() is .Library { a.see_played() }
     a.library_changed()
+    if a.offline.error.is_empty() { a.reconcile_saved() }
     true
 }
 

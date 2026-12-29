@@ -1369,7 +1369,15 @@ fn App.save(mut a: App, item: ToSave) {
 /// The downloads whose audio is this saved thing's, to go with it when it is taken out.
 fn App.audio_keys(a: App, item: ToSave) -> Vec<str> {
     match item {
-        .Song(i) => ["song:${a.tracks[i].id}"],
+        // Every saved copy that stands for this one goes, as `App.save` takes all of them out.
+        .Song(i) => {
+            let one = a.stands(i)
+            let keys: Vec<str> = []
+            for x in a.kept.songs {
+                if a.places.lookup(x.id) is .Some(j) && a.stands(j) == one && !keys.contains("song:${x.id}") { keys.push("song:${x.id}") }
+            }
+            keys
+        }
         .Album(id) => {
             let keys: Vec<str> = []
             // Another source's saved copy goes with it.
@@ -1386,7 +1394,8 @@ fn App.has_audio(a: App, item: ToSave) -> bool { a.audio_keys(item).any({ k => a
 
 /// Save, or take out of the saved music; one that is downloaded asks about its audio first.
 fn App.save_asked(mut a: App, item: ToSave) {
-    if a.is_saved(item) && a.has_audio(item) { a.asking = .Some(Asking.Saved(item.clone())); a.rise(); return }
+    // `rise` first, as the other sheets: it looks at what is open now.
+    if a.is_saved(item) && a.has_audio(item) { a.rise(); a.asking = .Some(Asking.Saved(item.clone())); return }
     a.save(item)
 }
 fn to_front<T>(mut all: Vec<T>, move x: T) {

@@ -237,20 +237,23 @@ fn card_sheet(a: App, mut v: ui.View<Msg>, x: Late, look: Look) {
 
 /// Taking something out of the saved music asks about its download first: no audio stays behind for what is not saved.
 fn ask_sheet(a: App, mut v: ui.View<Msg>, ask: Asking, look: Look) {
-    let (name, mark, key): (str, Sign, str) = match ask {
+    let (name, mark, keys): (str, Sign, Vec<str>) = match ask {
         .Saved(item) => match item {
-            .Song(i) => (a.tracks[i].title.clone(), .Song, "song:${a.tracks[i].id}")
-            .Album(id) => (if a.shelves.get_view(id) is .Some(s) { s.name.clone() } else { "Album" }, .Disc, "album:$id")
-            .List(id) => (if a.shelves.get_view(id) is .Some(s) { s.name.clone() } else { "Playlist" }, .Lists, "list:$id")
-            .Artist(_) => ("", .Person, "")
+            .Song(i) => (a.tracks[i].title.clone(), .Song, a.audio_keys(item))
+            .Album(id) => (if a.shelves.get_view(id) is .Some(s) { s.name.clone() } else { "Album" }, .Disc, a.audio_keys(item))
+            .List(id) => (if a.shelves.get_view(id) is .Some(s) { s.name.clone() } else { "Playlist" }, .Lists, a.audio_keys(item))
+            .Artist(_) => ("", .Person, [])
         }
-        .Playlist(id) => (if a.list_at(id) is .Some(at) { a.kept.lists[at].name.clone() } else { "" }, .Lists, "mix:$id")
+        .Playlist(id) => (if a.list_at(id) is .Some(at) { a.kept.lists[at].name.clone() } else { "" }, .Lists, ["mix:$id"])
     }
-    let by = if a.job_at.lookup(key) is .Some(k) { a.download_words(a.offline.jobs.view_of()[k]).0 } else { "Downloaded" }
+    // A twin's download may stand under another copy's key.
+    let by = "Downloaded"
+    for key in keys.view_of() { if a.job_at.lookup(key.clone()) is .Some(k) { by = a.download_words(a.offline.jobs.view_of()[k]).0; break } }
     sheet_head(a, mut v, name, by, "", look) { mut v => sign_in(mut v, mark, CARD_ICON, look.ink.soft) }
-    v.col("asks", ui.Box { h: .Fixed(2.0 * ITEM), justify: a.near() }) { mut v =>
-        sheet_row(mut v, a.kept.left, "take", "Take out", "Its download is deleted too", a.width, .Do(.TakeOut), false, look) { mut v => sign_in(mut v, .Bin, ICON_ROW, WHITE) }
-        sheet_row(mut v, a.kept.left, "keep", "Keep saved", "Nothing is deleted", a.width, .Do(.Back), false, look) { mut v => sign_in(mut v, .Saved, ICON_ROW, WHITE) }
+    v.col("asks", ui.Box { h: .Fixed(2.0 * ITEM) }) { mut v =>
+        // A row with words under it reserves a cover; the sign is drawn that large to fill it.
+        sheet_row(mut v, a.kept.left, "take", "Take out", "Its download is deleted too", a.width, .Do(.TakeOut), false, look) { mut v => sign_in(mut v, .Bin, CARD_ICON, WHITE) }
+        sheet_row(mut v, a.kept.left, "keep", "Keep saved", "Nothing is deleted", a.width, .Do(.Back), false, look) { mut v => sign_in(mut v, .Saved, CARD_ICON, WHITE) }
     }
 }
 fn sheet_act(a: App, mut v: ui.View<Msg>, act: Act, song: u64, wide: f32, look: Look) {

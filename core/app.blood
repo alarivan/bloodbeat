@@ -463,6 +463,8 @@ pub struct App {
     holds: str = ""
     /// What was written down has been read.
     recalled: bool = false
+    /// What was written down came whole; only then does it reconcile with what is downloaded.
+    kept_read: bool = false
     /// The words searched for, as typed.
     pub query: ui.android.Editor = ui.android.Editor { size: T_FIELD, height: FIELD_BOX, line_height: 22.0, rgb: WHITE, face: ui.FACE_REGULAR }
     /// Where the screen before this one stood, until this one is back there.
@@ -1414,7 +1416,7 @@ fn App.act(mut a: App, act: Act) {
             let .List(id) = a.pages[a.pages.len() - 1].place else { return }
             let .Some(at) = a.list_at(id) else { return }
             // A downloaded one asks about its audio first: no audio stays for a list that is gone.
-            if a.job_at.contains("mix:$id") { a.asking = .Some(.Playlist(id)); return a.rise() }
+            if a.job_at.contains("mix:$id") { a.rise(); a.asking = .Some(.Playlist(id)); return }
             a.delete_list(id)
         }
     }
@@ -1423,7 +1425,7 @@ fn App.act(mut a: App, act: Act) {
 /// Delete the playlist `id`, and with it a download it has.
 fn App.delete_list(mut a: App, id: u64) {
     let .Some(at) = a.list_at(id) else { return }
-    if a.job_at.contains("mix:$id") { a.taking.insert("mix:$id"); a.download_request(DownloadRequest { op: "delete", key: "mix:$id" }) }
+    if a.job_at.contains("mix:$id") { let _ = a.taking.insert("mix:$id"); a.download_request(DownloadRequest { op: "delete", key: "mix:$id" }) }
     // Its page is laid for the last time while there is a list to lay it from.
     a.rolled()
     a.took("Deleted ${a.kept.lists[at].name}", "Playlist deleted", .Some(a.kept.lists.clone()))

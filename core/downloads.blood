@@ -77,17 +77,20 @@ pub fn App.downloads(mut a: App, text: str) -> bool {
     }
     let old_transfer = a.job_at.lookup(a.transfer.key)
     if !next.error.is_empty() && next.error != a.offline.error {
+        // A download that could not be deleted stays: its going may still be said.
+        a.taking.clear()
         a.say(.Some(Undo { says: next.error.clone(), until: a.clock + SAID_NS }))
-    } else if next.error.is_empty() && next.jobs.len() < a.offline.jobs.len() {
+    } else if next.error.is_empty() {
         // One that went with what was taken out of the saved music says nothing more: the ask already said it.
-        let lost = a.offline.jobs.len() - next.jobs.len()
+        let lost = 0u64
         let quiet = 0u64
         for k in 0..a.offline.jobs.len() {
             let key = a.offline.jobs.view_of()[k].key.clone()
             if next.jobs.any({ j => j.key == key }) { continue }
+            lost += 1
             if a.taking.remove(key) { quiet += 1 }
         }
-        if quiet < lost { a.say(.Some(Undo { says: "Download removed", note: true, until: a.clock + SAID_NS })) }
+        if lost > quiet { a.say(.Some(Undo { says: "Download removed", note: true, until: a.clock + SAID_NS })) }
     }
     a.job_at.clear()
     a.off_marks.clear()
@@ -112,8 +115,8 @@ pub fn App.downloads(mut a: App, text: str) -> bool {
         }
     }
     a.offline = move next
-    // What was written down has been read before this: a download come unsaved is saved here now.
-    if a.recalled && a.offline.error.is_empty() { a.reconcile_saved() }
+    // What was written down has been read whole before this: a download come unsaved is saved here now.
+    if a.recalled && a.kept_read && a.offline.error.is_empty() { a.reconcile_saved() }
     if shifted || relayout {
         let held = if a.held is .Some(_) { a.sheet_song() } else { GONE }
         a.lay()
@@ -284,23 +287,30 @@ fn App.mark_saved(mut a: App, key: str, name: str, songs: [bloodbeat.sources.Son
         to_front(mut a.kept.far_lists, move made)
         held = true
     }
-    if held { a.wishes.push(.Keep); a.library_changed() }
     held
 }
 
+/// A download begun by hand marks its item saved, once.
+fn App.save_downloaded(mut a: App, key: str, name: str, songs: [bloodbeat.sources.Song]) {
+    if a.mark_saved(key, name, songs) { a.wishes.push(.Keep); a.library_changed() }
+}
+
 /// What was downloaded before it was saved comes saved now: a download without its playlist goes, for no audio
-/// stays behind for what is not saved.
+/// stays behind for what is not saved. One on its way out is left alone.
 fn App.reconcile_saved(mut a: App) {
+    let held = false
     for k in 0..a.offline.jobs.len() {
         let job = a.offline.jobs.view_of()[k]
+        if a.taking.contains(job.key) { continue }
         if job.key.starts_with("mix:") {
             let id = std.num.parse_u64(job.key[4..job.key.len()]) ?? 0
-            if a.list_at(id) is .None && !a.taking.contains(job.key) {
+            if a.list_at(id) is .None {
                 let _ = a.taking.insert(job.key.clone())
                 a.download_request(DownloadRequest { op: "delete", key: job.key.clone() })
             }
-        } else { let _ = a.mark_saved(job.key.clone(), job.name.clone(), job.songs.view_of()) }
+        } else { held = a.mark_saved(job.key.clone(), job.name.clone(), job.songs.view_of()) || held }
     }
+    if held { a.wishes.push(.Keep); a.library_changed() }
 }
 
 fn download_verb(act: Act) -> str {
@@ -359,7 +369,11 @@ fn App.download_action(mut a: App, act: Act) {
         }
         if request.songs.is_empty() { return }
     }
-    if act == .Download { let _ = a.mark_saved(request.key, request.name, request.songs.view_of()) }
+    if act == .Download {
+        // A card of what the saved music was cannot be taken back over a download begun since.
+        a.forget({ u => u.saved is .Some(_) || u.lists is .Some(_) })
+        a.save_downloaded(request.key, request.name, request.songs.view_of())
+    }
     a.shut()
     a.download_request(request)
 }
@@ -375,7 +389,7 @@ fn App.playlist_downloads(a: App, list: Playlist) -> Vec<bloodbeat.sources.Song>
     songs
 }
 
-/// A local playlist download follows its edits. Deleting the playlist itself leaves the separate download to manage.
+/// A local playlist download follows its edits; a playlist taken out for good asks its download out with it.
 pub fn App.download_updates(a: App) -> Vec<str> {
     let updates: Vec<str> = []
     for list in a.kept.lists {
