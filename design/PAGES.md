@@ -11,7 +11,9 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   an artist's or a playlist's page has that of its picture; every other page that of what plays. Orange covers turn it brown,
   black-and-white ones grey, and so does an episode. When a cover is read, or another song comes, the colour changes over in half
   a second. The app has no colour of its own and no setting for one; the one chosen in 0.6 stays in what is written down. Small
-  letters keep a contrast of 4.5 to 1 on every ground, whatever the cover.
+  letters keep a contrast of 4.5 to 1 on every ground, whatever the cover. **One ink:** everything drawn on the screen is white;
+  the page's colour stands around it, in grounds, beds, lines and borders — never in a sign or a word itself, but what is sung.
+  What cannot be done may be faint.
 - Signs are drawn (`core/icons.blood`): strokes with round ends, those that start or stop something filled. Letters the font does
   not have, as Russian ones, come in the phone's own, on the same line and in the same weight.
 - What does not fit its line ends in dots; a screen reader says all of it. An album's or a playlist's name may take two lines.
@@ -41,8 +43,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - **A screen made anew is where the last one was** (27 December 2026): after another text size, display size or language, or
   when Android dropped the screen while the app was away, the same page stands there, scrolled as it was, an open player open.
   Sheets and menus do not come back.
-- **The places,** each with its sign and its word: Home, Search, Library, Songs, More. The one one is at is white with its sign filled; a
-  page gone into belongs to the place it was opened from. The app begins with Home.
+- **The places,** each with its sign and its word, all of them white: Home, Search, Library, Songs, More. The one one is at has its
+  sign filled; a page gone into belongs to the place it was opened from. The app begins with Home.
 - **What can be done with the page** has a row of its own over what plays, only on pages that were gone into: Back, Save or Saved
   (where it can be saved), Shuffle, and Play. A directory of podcasts has only Back. On an artist's page a row
   of his parts stands over it.
@@ -52,8 +54,9 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   - **The queue is this page's** when it holds just its songs that can play, in any order: not after one was added or taken out,
     after similar songs ran on, or from another source. Played to its end, Play and Shuffle start the page anew.
   - **Shuffle** switches shuffle on and off while the queue is the page's, the song going on; else it starts the songs shuffled.
-    While on, its sign stands turned over and lit, its word white and bold, a line under both. The player's Shuffle is lit with
-    its line, and Up next says "Shuffled" beside the sign.
+    While on, its sign stands turned over, its word white and bold, and a line in the page's colour stands under both. So it is
+    with everything of the player that can be on: white, with a short thick line in the colour of what plays when on. Up next
+    says "Shuffled", white, beside the sign.
   - **The row answers a finger** (27 December 2026): under it the sign and word shrink, Play's outline draws in; let go, they
     spring back, and a light runs once round the outline where playing starts or stops. Save bursts into "Saved" and turns back.
     With motion off only the new state shows.
@@ -103,8 +106,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - While a video episode plays, the portrait player has "Audio only" with headphones, in words, under the episode's names. On, it is filled, the
   picture is not even decoded, the microphone stands in the cover's place and the sound goes on from where it was. It stays so for
   later videos until switched off. Songs and sound-only episodes have no such button.
-- **No shape shows under a finger:** no circle or colour behind what is pressed, only the answer of a page's row. A song that is
-  carried has a band.
+- **No shape shows under a finger:** no circle or colour behind what is pressed, only the answer of a page's row — what is
+  pressed dims a little, and nothing else changes. A song that is carried has a band.
 - **A tap on a song plays it and the page stays,** in every list. The player opens only when it is asked for.
 - **A song is its name with the artist right below it,** wherever one appears. The one that plays has three bars over its cover, or in
   the place of its number, and its name in the page's colour. The bars move while it sounds and come to rest when it pauses.
@@ -247,7 +250,9 @@ Undo is gone: after its ten seconds, or ten seconds from the press where it was 
 each, with a small cover (a circle for an artist), the name, and under it what it is and by whom ("Album · Massive Attack",
 "Playlist · 9 songs", "Podcast · 4 episodes"; the phone sign before what is on the phone). A playlist saved at a source stands with
 one's own, its row saying by whom (Downloads below). **The saved songs stand first;** a tap
-opens them as a page. Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
+opens them as a page. Under the title and its summary stands the way into **Downloads**, a row
+of its own, evenly held by the one padding; in the covers it stands in the first empty place over
+the tiles' end. Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
 at once: a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
 - **Filters** lie on the foot in one 52 dp row, with the padding over and under them: Playlists, Albums, Artists,
   Podcasts. One shows only its kind; tapped again, or Back, it
@@ -280,7 +285,7 @@ A song's own sheet also has Remove; held and moved, it changes place, and Order 
 - A song that will not play stops there: no other is started or asked for, and the card says "Could not play …". Play tries the
   same song again. Where there is another way to it the card has **Play from** and the source's name, one press, and stands ten
   seconds; if that does not play either, it offers the next.
-- A name is typed in a sheet, just above the keyboard.
+- A name is typed in a sheet, just above the keyboard, in the search's own flat field.
 - Nothing asks "are you sure": what was done stands on the card of Undo for ten seconds. Taking a downloaded thing out of the saved music is the one ask, for what is deleted cannot be undone (Downloads below).
 
 ### Downloads

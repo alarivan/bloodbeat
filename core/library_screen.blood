@@ -52,7 +52,7 @@ fn thing_art(a: App, mut v: ui.View<Msg>, p: Page, t: Tile, size: Size, side: f3
             .List(x) => v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v => covers(a, mut v, .Row, a.list_covers(x), side, look) }
             .Saved => {
                 let key = v.style(ui.Style { bg: fill(look.ink.key), radius: CORNER })
-                v.col("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: key }) { mut v => sign_in(mut v, .Tick, side * 0.44, look.ink.on_key) }
+                v.col("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: key }) { mut v => sign_in(mut v, .Tick, side * 0.44, WHITE) }
             }
             .Dir(_) | .Episode(_) => v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v => blank(mut v, .Podcast, side, look) }
             .Gap | .New => {}
@@ -95,7 +95,7 @@ fn item_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: Look) {
                 continue
             }
             v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
-                line(mut v, "name", name, wide, L_NAME, if lit { look.ink.lit } else { WHITE }, T_LIB, ui.FACE_MEDIUM)
+                line(mut v, "name", name, wide, L_NAME, if lit { look.ink.lit } else { WHITE }, T_NAME, ui.FACE_MEDIUM)
                 v.row("under", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
                     if phone { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
                     line(mut v, "text", under, std.num.max<f32>(wide - if phone { T_SUB + 4.0 } else { 0.0 }, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
@@ -134,7 +134,7 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
             let lit = a.tile_plays(p, t)
             let cut = cuts.view_of()[i]
             v.stack_ix(k, ui.Box { w: .Fixed(wide), h: .Fixed(pressed) }) { mut v =>
-                v.col("seen", ui.Box { w: .Fixed(wide), h: .Fixed(pressed), pad: ui.Insets.xy(0.0, CARD_REACH) }) { mut v =>
+                v.col("seen", ui.Box { w: .Fixed(wide), h: .Fixed(pressed), pad: ui.Insets.xy(0.0, CARD_REACH), style: press_mark(mut v) }) { mut v =>
                     v.stack("bed", ui.Box { w: .Fixed(wide), h: .Fixed(CARD_H), style: bed }) { mut v =>
                         v.row("mark", ui.Box { h: .Fixed(CARD_H), gap: GAP, align: .Center, justify: a.near() }) { mut v =>
                             for j in 0..2 {
@@ -182,7 +182,7 @@ fn App.to_top(mut a: App) {
 fn App.filtered(a: App, place: Place) -> bool { place is .Library && a.part != .Songs }
 
 /// The filters' width, and that of the button at the thumb's end.
-fn App.chip_wide(a: App) -> f32 { std.num.max<f32>(a.width - 2.0 * CARD_SIDE - END_KEY - 4.0 * 4.0, 0.0) / 4.0 }
+fn App.chip_wide(a: App) -> f32 { std.num.max<f32>(a.width - 2.0 * CARD_SIDE - END_KEY - DENSE * 4.0, 0.0) / 4.0 }
 
 const SHOWN_PARTS: u64 = 4
 fn shown_part(k: u64) -> Part { match k { 0 => .Lists, 1 => .Albums, 2 => .Artists, _ => .Podcasts } }
@@ -191,7 +191,7 @@ fn shown_part(k: u64) -> Part { match k { 0 => .Lists, 1 => .Albums, 2 => .Artis
 /// pressed.
 fn filters_row(a: App, mut v: ui.View<Msg>, look: Look) {
     let w = a.chip_wide()
-    v.row("filters", ui.Box { h: .Fixed(FILTERS), gap: 4.0, pad: ui.Insets.xy(CARD_SIDE, (FILTERS - BOX) / 2.0) }) { mut v =>
+    v.row("filters", ui.Box { h: .Fixed(FILTERS), gap: DENSE, pad: ui.Insets.xy(CARD_SIDE, (FILTERS - BOX) / 2.0) }) { mut v =>
         for k in 0..SHOWN_PARTS + 1 {
             let n = a.nth(k, SHOWN_PARTS + 1)
             if n == SHOWN_PARTS {
@@ -202,11 +202,11 @@ fn filters_row(a: App, mut v: ui.View<Msg>, look: Look) {
             let part = shown_part(n)
             let on = a.part == part
             let name = part.name()
-            let bed = v.style(ui.Style { bg: fill(if on { look.ink.key } else { mixed(look.ink.ground, WHITE, 0.1) }), radius: CORNER })
+            let bed = v.style(ui.Style { bg: fill(if on { look.ink.key } else { mixed(look.ink.ground, WHITE, 0.1) }), radius: CORNER, inherit_hover: true, pressed_opacity: .Some(0.65) })
             v.row(name, ui.Box { w: .Fixed(w), h: .Fixed(BOX), gap: 3.0, align: .Center, justify: .Center, style: bed }) { mut v =>
-                let rgb = if on { look.ink.on_key } else { WHITE }
+                let rgb = WHITE
                 // On a narrow screen the word is more than the cross.
-                if on && v.measure_text(name, ui.Font.sized(T_SMALL, ui.FACE_SEMIBOLD)) + 13.0 <= w { sign_in(mut v, .Wipe, 10.0, rgb) }
+                if on && v.measure_text(name, ui.Font.sized(T_SMALL, ui.FACE_SEMIBOLD)) + 13.0 <= w { sign_in(mut v, .Wipe, ICON_INLINE, rgb) }
                 let word = ink(mut v, rgb, T_SMALL, ui.FACE_SEMIBOLD, .Left)
                 v.text_box("says", name, .Hug, .Fixed(L_SUB), word)
             }
@@ -222,7 +222,7 @@ fn filter_keys(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
     let below = a.bottom + a.foot_height(place) + out - FOOT_TOP - FILTERS
     let w = a.chip_wide()
     v.col("filter keys", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: std.num.max<f32>(below, 0.0) } }) { mut v =>
-        v.row("keys", ui.Box { h: .Fixed(FILTERS), gap: 4.0, pad: ui.Insets.xy(CARD_SIDE, 0.0) }) { mut v =>
+            v.row("keys", ui.Box { h: .Fixed(FILTERS), gap: DENSE, pad: ui.Insets.xy(CARD_SIDE, 0.0) }) { mut v =>
             for k in 0..SHOWN_PARTS + 1 {
                 let n = a.nth(k, SHOWN_PARTS + 1)
                 if n == SHOWN_PARTS {
@@ -268,7 +268,7 @@ fn sort_row(a: App, mut v: ui.View<Msg>, i: u64, wide: f32, look: Look) {
     // What is chosen has the tick, of the orders as of list and covers.
     v.stack(says.clone(), ui.Box { w: .Fixed(wide), h: .Fixed(ITEM) }) { mut v =>
         sheet_row(mut v, a.kept.left, "row", says, "", wide, msg, on, look) { mut v =>
-            if on { sign_in(mut v, .Tick, ICON_ROW, look.ink.lit) } else if i < 5 { v.spacer("mark", .Fixed(ICON_ROW), .Fixed(1.0)) } else { sign_in(mut v, .Plus, ICON_ROW, WHITE) }
+            if on { sign_in(mut v, .Tick, ICON_ROW, WHITE) } else if i < 5 { v.spacer("mark", .Fixed(ICON_ROW), .Fixed(1.0)) } else { sign_in(mut v, .Plus, ICON_ROW, WHITE) }
         }
     }
 }

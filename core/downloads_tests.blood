@@ -61,7 +61,7 @@ test "a partial group only offers verified copies and retains exact retry and de
     let key = "album:youtube:fixture"
     let job = DownloadJob { key: key.clone(), name: "Two tones", songs: [download_song(ready), download_song(broken)], state: "failed", at: broken.clone(), total: 2, done: 1, size: 15_000 }
     assert a.downloads(std.json.encode(Offline { jobs: [job], copies: [ready.clone()] }))
-    assert a.download_mark(ready) == .Some(.Phone) && a.download_mark(broken) == .Some(.Wipe)
+    assert a.download_mark(ready) == .Some(.Phone) && a.download_mark(broken) == .Some(.Failed)
     a.go(.OfflineGroup(key.clone()))
     assert a.meant() == [a.places.lookup(ready) ?? GONE]
     let p = a.pages[a.pages.len() - 1]
@@ -216,13 +216,13 @@ test "downloads explain transfer failures without exposing endpoints and mark th
         job.state = state.clone()
         assert a.downloads(std.json.encode(Offline { jobs: [job.clone()] }))
         let (reason, track, sign) = a.download_words(job)
-        assert reason != "Could not download" && track == "Fixture tone" && sign == .Wipe && a.download_mark(id) == .Some(.Wipe)
+        assert reason != "Could not download" && track == "Fixture tone" && sign == .Failed && a.download_mark(id) == .Some(.Failed)
     }
     job.state = "http:403"
     assert a.download_words(job).0 == "HTTP 403"
     let single = job.clone()
     single.key = "song:$id"
-    assert a.download_words(single) == ("HTTP 403", "", .Wipe) && single.saved_words().is_empty()
+    assert a.download_words(single) == ("HTTP 403", "", .Failed) && single.saved_words().is_empty()
     for state in ["failed", "http:600", "http:403 https://source.invalid/secret"] {
         job.state = state.clone()
         assert a.download_words(job).0 == "Could not download"

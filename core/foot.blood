@@ -58,7 +58,7 @@ fn blocks(mut v: ui.View<Msg>) {
 fn App.act_keys(a: App, p: Page) -> (Vec<Act>, Vec<f32>) {
     let acts = a.acts_of(p)
     let n = acts.len()
-    let one = (a.width - 4.0 * n.saturating_sub(1).to_f32()) / if acts.contains(Act.Play) { n.to_f32() + 0.4 } else { 4.0 }
+    let one = (a.width - DENSE * n.saturating_sub(1).to_f32()) / if acts.contains(Act.Play) { n.to_f32() + 0.4 } else { 4.0 }
     let out: Vec<Act> = []
     let wide: Vec<f32> = []
     for k in 0..n {
@@ -81,7 +81,7 @@ fn foot_keys(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
     let (acts, wide) = a.act_keys(p)
     let none = !p.has_playable()
     v.col("press", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: below } }) { mut v =>
-        v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, justify: a.near() }) { mut v =>
+        v.row("acts", ui.Box { h: .Fixed(ACTS), gap: DENSE, justify: a.near() }) { mut v =>
             for k in 0..acts.len() {
                 let act = acts[k]
                 let (name, _sign) = said(act)
@@ -181,10 +181,10 @@ fn card(a: App, mut v: ui.View<Msg>, look: Look) {
                     }
                     1 => sign_button(mut v, "pause", if a.paused { .Play } else { .Pause }, END_KEY, CARD_BODY, CARD_ICON, WHITE, .Pause, if a.paused { "Play" } else { "Pause" }, look)
                     // An episode has none after it: its bin stands there.
-                    2 => if cast { sign_button(mut v, "next", .Bin, END_KEY, CARD_BODY, ICON_ROW + 2.0, WHITE, .EraseNow, "Delete ${t.title}", look) } else {
+                    2 => if cast { sign_button(mut v, "next", .Bin, END_KEY, CARD_BODY, CARD_ICON, WHITE, .EraseNow, "Delete ${t.title}", look) } else {
                         sign_button(mut v, "next", .Next, END_KEY, CARD_BODY, CARD_ICON, if a.last && !a.more_comes() { look.ink.faint } else { WHITE }, .Next, "Next", look)
                     }
-                    _ => nudged(mut v, "away", fold, END_KEY, CARD_BODY, ICON_ROW + 2.0, WHITE, edge_nudge(fold, ICON_ROW + 2.0, END_KEY, !a.kept.left), .Away, if away { "Show the places" } else { "Put the places away" }, look)
+                    _ => nudged(mut v, "away", fold, END_KEY, CARD_BODY, CARD_ICON, WHITE, edge_nudge(fold, CARD_ICON, END_KEY, !a.kept.left), .Away, if away { "Show the places" } else { "Put the places away" }, look)
                 }
             }
         }
@@ -243,14 +243,14 @@ fn menu_word(mut v: ui.View<Msg>, word: str, look: Look) {
 /// A sign over its word, `w` wide or as wide as there is room.
 fn labelled(mut v: ui.View<Msg>, name: str, sign: Sign, w: f32, here: bool, msg: Msg, look: Look) {
     v.stack(name, ui.Box { w: if w > 0.0 { .Fixed(w) } else { .Fill }, h: .Fixed(MENU) }) { mut v =>
-        under_sign(mut v, name, sign, NAV_ICON, MENU, if here { look.ink.lit } else { WHITE }, false)
+        under_sign(mut v, name, sign, NAV_ICON, MENU, WHITE, here)
         v.button_box("press", name, .Fill, .Fixed(MENU), look.press, msg)
         if here { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
     }
 }
 
 fn under_sign(mut v: ui.View<Msg>, name: str, sign: Sign, size: f32, h: f32, rgb: u32, solid: bool) {
-    v.col("mark", ui.Box { gap: 1.0, align: .Center, pad: ui.Insets { left: 0.0, top: (h - size - 1.0 - L_SUB) / 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+    v.col("mark", ui.Box { gap: 1.0, align: .Center, pad: ui.Insets { left: 0.0, top: (h - size - 1.0 - L_SUB) / 2.0, right: 0.0, bottom: 0.0 }, style: press_mark(mut v) }) { mut v =>
         sign_as(mut v, sign, size, rgb, solid)
         let word = ink(mut v, rgb, T_WORD, ui.FACE_MEDIUM, .Center)
         v.text_box("word", name, .Fill, .Fixed(L_SUB), word)
@@ -290,7 +290,7 @@ fn nav(a: App, mut v: ui.View<Msg>, look: Look) {
                 .More => if on { ("Close", .Wipe, .Fold) } else { ("More", .Menu, .Fold) }
             }
             v.stack(name, ui.Box { h: .Fixed(NAV) }) { mut v =>
-                under_sign(mut v, name, sign, NAV_ICON, NAV, if on || spot == .More { WHITE } else { look.ink.soft }, on)
+                under_sign(mut v, name, sign, NAV_ICON, NAV, WHITE, on)
                 v.button_box("press", name, .Fill, .Fixed(NAV), look.press, msg)
                 if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
             }
@@ -308,7 +308,7 @@ fn field_ground(a: App, mut v: ui.View<Msg>, look: Look) {
                 v.col("fetches", ui.Box { h: .Fill, justify: .End }) { mut v => lit_line(mut v, std.num.max<f32>(a.width - 2.0 * CARD_SIDE, 0.0), 2.0, !a.reduced, look.ink.lit) }
             }
             if !a.query.value.is_empty() {
-                v.col("wipe", ui.Box { h: .Fill, align: if a.kept.left { .Start } else { .End } }) { mut v => sign_button(mut v, "button", .Wipe, FIELD_BOX, FIELD_BOX, 20.0, look.ink.soft, .Wipe, "Clear", look) }
+                v.col("wipe", ui.Box { h: .Fill, align: if a.kept.left { .Start } else { .End } }) { mut v => sign_button(mut v, "button", .Wipe, FIELD_BOX, FIELD_BOX, ICON_FIELD, WHITE, .Wipe, "Clear", look) }
             }
         }
     }
@@ -360,7 +360,7 @@ fn nudged(mut v: ui.View<Msg>, key: str, sign: Sign, w: f32, h: f32, size: f32, 
             v.col("outline", ui.Box { pad }) { mut v => sign_as(mut v, sign, size, 0x202020, false, 2.0) }
             v.decorative()
         }
-        v.col("mark", ui.Box { pad }) { mut v => sign_in(mut v, sign, size, rgb) }
+        v.col("mark", ui.Box { pad, style: press_mark(mut v) }) { mut v => sign_in(mut v, sign, size, rgb) }
         v.button_box("press", name, .Fixed(w), .Fixed(h), look.press, msg)
     }
 }

@@ -382,7 +382,7 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Tiles { across, .. } | .Squares(across) => a.side(across) + NAME + WHOSE + GAP
         .Item(_) => LROW
         .Cards(_) => CARD_H + GAP
-        .Make => KEY + PAD
+        .Make => ROW
         .Apart => 2.0 * PAD
         .Sect(i) => {
             let s = p.sects.view_of()[i]
@@ -410,7 +410,7 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
             2.0 * GAP + L_NAME * if a.offline.error.is_empty() { 1.0 } else { 2.0 }
         } else { ROW }
         .Wait | .Empty => ROW
-        .Press | .Find | .Again(_) => KEY + PAD
+        .Press | .Find | .Again(_) => ROW
         .Set(_) | .Pick(_) | .BackupNote => ITEM
     }
 }

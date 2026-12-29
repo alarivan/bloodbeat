@@ -152,7 +152,7 @@ fn sheet_head(a: App, mut v: ui.View<Msg>, title: str, by: str, from: str, look:
                     if !by.is_empty() { line(mut v, "by", by, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                     if !from.is_empty() { line(mut v, "from", from, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                 }
-                _ => nudged(mut v, "close", .Wipe, END_KEY, KEY, ICON_ROW, look.ink.soft, edge_nudge(.Wipe, ICON_ROW, END_KEY, !a.kept.left), .Shut, "Close", look)
+                _ => nudged(mut v, "close", .Wipe, END_KEY, KEY, ICON_ROW, WHITE, edge_nudge(.Wipe, ICON_ROW, END_KEY, !a.kept.left), .Shut, "Close", look)
             }
         }
     }
@@ -190,7 +190,7 @@ fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
         let said = if from.is_empty() { "" } else { "From $from" }
         if t.ms > 0 { said.push(if said.is_empty() { clock(t.ms) } else { " · ${clock(t.ms)}" }) }
         if a.download_mark(t.id) is .Some(mark) {
-            let state = match mark { .Phone => "Downloaded", .Wipe => "Download failed", _ => "Download pending" }
+            let state = match mark { .Phone => "Downloaded", .Failed => "Download failed", _ => "Download pending" }
             said.push(if said.is_empty() { state.clone() } else { " · $state" })
         }
         sheet_head(a, mut v, t.title, t.artist, said, look) { mut v => framed(a, mut v, "cover", .Row, t.cover, CARD_COVER, look.square, look) }
@@ -273,7 +273,7 @@ fn sheet_act(a: App, mut v: ui.View<Msg>, act: Act, song: u64, wide: f32, look: 
 /// One thing to press in a sheet, `w` wide. `mark` is up to a row's cover.
 @inline
 fn sheet_row(mut v: ui.View<Msg>, left: bool, key: str, says: str, under: str, w: f32, msg: Msg, chosen: bool, look: Look, mark: |mut ui.View<Msg>| -> ()) {
-    let feedback = if msg is .Sleep(_) { sleep_press(mut v) } else { ui.StyleId.none() }
+    let feedback = press_mark(mut v)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(ITEM) }) { mut v =>
         v.row("mark", ui.Box { h: .Fixed(ITEM), gap: 2.0 * PAD, align: .Center, pad: ui.Insets.xy(SIDES, 0.0), style: feedback }) { mut v =>
             // The narrowest a sign leaves; a picture is wider, and its names are cut that much sooner.
@@ -325,16 +325,16 @@ fn naming(a: App, mut v: ui.View<Msg>, n: Naming, look: Look) {
         .Address => ("Add an addon", "Its address, starting with https://", .Plug)
     }
     sheet_head(a, mut v, title, hint, "", look) { mut v => sign_in(mut v, sign, CARD_ICON, look.ink.soft) }
-    v.row("typed", ui.Box { h: .Fixed(TYPED), gap: PAD, pad: ui.Insets.xy(SIDES, (TYPED - KEY) / 2.0) }) { mut v =>
+    v.row("typed", ui.Box { h: .Fixed(TYPED), gap: GAP, pad: ui.Insets.xy(SIDES, (TYPED - KEY) / 2.0) }) { mut v =>
         for k in 0..2 {
             if a.nth(k, 2) == 0 {
-                let bed = v.style(ui.Style { bg: fill(look.ink.menu), border_w: 1.0, border: fill(look.ink.soft), radius: CORNER })
+                let bed = v.style(ui.Style { bg: fill(mixed(look.ink.sheet, WHITE, 0.1)), radius: CORNER })
                 v.rect("bed", ui.Box { h: .Fixed(KEY), style: bed })
                 continue
             }
             let key = v.style(ui.Style { bg: fill(look.ink.key), radius: CORNER })
             v.stack("done", ui.Box { w: .Fixed(DONE), h: .Fixed(KEY), style: key }) { mut v =>
-                let word = ink(mut v, look.ink.on_key, T_NAME, ui.FACE_SEMIBOLD, .Center)
+                let word = ink(mut v, WHITE, T_SMALL, ui.FACE_SEMIBOLD, .Center)
                 let says = match n.what { .Address => "Add", .Name => if n.list is .Some(_) { "Save" } else { "Make" }, _ => "Save" }
                 v.col("mark", ui.Box { h: .Fixed(KEY), justify: .Center }) { mut v =>
                     v.text_box("says", says, .Fill, .Fixed(L_NAME), word)

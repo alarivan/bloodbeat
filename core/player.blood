@@ -259,10 +259,10 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
 fn audio_only(a: App, mut v: ui.View<Msg>, look: Look) {
     let on = a.kept.sound_only
     let ground = v.style(ui.Style { bg: fill(if on { look.ink.key } else { mixed(look.ink.ground, WHITE, 0.12) }), radius: CORNER })
-    let rgb = if on { look.ink.on_key } else { WHITE }
+    let rgb = WHITE
     v.col("sound", ui.Box { h: .Fixed(FOLD_ROW + a.card_room()), align: if a.kept.left { .End } else { .Start }, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 0.0 } }) { mut v =>
         v.stack("only", ui.Box { w: .Fixed(SOUND_KEY), h: .Fixed(KEY) }) { mut v =>
-            v.col("seen", ui.Box { h: .Fixed(KEY), justify: .Center }) { mut v =>
+            v.col("seen", ui.Box { h: .Fixed(KEY), justify: .Center, style: press_mark(mut v) }) { mut v =>
                 v.row("mark", ui.Box { h: .Fixed(BOX), gap: PAD, align: .Center, justify: .Center, style: ground }) { mut v =>
                     sign_in(mut v, .Headphones, ICON_BTN, rgb)
                     let word = ink(mut v, rgb, T_SMALL, ui.FACE_MEDIUM, .Left)
@@ -321,7 +321,7 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
     let color = if on || toggle { WHITE } else { look.ink.faint }
     v.stack(name, ui.Box { h: .Fixed(tall) }) { mut v =>
         v.rect("bed", ui.Box { h: .Fixed(if open > 0.0 { tall } else { mark }), style: ground })
-        v.row("mark", ui.Box { h: .Fixed(mark), gap: PAD + 2.0, align: .Center, pad: a.sided(SIDES, 0.0, if toggle { thumb.w } else { SIDES }, 0.0) }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(mark), gap: PAD + 2.0, align: .Center, pad: a.sided(SIDES, 0.0, if toggle { thumb.w } else { SIDES }, 0.0), style: press_mark(mut v) }) { mut v =>
             // In the left hand the arrow leads the row.
             if a.kept.left { if on { arrow_in(mut v, open, ICON_ROW, WHITE) } else { v.spacer("arrow", .Fixed(ICON_ROW), .Fixed(1.0)) } }
             sign_in(mut v, sign, ICON_ROW, color)
@@ -362,10 +362,10 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
 /// That what comes is shuffled: the word, its sign and the line under them in the colour of what plays. Its width.
 fn shuffled_mark(mut v: ui.View<Msg>, look: Look) -> f32 {
     let word = v.measure_text("Shuffled", ui.Font.sized(T_NAME, ui.FACE_BOLD)) + 1.0
-    let wide = 16.0 + PAD - 1.0 + word
+    let wide = ICON_ROW + PAD - 1.0 + word
     v.stack("mixed", ui.Box { w: .Fixed(wide), h: .Fixed(FOLD_ROW - 2.0) }) { mut v =>
         v.row("sign", ui.Box { h: .Fixed(FOLD_ROW - 2.0), gap: PAD - 1.0, align: .Center }) { mut v =>
-            sign_in(mut v, .Shuffle, 16.0, look.ink.lit)
+            sign_in(mut v, .Shuffle, ICON_ROW, WHITE)
             let white = ink(mut v, WHITE, T_NAME, ui.FACE_BOLD, .Left)
             v.text_box("word", "Shuffled", .Fixed(word), .Fixed(L_NAME), white)
         }
@@ -383,16 +383,22 @@ fn tools_row(a: App, mut v: ui.View<Msg>, acts: Vec<Act>, look: Look) {
         let turned = !acts.contains(Act.Earlier)
         for k in 0..acts.len() {
             let act = acts[if turned { a.nth(k, acts.len()) } else { k }]
-            let (name, sign) = said(act)
-            let on = act == .Continue && a.kept.similar
-            let rgb = if on { look.ink.lit } else { look.ink.soft }
-            v.stack(name, ui.Box { h: .Fixed(TOOLS) }) { mut v =>
-                v.row("mark", ui.Box { h: .Fixed(TOOLS), gap: PAD, align: .Center, justify: .Center }) { mut v =>
-                    sign_in(mut v, sign, ICON_BTN, rgb)
-                    let word = ink(mut v, rgb, T_SMALL, ui.FACE_MEDIUM, .Left)
-                    v.text_box("says", name, .Hug, .Fixed(L_SUB), word)
-                }
-                v.decorative()
+        let (name, sign) = said(act)
+        let on = act == .Continue && a.kept.similar
+        let rgb = WHITE
+        v.stack(name, ui.Box { h: .Fixed(TOOLS) }) { mut v =>
+            v.row("mark", ui.Box { h: .Fixed(TOOLS), gap: PAD, align: .Center, justify: .Center }) { mut v =>
+                sign_in(mut v, sign, ICON_BTN, rgb)
+                let word = ink(mut v, rgb, T_SMALL, ui.FACE_MEDIUM, .Left)
+                v.text_box("says", name, .Hug, .Fixed(L_SUB), word)
+            }
+            // What is on has the colour of what plays in a line under it, as everywhere in the player.
+            if on {
+                let wide = v.measure_text(name, ui.Font.sized(T_SMALL, ui.FACE_MEDIUM)) + ICON_BTN + PAD + 1.0
+                let lit = v.style(ui.Style { bg: fill(look.ink.lit) })
+                v.col("under", ui.Box { h: .Fixed(TOOLS), align: .Center, pad: ui.Insets { left: 0.0, top: TOOLS / 2.0 + ICON_BTN / 2.0 + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(wide), h: .Fixed(3.0), style: lit }) }
+            }
+            v.decorative()
                 v.button_box("press", if act == .Continue { if on { "Continue, on" } else { "Continue, off" } } else { name.clone() }, .Fill, .Fixed(TOOLS), look.press, .Do(act))
                 if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
             }
@@ -483,24 +489,24 @@ const SLEEP_END_LABEL: str = "End of current item"
 
 fn sleep_left(ms: u64) -> str { "${clock((ms + 999) / 1_000 * 1_000)} left" }
 
-fn sleep_press(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { inherit_hover: true, pressed_opacity: .Some(0.65) }) }
-
 fn sleep_button(a: App, mut v: ui.View<Msg>, w: f32, h: f32, look: Look) {
     let (label, name): (str, str) = match a.sleep {
         .Off => ("Sleep timer", "Sleep timer")
         .End => ("At end", "Sleep timer, $SLEEP_END_LABEL")
         .Timed(ms) => { let left = sleep_left(ms); (left.clone(), "Sleep timer, $left") }
     }
-    let rgb = if a.sleep == .Off { look.ink.soft } else { look.ink.lit }
-    let feedback = sleep_press(mut v)
+    // On, its colour is in a line under it, as everywhere in the player; the sign stays before its word in either hand.
+    let on = a.sleep != .Off
     v.stack("sleep", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        v.row("mark", ui.Box { h: .Fixed(h), gap: 4.0, align: .Center, justify: .Center, style: feedback }) { mut v =>
-            for k in 0..2 {
-                if a.nth(k, 2) == 0 { sign_in(mut v, .Clock, 16.0, rgb) } else {
-                    let word = ink(mut v, rgb, T_SMALL, ui.FACE_MEDIUM, .Left)
-                    v.text_box("says", label, .Hug, .Fixed(L_SUB), word)
-                }
-            }
+        v.row("mark", ui.Box { h: .Fixed(h), gap: 4.0, align: .Center, justify: .Center, style: press_mark(mut v) }) { mut v =>
+            sign_in(mut v, .Clock, ICON_ROW, WHITE)
+            let word = ink(mut v, WHITE, T_SMALL, ui.FACE_MEDIUM, .Left)
+            v.text_box("says", label, .Hug, .Fixed(L_SUB), word)
+        }
+        if on {
+            let wide = v.measure_text(label, ui.Font.sized(T_SMALL, ui.FACE_MEDIUM)) + ICON_ROW + 5.0
+            let lit = v.style(ui.Style { bg: fill(look.ink.lit) })
+            v.col("under", ui.Box { h: .Fixed(h), align: .Center, pad: ui.Insets { left: 0.0, top: h / 2.0 + ICON_ROW / 2.0 + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(wide), h: .Fixed(3.0), style: lit }) }
         }
         v.decorative()
         v.button_box("press", name, .Fixed(w), .Fixed(h), look.press, .SleepMenu)
@@ -539,7 +545,7 @@ fn sleep_sheet(a: App, mut v: ui.View<Msg>, list: ui.VList, look: Look) {
             let selected = a.sleep == timer
             v.stack_ix(i, ui.Box { h: .Fixed(ITEM) }) { mut v =>
                 sheet_row(mut v, a.kept.left, "timer", label, "", a.width, .Sleep(timer), selected, look) { mut v =>
-                    sign_in(mut v, if selected { .Tick } else if i == 7 { .Wipe } else { .Clock }, ICON_ROW, if selected { look.ink.lit } else { look.ink.soft })
+                    sign_in(mut v, if selected { .Tick } else if i == 7 { .Wipe } else { .Clock }, ICON_ROW, if selected { WHITE } else { look.ink.soft })
                 }
             }
         }
@@ -560,7 +566,7 @@ fn switched(mut v: ui.View<Msg>, key: str, sign: Sign, on: bool, w: f32, h: f32,
             let lit = v.style(ui.Style { bg: fill(look.ink.lit) })
             v.col("on", ui.Box { pad: ui.Insets { left: (w - 18.0) / 2.0 + nudge, top: h / 2.0 + PLAYER_ICON / 2.0 + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(18.0), h: .Fixed(3.0), style: lit }) }
         }
-        nudged(mut v, "button", sign, w, h, PLAYER_ICON, if on { look.ink.lit } else { WHITE }, nudge, msg, name, look)
+        nudged(mut v, "button", sign, w, h, PLAYER_ICON, WHITE, nudge, msg, name, look)
         if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
     }
 }

@@ -104,7 +104,7 @@ pub fn App.downloads(mut a: App, text: str) -> bool {
         for song in job.songs {
             if !a.places.contains(song.id) { let _ = a.meet(song) }
             if a.downloaded.contains(song.id) { continue }
-            if failed && job.at == song.id { a.off_marks.insert(song.id.clone(), .Wipe) }
+            if failed && job.at == song.id { a.off_marks.insert(song.id.clone(), .Failed) }
             else if working { a.off_marks.insert(song.id.clone(), .Download) }
         }
     }
@@ -495,7 +495,7 @@ fn App.download_words(a: App, j: DownloadJob) -> (str, str, Sign) {
         "paused" => ("Paused", "", .Download)
         _ => {
             let track = if !j.key.starts_with("song:") && a.places.lookup(j.at) is .Some(i) { a.tracks[i].title.clone() } else { "" }
-            (j.failure(), if track.is_empty() && j.state == "space" { "Free some storage and try again" } else { track }, .Wipe)
+            (j.failure(), if track.is_empty() && j.state == "space" { "Free some storage and try again" } else { track }, .Failed)
         }
     }
 }
@@ -515,25 +515,19 @@ fn download_progress_line(a: App, mut v: ui.View<Msg>, j: DownloadJob, w: f32, h
     }
 }
 
-fn download_press(mut v: ui.View<Msg>) -> ui.StyleId {
-    let clear = Option<ui.Color>.Some(ui.Color.clear())
-    v.style(ui.Style { bg: clear, color: clear, pressed_bg: .Some(ui.Color.from_rgb(WHITE, 0.24)), radius: CORNER })
-}
-
 fn download_button(mut v: ui.View<Msg>, id: u64, name: str, act: Act, title: str, w: f32, look: Look) {
     let key = download_verb(act)
     let main = act == .RetryDownload
     let bed = v.style(ui.Style { bg: fill(if main { look.ink.key } else { look.ink.up }), radius: CORNER })
-    let word = ink(mut v, if main { look.ink.on_key } else { WHITE }, T_SUB, ui.FACE_SEMIBOLD, .Center)
+    let word = ink(mut v, WHITE, T_SUB, ui.FACE_SEMIBOLD, .Center)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(ROW) }) { mut v =>
-        v.col("center", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+        v.col("center", ui.Box { h: .Fill, justify: .Center, style: press_mark(mut v) }) { mut v =>
             v.col("key", ui.Box { h: .Fixed(BOX), justify: .Center, style: bed }) { mut v =>
                 v.text_box("word", title, .Fill, .Fixed(L_SUB), word)
             }
         }
         v.decorative()
-        let press = download_press(mut v)
-        v.button_box("press", "$title: $name", .Fill, .Fixed(ROW), press, .DownloadControl { id, act })
+        v.button_box("press", "$title: $name", .Fill, .Fixed(ROW), look.press, .DownloadControl { id, act })
     }
 }
 
@@ -555,7 +549,7 @@ fn download_status(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: L
             v.row("words", ui.Box { h: .Fixed(h), align: .Center, gap: GAP, pad: a.sided(lead, 0.0, GAP, 0.0) }) { mut v =>
                 for i in 0..columns {
                     match a.nth(i, columns) {
-                        0 => sign_in(mut v, sign, ICON_ROW, if sign == .Wipe { 0xFF8B9C } else { look.ink.soft })
+                        0 => sign_in(mut v, sign, ICON_ROW, if sign == .Failed { ALARM } else { look.ink.soft })
                         1 => v.col("copy", ui.Box { w: .Fixed(room) }) { mut v =>
                             line(mut v, "title", name, room, L_NAME, WHITE, T_NAME, ui.FACE_MEDIUM)
                             if !under.is_empty() { line(mut v, "under", under, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
@@ -596,15 +590,14 @@ fn download_item(a: App, mut v: ui.View<Msg>, k: u64, h: f32, look: Look) {
                                 v.col("copy", ui.Box { w: .Fixed(room) }) { mut v =>
                                     line(mut v, "name", j.name, room, L_NAME, WHITE, T_NAME, ui.FACE_MEDIUM)
                                     line(mut v, "kind", about, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
-                                    line(mut v, "state", state, room, L_SUB, if sign == .Wipe { 0xFF8B9C } else { look.ink.soft }, T_SUB, ui.FACE_REGULAR)
+                                    line(mut v, "state", state, room, L_SUB, if sign == .Failed { ALARM } else { look.ink.soft }, T_SUB, ui.FACE_REGULAR)
                                     if !under.is_empty() { line(mut v, "under", under, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                                 }
                             }
                         }
                     }
                     v.decorative()
-                    let press = download_press(mut v)
-                    v.button_box("press", "${j.name}, $about, $state${if under.is_empty() { "" } else { ", $under" }}", .Fill, .Fixed(DOWNLOAD_ROW), press, .DownloadItem(id))
+                    v.button_box("press", "${j.name}, $about, $state${if under.is_empty() { "" } else { ", $under" }}", .Fill, .Fixed(DOWNLOAD_ROW), look.press, .DownloadItem(id))
                     download_progress_line(a, mut v, j, body, DOWNLOAD_ROW, look)
                 }
                 n => if n == 1 && main is .Some(act) {

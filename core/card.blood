@@ -112,15 +112,15 @@ fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
                         }
                         2 => if back {
                             v.stack("take", ui.Box { w: .Fixed(UNDO_KEY), h: .Fixed(CARD_SAYS) }) { mut v =>
-                                let word = ink(mut v, look.ink.key, T_NAME, ui.FACE_BOLD, .Center)
+                                let word = ink(mut v, WHITE, T_NAME, ui.FACE_BOLD, .Center)
                                 v.col("mark", ui.Box { h: .Fixed(CARD_SAYS), justify: .Center }) { mut v => v.text_box("says", "Undo", .Fill, .Fixed(L_NAME), word) }
                                 v.decorative()
                                 v.button_box("press", "Undo", .Fixed(UNDO_KEY), .Fixed(CARD_SAYS), look.press, .Undo)
                             }
                         } else if u.other is .Some(o) {
                             v.stack("offer", ui.Box { w: .Fixed(offer), h: .Fixed(CARD_SAYS) }) { mut v =>
-                                let lead = ink(mut v, look.ink.key, T_SUB, ui.FACE_REGULAR, .Center)
-                                let word = ink(mut v, look.ink.key, T_NAME, ui.FACE_BOLD, .Center)
+                                let lead = ink(mut v, WHITE, T_SUB, ui.FACE_REGULAR, .Center)
+                                let word = ink(mut v, WHITE, T_NAME, ui.FACE_BOLD, .Center)
                                 v.col("mark", ui.Box { h: .Fixed(CARD_SAYS), justify: .Center }) { mut v =>
                                     v.text_box("lead", "Play from", .Fill, .Fixed(L_SUB), lead)
                                     v.text_box("says", o.says, .Fill, .Fixed(L_NAME), word)
@@ -135,7 +135,7 @@ fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
             }
             if back {
                 let left = std.num.clamp<f32>(u.until.saturating_sub(a.clock).to_f32() / UNDO_NS.to_f32(), 0.0, 1.0)
-                let run = v.style(ui.Style { bg: fill(look.ink.key) })
+                let run = v.style(ui.Style { bg: fill(look.ink.lit) })
                 v.col("left", ui.Box { pad: ui.Insets { left: 0.0, top: CARD_SAYS - 2.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("run", ui.Box { w: .Fixed(w * left), h: .Fixed(2.0), style: run }) }
             }
         }

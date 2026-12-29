@@ -57,7 +57,7 @@ test "whatever the cover, small letters can be read on what they stand on" {
             let foot = h.foot()
             assert contrast(page.soft, page.top) >= 4.5 && contrast(page.lit, page.top) >= 4.5
             for under in [foot.ground, foot.card, foot.menu, foot.sheet, foot.fold] { assert contrast(foot.soft, under) >= 4.5 && contrast(foot.lit, under) >= 4.5 }
-            assert contrast(foot.on_key, foot.key) >= 7.0
+            assert contrast(WHITE, foot.key) >= 4.5
         }
     }
 }

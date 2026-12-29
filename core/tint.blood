@@ -145,9 +145,8 @@ struct Inks {
     fold: u32
     /// Nearly black, for the see-through under the places.
     deep: u32
-    /// The one filled button, and what stands on it.
+    /// The one filled button: white stands on it.
     key: u32
-    on_key: u32
     /// Words that are not being sung.
     sung: u32
     /// A switch that is on.
@@ -166,7 +165,7 @@ fn Hue.foot(h: Hue) -> Inks {
         ground, top: ground, up: h.shade(0.6, 0.17), soft: h.shade(0.7, 0.77), lit: h.shade(1.9, 0.80), faint: mixed(ground, WHITE, 0.35)
         card: h.shade(1.0, 0.25), menu: h.shade(1.0, 0.12), sheet: h.shade(0.8, 0.14), fold: h.shade(1.0, 0.23)
         deep: h.shade(1.0, 0.04)
-        key: h.shade(1.3, 0.86), on_key: h.shade(1.0, 0.12), sung: h.shade(0.7, 0.66), switched: h.shade(1.4, 0.45)
+        key: h.shade(1.9, 0.22), sung: h.shade(0.7, 0.66), switched: h.shade(1.4, 0.45)
     }
 }
 

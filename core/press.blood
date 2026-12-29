@@ -112,7 +112,7 @@ fn App.act_at(a: App, x: f32, y: f32) -> Option<Act> {
     let low = a.height - (a.bottom + a.foot_height(p.place) - FOOT_TOP - rows)
     if y < low - ACTS || y >= low { return .None }
     let (acts, wide) = a.act_keys(p)
-    let total = 4.0 * acts.len().saturating_sub(1).to_f32()
+    let total = DENSE * acts.len().saturating_sub(1).to_f32()
     for w in wide { total += w }
     // As `near` has it: the row begins away from the thumb where it does not fill the width.
     let left: f32 = 0.0
@@ -122,7 +122,7 @@ fn App.act_at(a: App, x: f32, y: f32) -> Option<Act> {
             let off = (acts[k] == .Shuffle || acts[k] == .Play) && !p.has_playable()
             return if off { .None } else { .Some(acts[k]) }
         }
-        left += wide[k] + 4.0
+        left += wide[k] + DENSE
     }
     .None
 }
@@ -144,7 +144,7 @@ fn App.press_up(mut a: App, did: bool) {
 fn acts_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look, lit: u32) {
     let (acts, wide) = a.act_keys(p)
     let none = !p.has_playable()
-    v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, justify: a.near() }) { mut v =>
+    v.row("acts", ui.Box { h: .Fixed(ACTS), gap: DENSE, justify: a.near() }) { mut v =>
         for k in 0..acts.len() {
             let act = acts[k]
             let off = none && (act == .Shuffle || act == .Play)
@@ -187,7 +187,7 @@ fn shuffle_key(a: App, mut v: ui.View<Msg>, w: f32, rgb: u32, look: Look) {
     let q = bezier(0.45, 0.0, 0.25, 1.0, a.part(since, if on { 280 } else { 240 }))
     let turn = if on { mix_to(1.0, -1.0, q) } else { mix_to(-1.0, 1.0, if since is .Some(_) { q } else { 1.0 }) }
     let face = if on { ui.FACE_BOLD } else { ui.FACE_MEDIUM }
-    let sign_rgb = if on { look.ink.lit } else { rgb }
+    let sign_rgb = rgb
     let size = ICON_BTN * s
     v.stack("Shuffle", ui.Box { w: .Fixed(w), h: .Fixed(ACTS) }) { mut v =>
         let word = v.measure_text("Shuffle", ui.Font.sized(T_SMALL * s, face)) + 1.0
@@ -345,7 +345,7 @@ fn half(mut c: ui.canvas.Ctx, play: [f32; 8], pause: [f32; 8], q: f32, x: f32, y
     for i in 0..4 { p.push(ui.canvas.Pt.new(x + mix_to(play[2 * i], pause[2 * i], q) * k, y + mix_to(play[2 * i + 1], pause[2 * i + 1], q) * k)) }
     c.tri_solid(p[0], p[1], p[2], ink, 0)
     c.tri_solid(p[0], p[2], p[3], ink, 0)
-    let pen = ui.canvas.StrokeStyle { width: 1.8 * k, ink, caps: ui.CAP_ROUND }
+    let pen = ui.canvas.StrokeStyle { width: STROKE * k, ink, caps: ui.CAP_ROUND }
     for i in 0..4 { c.line(p[i], p[(i + 1) % 4], pen) }
 }
 

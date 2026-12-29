@@ -86,6 +86,11 @@ const BOX: f32 = 28.0
 const KEY: f32 = 44.0
 const ICON_BTN: f32 = 18.0
 const ICON_ROW: f32 = 18.0
+/// The signs' one stroke, in 24ths of their square; a glyph thickened beyond it is named so where it is drawn.
+const STROKE: f32 = 2.1
+/// A sign beside a line of small letters, and one in a field.
+const ICON_INLINE: f32 = 12.0
+const ICON_FIELD: f32 = 20.0
 
 // The foot, from its top.
 const FOOT_TOP: f32 = 0.0
@@ -130,8 +135,8 @@ const PLAY_H: f32 = 48.0
 /// A sheet's head with what is over and under it.
 const SHEET_HEAD: f32 = 60.0
 const SHEET_TOP: f32 = 2.0 + SHEET_HEAD + 1.0 + 2.0
-const SHEET_END: f32 = PAD
-const TYPED: f32 = 60.0
+const SHEET_END: f32 = GAP
+const TYPED: f32 = KEY + 2.0 * GAP
 const DONE: f32 = 72.0
 /// The menu behind More: a row of it, and the word over a row.
 const MENU: f32 = 48.0
@@ -151,10 +156,11 @@ const SW_H: f32 = 22.0
 // Library as one list, and Home's grid.
 const LCOVER: f32 = 48.0
 const LROW: f32 = LCOVER + ROW - COVER
-const T_LIB: f32 = 15.0
 /// A card of Home's grid, two across; its cover is as high.
 const CARD_H: f32 = 44.0
 /// How far what is pressed of it reaches over it and under it: 48 high.
 const CARD_REACH: f32 = 2.0
 /// The filters' row on Library's foot: its boxes `BOX` high with the padding over and under them, all of it pressed.
 const FILTERS: f32 = BOX + 2.0 * GAP
+/// The action row and the filters hold their buttons this close: the one dense exception to `GAP`.
+const DENSE: f32 = 4.0
