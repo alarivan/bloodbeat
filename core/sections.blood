@@ -251,7 +251,14 @@ fn App.library_rows(a: App, mut p: Page) {
     // Said over what was read last: none of it plays.
     let gone = all && a.reading == .Gone
     let them: Vec<Tile> = []
-    if all || a.part == .Lists { for t in a.own_lists() { them.push(t) } }
+    if all || a.part == .Lists {
+        for t in a.own_lists() { them.push(t) }
+        // The playlists saved at the sources stand with one's own.
+        for x in a.kept.far_lists {
+            p.lists.push(bloodbeat.sources.List { id: x.id.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() })
+            them.push(.FarList(p.lists.len() - 1))
+        }
+    }
     if all || a.part == .Albums { for t in a.own_albums(mut p) { them.push(t) } }
     if all || a.part == .Artists { for t in a.own_artists(mut p) { them.push(t) } }
     if all {
@@ -305,6 +312,11 @@ fn App.ordered(a: App, p: Page, move them: Vec<Tile>) -> Vec<Tile> {
                 (a.artists[x].name.clone(), dated(latest, undated))
             }
             .FarArtist(x) => (p.artists[x].name.clone(), dated(p.artists[x].added, undated))
+            .FarList(x) => {
+                let added = 0u64
+                for s in a.kept.far_lists { if s.id == p.lists[x].id { added = s.added; break } }
+                (p.lists[x].name.clone(), dated(added, undated))
+            }
             .Dir(x) => (a.casts.dirs[x].name.clone(), dated(a.casts.dirs[x].added, undated))
             .Episode(x) => (a.casts.episodes[x].title.clone(), dated(a.casts.episodes[x].added, undated))
             _ => ("", 0)

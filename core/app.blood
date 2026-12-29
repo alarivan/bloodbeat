@@ -252,6 +252,14 @@ struct Naming {
     songs: Vec<u64>
 }
 
+/// What taking something out of the saved music asks about first: its download.
+enum Asking {
+    /// The saved thing to take out.
+    Saved(ToSave)
+    /// The playlist to delete.
+    Playlist(u64)
+}
+
 /// The last thing done: what it says, and what was before.
 struct Undo {
     says: str
@@ -490,6 +498,10 @@ pub struct App {
     held: Option<u64> = .None
     /// The playlists to add `songs` to, as a page of tiles.
     picking: Option<Page> = .None
+    /// What taking something out of the saved music asks about first: its download.
+    asking: Option<Asking> = .None
+    /// Downloads whose deletion is part of taking something out of the saved music: their going says nothing more.
+    taking: Set<str> = Set.new()
     /// The playlist whose row said a song is already there; the next press adds it.
     warned: Option<u64> = .None
     naming: Option<Naming> = .None
@@ -1326,8 +1338,9 @@ fn App.act(mut a: App, act: Act) {
         }
         .Save | .Saved => {
             let item = if a.held is .Some(_) { a.save_target() } else { a.page_target() }
-            if item is .Some(x) { a.save(x) }
+            if item is .Some(x) { a.save_asked(x) }
         }
+        .TakeOut => a.take_out()
         .Mix => a.mix_moving()
         .Repeat | .RepeatOne => a.repeats()
         .Continue => {
@@ -1400,15 +1413,39 @@ fn App.act(mut a: App, act: Act) {
             }
             let .List(id) = a.pages[a.pages.len() - 1].place else { return }
             let .Some(at) = a.list_at(id) else { return }
-            // Its page is laid for the last time while there is a list to lay it from.
-            a.rolled()
-            a.took("Deleted ${a.kept.lists[at].name}", "Playlist deleted", .Some(a.kept.lists.clone()))
-            a.kept.lists = [l.clone() for l in a.kept.lists if l.id != id]
-            a.shut_now()
-            a.leave()
-            a.wishes.push(.Keep)
-            a.lay()
+            // A downloaded one asks about its audio first: no audio stays for a list that is gone.
+            if a.job_at.contains("mix:$id") { a.asking = .Some(.Playlist(id)); return a.rise() }
+            a.delete_list(id)
         }
+    }
+}
+
+/// Delete the playlist `id`, and with it a download it has.
+fn App.delete_list(mut a: App, id: u64) {
+    let .Some(at) = a.list_at(id) else { return }
+    if a.job_at.contains("mix:$id") { a.taking.insert("mix:$id"); a.download_request(DownloadRequest { op: "delete", key: "mix:$id" }) }
+    // Its page is laid for the last time while there is a list to lay it from.
+    a.rolled()
+    a.took("Deleted ${a.kept.lists[at].name}", "Playlist deleted", .Some(a.kept.lists.clone()))
+    a.kept.lists = [l.clone() for l in a.kept.lists if l.id != id]
+    a.shut_now()
+    a.leave()
+    a.wishes.push(.Keep)
+    a.lay()
+}
+
+/// Confirmed: take it out of the saved music, and its download with it.
+fn App.take_out(mut a: App) {
+    let .Some(ask) = std.mem.replace<Option<Asking>>(mut a.asking, .None) else { return }
+    a.shut_now()
+    match ask {
+        .Saved(item) => {
+            for key in a.audio_keys(item) {
+                if a.job_at.contains(key) { let _ = a.taking.insert(key.clone()); a.download_request(DownloadRequest { op: "delete", key: key.clone() }) }
+            }
+            a.save(item)
+        }
+        .Playlist(id) => a.delete_list(id)
     }
 }
 
@@ -1503,6 +1540,7 @@ fn App.reverse(mut a: App, u: Undo) {
         a.kept.songs = saved.songs.clone()
         a.kept.albums = saved.albums.clone()
         a.kept.artists = saved.artists.clone()
+        a.kept.far_lists = saved.far_lists.clone()
         a.wishes.push(.Keep)
         a.shut_now()
         a.library_changed()
@@ -1633,7 +1671,7 @@ impl ui.App<Msg> for App {
             .Dismiss => a.card.go(0.0, a.clock)
             .Back => if a.open() { a.shut() } else { a.leave() }
             .Close => a.close_player()
-            .SavePlaying => if a.playing is .Some(i) { a.save(.Song(i)) }
+            .SavePlaying => if a.playing is .Some(i) { a.save_asked(.Song(i)) }
             .Open => if a.playing is .Some(_) { a.shut_now(); a.go(.Player) }
             .Queue => if a.top_place() is .Queue { a.leave() } else if a.playing is .Some(_) { a.go(.Queue) }
             .Sect(i) => a.fold_tap(i)

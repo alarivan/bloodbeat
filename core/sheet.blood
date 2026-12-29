@@ -3,11 +3,11 @@
 namespace bloodbeat.core
 
 /// Whether what is open, or would open, is a sheet and not the menu behind More.
-fn App.sheeted(a: App) -> bool { a.sleep_menu is .Some(_) || a.sorting || a.chosen is .Some(_) || a.held is .Some(_) || a.picking is .Some(_) || a.naming is .Some(_) || of_song(a.top_place()) }
+fn App.sheeted(a: App) -> bool { a.sleep_menu is .Some(_) || a.sorting || a.chosen is .Some(_) || a.held is .Some(_) || a.picking is .Some(_) || a.naming is .Some(_) || a.asking is .Some(_) || of_song(a.top_place()) }
 
 /// Its height, down to the screen's edge, or to the keyboard's.
 fn App.sheet_height(a: App) -> f32 {
-    let rows: f32 = if a.sleep_menu is .Some(_) { a.sleep_room() } else if a.naming is .Some(_) { TYPED } else if a.sorting { ITEM * (if a.in_pairs(SORT_ROWS) { SORT_ROWS / 2 } else { SORT_ROWS }).to_f32() } else if a.picking is .Some(p) { a.picks_room(p) } else {
+    let rows: f32 = if a.sleep_menu is .Some(_) { a.sleep_room() } else if a.naming is .Some(_) { TYPED } else if a.sorting { ITEM * (if a.in_pairs(SORT_ROWS) { SORT_ROWS / 2 } else { SORT_ROWS }).to_f32() } else if a.picking is .Some(p) { a.picks_room(p) } else if a.asking is .Some(_) { ITEM * 2.0 } else {
         let n = if a.chosen is .Some(_) { CARD_ACTS } else { a.sheet_acts().len() }
         ITEM * (if a.in_pairs(n) { (n + 1) / 2 } else { n }).to_f32()
     }
@@ -133,7 +133,7 @@ fn sheet(a: App, mut v: ui.View<Msg>, look: Look) {
         v.stack("ground", ui.Box { h: .Fixed(out), style: ground }) { mut v =>
             blocks(mut v)
             v.col("all", ui.Box { h: .Fixed(all), pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                if a.sleep_menu is .Some(list) { sleep_sheet(a, mut v, list, look) } else if a.naming is .Some(n) { naming(a, mut v, n, look) } else if a.sorting { sort_sheet(a, mut v, look) } else if a.picking is .Some(p) { picking(a, mut v, p, look) } else if a.chosen is .Some(x) { card_sheet(a, mut v, x, look) } else { song_sheet(a, mut v, look) }
+                if a.sleep_menu is .Some(list) { sleep_sheet(a, mut v, list, look) } else if a.naming is .Some(n) { naming(a, mut v, n, look) } else if a.sorting { sort_sheet(a, mut v, look) } else if a.picking is .Some(p) { picking(a, mut v, p, look) } else if a.chosen is .Some(x) { card_sheet(a, mut v, x, look) } else if a.asking is .Some(ask) { ask_sheet(a, mut v, ask, look) } else { song_sheet(a, mut v, look) }
             }
         }
     }
@@ -235,6 +235,24 @@ fn card_sheet(a: App, mut v: ui.View<Msg>, x: Late, look: Look) {
     }
 }
 
+/// Taking something out of the saved music asks about its download first: no audio stays behind for what is not saved.
+fn ask_sheet(a: App, mut v: ui.View<Msg>, ask: Asking, look: Look) {
+    let (name, mark, key): (str, Sign, str) = match ask {
+        .Saved(item) => match item {
+            .Song(i) => (a.tracks[i].title.clone(), .Song, "song:${a.tracks[i].id}")
+            .Album(id) => (if a.shelves.get_view(id) is .Some(s) { s.name.clone() } else { "Album" }, .Disc, "album:$id")
+            .List(id) => (if a.shelves.get_view(id) is .Some(s) { s.name.clone() } else { "Playlist" }, .Lists, "list:$id")
+            .Artist(_) => ("", .Person, "")
+        }
+        .Playlist(id) => (if a.list_at(id) is .Some(at) { a.kept.lists[at].name.clone() } else { "" }, .Lists, "mix:$id")
+    }
+    let by = if a.job_at.lookup(key) is .Some(k) { a.download_words(a.offline.jobs.view_of()[k]).0 } else { "Downloaded" }
+    sheet_head(a, mut v, name, by, "", look) { mut v => sign_in(mut v, mark, CARD_ICON, look.ink.soft) }
+    v.col("asks", ui.Box { h: .Fixed(2.0 * ITEM), justify: a.near() }) { mut v =>
+        sheet_row(mut v, a.kept.left, "take", "Take out", "Its download is deleted too", a.width, .Do(.TakeOut), false, look) { mut v => sign_in(mut v, .Bin, ICON_ROW, WHITE) }
+        sheet_row(mut v, a.kept.left, "keep", "Keep saved", "Nothing is deleted", a.width, .Do(.Back), false, look) { mut v => sign_in(mut v, .Saved, ICON_ROW, WHITE) }
+    }
+}
 fn sheet_act(a: App, mut v: ui.View<Msg>, act: Act, song: u64, wide: f32, look: Look) {
     let p = a.pages.view_of()[a.pages.len() - 1]
     let (name, sign) = said(act)

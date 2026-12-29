@@ -27,11 +27,24 @@ pub struct Playlist {
     pub added: u64 = 0
 }
 
+/// A playlist at a source, saved.
+@derive(std.Json)
+pub struct SavedList {
+    pub id: str
+    pub name: str
+    pub by: str = ""
+    pub cover: str = ""
+    /// When it was saved, as `Song.added`.
+    pub added: u64 = 0
+}
+
 /// What is written down, the newest playlist first.
 @derive(std.Json)
 pub struct Kept {
     pub next: u64 = 1
     pub lists: Vec<Playlist> = []
+    /// The playlists saved at the sources, the newest first.
+    pub far_lists: Vec<SavedList> = []
     /// What was saved of the music elsewhere, the newest first.
     pub songs: Vec<bloodbeat.sources.Song> = []
     pub albums: Vec<bloodbeat.sources.Album> = []

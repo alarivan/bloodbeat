@@ -20,9 +20,13 @@ test "a downloaded song has an offline page with its source switched off" {
     does(mut a, .Do(.Play))
     assert a.queue == [id.clone()] && a.wishes.contains(.Start(0))
     assert std.json.decode<bloodbeat.sources.Order>(a.line_for(id))?.ask.is_empty()
-    assert a.kept.songs.is_empty()
+    // Downloading marks the song saved; what was downloaded before this was written comes saved too.
+    assert a.kept.songs.len() == 1 && a.kept.songs[0].id == id && a.kept.songs[0].url.is_empty()
+    assert a.wishes.contains(.Keep)
     assert a.downloads(std.json.encode(Offline {}))
     assert !a.playable(i) && a.download_mark(id).is_none()
+    // Removing the download leaves it saved.
+    assert a.kept.songs.len() == 1 && a.kept.songs[0].id == id
     assert a.top_place() == .Downloads && a.card_words().0 == "Download removed"
     assert !a.card_failed() && !a.undoable()
 }
@@ -261,4 +265,115 @@ test "downloads notification wins over saved restore and reopens from Library on
     assert a.part == .All && [p.place.clone() for p in a.pages] == [Place.Library, .Downloads]
     does(mut a, .Back)
     assert a.top_place() is .Library
+}
+test "a download without its item saved migrates to saved, and a dead playlist's goes" {
+    let a = App.new()
+    assert a.recall(std.json.encode(Kept { next: 9 }))
+    let one = "youtube:fixture001"
+    let two = "youtube:fixture002"
+    let of_album = download_song(one)
+    of_album.album = "youtube:fixturealbum"
+    of_album.record = "Fixture Album"
+    let told = std.json.encode(Offline { jobs: [
+        DownloadJob { key: "song:$one", name: "Fixture tone", songs: [download_song(one)], state: "done", total: 1, done: 1 },
+        DownloadJob { key: "album:youtube:fixturealbum", name: "Fixture Album", songs: [of_album.clone()], state: "done", total: 1, done: 1 },
+        DownloadJob { key: "list:youtube:fixturelist", name: "Fixture list", songs: [download_song(two)], state: "done", total: 1, done: 1 },
+        DownloadJob { key: "mix:7", name: "Gone playlist", songs: [download_song(one)], state: "done", total: 1, done: 1 }
+    ], copies: [one.clone(), two.clone()] })
+    assert a.downloads(told)
+    assert a.kept.songs.len() == 1 && a.kept.songs[0].id == one && a.kept.songs[0].url.is_empty()
+    assert a.kept.albums.len() == 1 && a.kept.albums[0].id == "youtube:fixturealbum" && a.kept.albums[0].artist == "Fixture artist"
+    assert a.kept.far_lists.len() == 1 && a.kept.far_lists[0].id == "youtube:fixturelist" && a.kept.far_lists[0].name == "Fixture list"
+    assert a.wishes.contains(.Keep)
+    // The playlist is gone: its download goes, and no other does.
+    let requests: Vec<DownloadRequest> = []
+    for wish in a.wishes { if wish is .Download(text) { requests.push(std.json.decode<DownloadRequest>(text)?) } }
+    assert requests.len() == 1 && requests[0].op == "delete" && requests[0].key == "mix:7"
+    // The offline index is untouched, and told again nothing is saved or asked twice.
+    let wishes = a.wishes.len()
+    assert a.downloads(told)
+    assert a.kept.songs.len() == 1 && a.kept.albums.len() == 1 && a.kept.far_lists.len() == 1
+    assert a.job_at.contains("mix:7") && a.wishes.len() == wishes
+}
+
+test "downloading from a page marks it saved at once, phone records apart" {
+    let a = App.new()
+    a.today = 1000
+    a.shelves.insert("youtube:fixturealbum", Shelf { id: "youtube:fixturealbum", kind: "album", name: "Fixture Album", by: "Fixture artist", single: true })
+    assert a.mark_saved("album:youtube:fixturealbum", "Fixture Album", [])
+    assert a.kept.albums.len() == 1 && a.kept.albums[0].kind == .Single && a.kept.albums[0].added == 1000
+    // An album of the phone with remote gap-fills is not written down: it is the phone's own.
+    assert !a.mark_saved("album:phone:12", "Phone record", [])
+    assert a.kept.albums.len() == 1
+    // What is saved stays as it was, and a song's address is not kept.
+    assert a.mark_saved("song:youtube:fixture001", "Fixture tone", [download_song("youtube:fixture001")])
+    assert !a.mark_saved("song:youtube:fixture001", "Fixture tone", [download_song("youtube:fixture001")])
+    assert a.kept.songs.len() == 1 && a.kept.songs[0].url.is_empty()
+    assert a.wishes.contains(.Keep)
+}
+
+test "taking a downloaded song out of the saved music asks, and the card stands over its going" {
+    let a = App.new()
+    assert a.recall(std.json.encode(Kept { next: 9 }))
+    let id = "youtube:fixture001"
+    let key = "song:$id"
+    let job = DownloadJob { key: key.clone(), name: "Fixture tone", songs: [download_song(id)], state: "done", total: 1, done: 1, size: 32_000 }
+    assert a.downloads(std.json.encode(Offline { jobs: [job], copies: [id.clone()] }))
+    let i = a.places.lookup(id) ?? GONE
+    assert i != GONE
+    // Saved and downloaded: taking it out asks first, and keeping it shuts the ask.
+    a.save_asked(.Song(i))
+    assert a.asking is .Some(_) && a.sheeted()
+    does(mut a, .Do(.Back))
+    assert a.kept.songs.len() == 1 && a.asking.is_none()
+    a.save_asked(.Song(i))
+    does(mut a, .Do(.TakeOut))
+    assert a.asking.is_none() && a.kept.songs.is_empty()
+    let requests: Vec<DownloadRequest> = []
+    for wish in a.wishes { if wish is .Download(text) { requests.push(std.json.decode<DownloadRequest>(text)?) } }
+    assert requests.len() == 1 && requests[0].op == "delete" && requests[0].key == key
+    assert a.card_words().0 == "Taken out" && a.undoable()
+    // Its going says nothing more: the ask already said it.
+    assert a.downloads(std.json.encode(Offline {}))
+    assert a.card_words().0 == "Taken out" && a.job_ids.is_empty()
+    // Taken out, it can be saved again; there is no audio to ask about.
+    a.save_asked(.Song(i))
+    assert a.asking.is_none() && a.kept.songs.len() == 1
+}
+
+test "deleting a downloaded playlist asks about its audio first" {
+    let a = App.new()
+    let one = "youtube:fixture001"
+    assert a.recall(std.json.encode(Kept { next: 9, lists: [Playlist { id: 7, name: "Tones", songs: [Entry { id: one.clone(), title: "One", artist: "Fixture" }] }] }))
+    assert a.downloads(std.json.encode(Offline { jobs: [DownloadJob { key: "mix:7", name: "Tones", songs: [download_song(one)], state: "done", total: 1, done: 1 }], copies: [one.clone()] }))
+    assert a.wishes.len() == 0
+    a.go(.List(7))
+    does(mut a, .Do(.Delete))
+    assert a.asking is .Some(_) && a.kept.lists.len() == 1 && a.wishes.len() == 0
+    does(mut a, .Do(.TakeOut))
+    assert a.asking.is_none() && a.kept.lists.is_empty()
+    let requests: Vec<DownloadRequest> = []
+    for wish in a.wishes { if wish is .Download(text) { requests.push(std.json.decode<DownloadRequest>(text)?) } }
+    assert requests.len() == 1 && requests[0].op == "delete" && requests[0].key == "mix:7"
+    assert a.card_words().0 == "Playlist deleted"
+    // The ask already said it: the going of the download does not say it again.
+    assert a.downloads(std.json.encode(Offline {}))
+    assert a.card_words().0 == "Playlist deleted"
+}
+
+test "a playlist saved at a source stands in Library, and saves and goes out as albums do" {
+    let a = App.new()
+    assert a.recall(std.json.encode(Kept { next: 9, far_lists: [SavedList { id: "youtube:fixturelist", name: "Fixture list", by: "Fixture radio", added: 500 }] }))
+    a.turn_to(.Lists)
+    a.go(.Library)
+    let p = a.pages.view_of()[top(a)]
+    assert p.tiles == [Tile.FarList(0)] && p.lists[0].name == "Fixture list"
+    assert a.thing_under(p, .FarList(0), false) == ("Playlist · Fixture radio", false, "Playlist")
+    does(mut a, .Tile(0))
+    assert a.top_place() is .Far("youtube:fixturelist")
+    assert a.is_saved(.List("youtube:fixturelist")) && a.save_page(a.top_place()) == .Some(.Saved)
+    a.save_asked(.List("youtube:fixturelist"))
+    assert a.kept.far_lists.is_empty() && a.card_words().0 == "Taken out"
+    does(mut a, .Undo)
+    assert a.kept.far_lists.len() == 1
 }

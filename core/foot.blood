@@ -415,5 +415,6 @@ fn said(act: Act) -> (str, Sign) {
         .DeleteDownload => ("Delete download", .Bin)
         .RetryDownload => ("Try again", .Repeat)
         .DownloadGroup => ("View download", .Phone)
+        .TakeOut => ("Take out", .Bin)
     }
 }

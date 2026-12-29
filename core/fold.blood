@@ -59,6 +59,8 @@ pub enum Act {
     /// Of a song's sheet: play it from another source, the one at this place among them.
     From(u64)
     Downloads, Download, CancelDownload, DeleteDownload, RetryDownload, DownloadGroup
+    /// Of the ask about a download: take it out of the saved music, and its audio with it.
+    TakeOut
 }
 
 /// The row over what plays: what is done with the page most.
@@ -157,6 +159,7 @@ fn App.let_go(mut a: App) {
     a.chosen = .None
     a.held = .None
     a.picking = .None
+    a.asking = .None
     a.warned = .None
     // The pages were not laid anew while a name was typed.
     if a.naming is .Some(_) {

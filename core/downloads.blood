@@ -79,7 +79,15 @@ pub fn App.downloads(mut a: App, text: str) -> bool {
     if !next.error.is_empty() && next.error != a.offline.error {
         a.say(.Some(Undo { says: next.error.clone(), until: a.clock + SAID_NS }))
     } else if next.error.is_empty() && next.jobs.len() < a.offline.jobs.len() {
-        a.say(.Some(Undo { says: "Download removed", note: true, until: a.clock + SAID_NS }))
+        // One that went with what was taken out of the saved music says nothing more: the ask already said it.
+        let lost = a.offline.jobs.len() - next.jobs.len()
+        let quiet = 0u64
+        for k in 0..a.offline.jobs.len() {
+            let key = a.offline.jobs.view_of()[k].key.clone()
+            if next.jobs.any({ j => j.key == key }) { continue }
+            if a.taking.remove(key) { quiet += 1 }
+        }
+        if quiet < lost { a.say(.Some(Undo { says: "Download removed", note: true, until: a.clock + SAID_NS })) }
     }
     a.job_at.clear()
     a.off_marks.clear()
@@ -104,6 +112,8 @@ pub fn App.downloads(mut a: App, text: str) -> bool {
         }
     }
     a.offline = move next
+    // What was written down has been read before this: a download come unsaved is saved here now.
+    if a.recalled && a.offline.error.is_empty() { a.reconcile_saved() }
     if shifted || relayout {
         let held = if a.held is .Some(_) { a.sheet_song() } else { GONE }
         a.lay()
@@ -240,6 +250,59 @@ fn App.page_download_ops(a: App, p: Page) -> Vec<Act> {
 
 fn App.download_request(mut a: App, request: DownloadRequest) { a.wishes.push(.Download(std.json.encode(request))) }
 
+/// Downloading marks what is downloaded saved: no download stands on what is not. True when something was saved.
+fn App.mark_saved(mut a: App, key: str, name: str, songs: [bloodbeat.sources.Song]) -> bool {
+    let held = false
+    if key.starts_with("song:") {
+        let id = key[5..key.len()]
+        if phone_id(id) || a.kept.songs.any({ x => x.id == id }) { return false }
+        for s in songs {
+            if s.id != id { continue }
+            let own = s.clone()
+            own.url = ""
+            to_front(mut a.kept.songs, move own)
+            held = true
+            break
+        }
+    } else if key.starts_with("album:") {
+        let id = key[6..key.len()]
+        if phone_id(id) || a.kept.albums.any({ x => x.id == id }) { return false }
+        if a.shelves.get_view(id) is .Some(s) {
+            to_front(mut a.kept.albums, bloodbeat.sources.Album { id: id.clone(), title: s.name.clone(), artist: s.by.clone(), artist_id: s.by_id.clone(), cover: s.cover.clone(), year: s.year, kind: if s.single { .Single } else { .Album }, added: a.today })
+        } else {
+            // What the page knew is gone with it; the job's own songs still say whose record this is.
+            let made = bloodbeat.sources.Album { id: id.clone(), title: name.clone(), artist: "", kind: .Album, added: a.today }
+            for s in songs { if s.album == id && !s.artist.is_empty() { made.artist = s.artist.clone(); made.artist_id = s.artist_id.clone(); made.year = s.year; break } }
+            to_front(mut a.kept.albums, move made)
+        }
+        held = true
+    } else if key.starts_with("list:") {
+        let id = key[5..key.len()]
+        if a.kept.far_lists.any({ x => x.id == id }) { return false }
+        let made = SavedList { id: id.clone(), name: name.clone(), added: a.today }
+        if a.shelves.get_view(id) is .Some(s) { made.by = s.by.clone(); made.cover = s.cover.clone() }
+        to_front(mut a.kept.far_lists, move made)
+        held = true
+    }
+    if held { a.wishes.push(.Keep); a.library_changed() }
+    held
+}
+
+/// What was downloaded before it was saved comes saved now: a download without its playlist goes, for no audio
+/// stays behind for what is not saved.
+fn App.reconcile_saved(mut a: App) {
+    for k in 0..a.offline.jobs.len() {
+        let job = a.offline.jobs.view_of()[k]
+        if job.key.starts_with("mix:") {
+            let id = std.num.parse_u64(job.key[4..job.key.len()]) ?? 0
+            if a.list_at(id) is .None && !a.taking.contains(job.key) {
+                let _ = a.taking.insert(job.key.clone())
+                a.download_request(DownloadRequest { op: "delete", key: job.key.clone() })
+            }
+        } else { let _ = a.mark_saved(job.key.clone(), job.name.clone(), job.songs.view_of()) }
+    }
+}
+
 fn download_verb(act: Act) -> str {
     match act { .Download => "add", .CancelDownload => "cancel", .DeleteDownload => "delete", _ => "retry" }
 }
@@ -296,6 +359,7 @@ fn App.download_action(mut a: App, act: Act) {
         }
         if request.songs.is_empty() { return }
     }
+    if act == .Download { let _ = a.mark_saved(request.key, request.name, request.songs.view_of()) }
     a.shut()
     a.download_request(request)
 }

@@ -19,9 +19,10 @@ struct SavedMusic {
     songs: Vec<bloodbeat.sources.Song>
     albums: Vec<bloodbeat.sources.Album>
     artists: Vec<bloodbeat.sources.Artist>
+    far_lists: Vec<SavedList> = []
 }
 
-enum ToSave { Song(u64), Album(str), Artist(str) }
+enum ToSave { Song(u64), Album(str), Artist(str), List(str) }
 
 fn phone_id(id: str) -> bool { id.starts_with("phone:") }
 
@@ -531,6 +532,7 @@ fn App.shelf_for(a: App, id: str) -> Option<Shelf> {
     if had.is_some() { return had }
     for x in a.kept.albums { if x.id == id { return .Some(album_shelf(x)) } }
     for x in a.kept.artists { if x.id == id { return .Some(artist_shelf(x)) } }
+    for x in a.kept.far_lists { if x.id == id { return .Some(Shelf { id: id.clone(), kind: "list", name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }) } }
     for x in a.kept.lately {
         // An addon may give a song and an album the same id.
         if x.id == id && x.kind != "song" { return .Some(Shelf { id: id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }) }
@@ -1260,6 +1262,7 @@ fn App.target_at(a: App, place: Place) -> Option<ToSave> {
     let .Some(s) = a.shelves.get_view(id) else { return .None }
     if s.kind == "album" { return .Some(ToSave.Album(id.clone())) }
     if s.kind == "artist" { return .Some(ToSave.Artist(id.clone())) }
+    if s.kind == "list" { return .Some(ToSave.List(id.clone())) }
     .None
 }
 
@@ -1269,6 +1272,7 @@ fn App.is_saved(a: App, item: ToSave) -> bool {
         // Asked at every frame of a source's page: by what was gathered, nothing saved is folded again.
         .Album(id) => a.kept.albums.any({ x => x.id == id }) || a.saved_elsewhere(id)
         .Artist(id) => a.kept.artists.any({ x => x.id == id }) || a.saved_elsewhere(id)
+        .List(id) => a.kept.far_lists.any({ x => x.id == id })
     }
 }
 
@@ -1309,10 +1313,10 @@ fn App.save_page(a: App, place: Place) -> Option<Act> {
 
 fn App.save(mut a: App, item: ToSave) {
     let saved = a.is_saved(item)
-    let before = SavedMusic { songs: a.kept.songs.clone(), albums: a.kept.albums.clone(), artists: a.kept.artists.clone() }
+    let before = SavedMusic { songs: a.kept.songs.clone(), albums: a.kept.albums.clone(), artists: a.kept.artists.clone(), far_lists: a.kept.far_lists.clone() }
     let what = match item {
         .Song(i) => a.tracks[i].title.clone()
-        .Album(id) | .Artist(id) => if a.shelves.get_view(id) is .Some(s) { s.name.clone() } else { "" }
+        .Album(id) | .Artist(id) | .List(id) => if a.shelves.get_view(id) is .Some(s) { s.name.clone() } else { "" }
     }
     match item {
         .Song(i) => {
@@ -1349,6 +1353,12 @@ fn App.save(mut a: App, item: ToSave) {
                 to_front(mut a.kept.artists, bloodbeat.sources.Artist { id: id.clone(), name: s.name.clone(), cover: s.cover.clone(), added: a.today })
             }
         }
+        .List(id) => {
+            if saved { a.kept.far_lists.retain({ x => x.id != id }) }
+            else if a.shelves.get_view(id) is .Some(s) {
+                to_front(mut a.kept.far_lists, SavedList { id: id.clone(), name: s.name.clone(), by: s.by.clone(), cover: s.cover.clone(), added: a.today })
+            }
+        }
     }
     a.say(.Some(Undo { says: "${if saved { "Taken out:" } else { "Saved" }} $what", short: if saved { "Taken out" } else { "Saved" }, takes: saved, saved: .Some(move before), until: a.clock + UNDO_NS }))
     a.wishes.push(.Keep)
@@ -1356,6 +1366,29 @@ fn App.save(mut a: App, item: ToSave) {
     a.library_changed()
 }
 
+/// The downloads whose audio is this saved thing's, to go with it when it is taken out.
+fn App.audio_keys(a: App, item: ToSave) -> Vec<str> {
+    match item {
+        .Song(i) => ["song:${a.tracks[i].id}"],
+        .Album(id) => {
+            let keys: Vec<str> = []
+            // Another source's saved copy goes with it.
+            for x in a.kept.albums { if (x.id == id || a.saved_as_album(x, id)) && !keys.contains("album:${x.id}") { keys.push("album:${x.id}") } }
+            keys
+        }
+        .Artist(_) => [],
+        .List(id) => ["list:$id"]
+    }
+}
+
+/// Whether taking this out of the saved music would leave audio with nothing saved for it: that asks first.
+fn App.has_audio(a: App, item: ToSave) -> bool { a.audio_keys(item).any({ k => a.job_at.contains(k) }) }
+
+/// Save, or take out of the saved music; one that is downloaded asks about its audio first.
+fn App.save_asked(mut a: App, item: ToSave) {
+    if a.is_saved(item) && a.has_audio(item) { a.asking = .Some(Asking.Saved(item.clone())); a.rise(); return }
+    a.save(item)
+}
 fn to_front<T>(mut all: Vec<T>, move x: T) {
     all.push(move x)
     let last = all.len() - 1
