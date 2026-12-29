@@ -464,12 +464,12 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
                     match a.nth(k, 4) {
                         0 => nudged(mut v, "close", .Down, PLAYER_BTN, PLAYER_BTN, PLAYER_ICON, WHITE, close, .Close, "Close the player", look)
                         1 => if speakers < 80.0 {
-                            sign_button(mut v, "speakers", .Speaker, speakers, LAST_ROW, ICON_ROW + 2.0, WHITE, .Speaker, "Speakers", look)
+                            sign_button(mut v, "speakers", .Speaker, speakers, LAST_ROW, ICON_ROW, WHITE, .Speaker, "Speakers", look)
                         } else {
                             v.stack("speakers", ui.Box { w: .Fixed(speakers), h: .Fixed(LAST_ROW) }) { mut v =>
-                                v.row("mark", ui.Box { h: .Fixed(LAST_ROW), gap: PAD, align: .Center, justify: .Center }) { mut v =>
-                                    sign_in(mut v, .Speaker, ICON_BTN, look.ink.soft)
-                                    let word = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_MEDIUM, .Left)
+                                v.row("mark", ui.Box { h: .Fixed(LAST_ROW), gap: PAD, align: .Center, justify: .Center, style: press_mark(mut v) }) { mut v =>
+                                    sign_in(mut v, .Speaker, ICON_ROW, WHITE)
+                                    let word = ink(mut v, WHITE, T_SMALL, ui.FACE_MEDIUM, .Left)
                                     v.text_box("says", "Speakers", .Hug, .Fixed(L_SUB), word)
                                 }
                                 v.decorative()

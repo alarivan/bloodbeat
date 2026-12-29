@@ -273,19 +273,14 @@ fn sheet_act(a: App, mut v: ui.View<Msg>, act: Act, song: u64, wide: f32, look: 
 fn sheet_row(mut v: ui.View<Msg>, left: bool, key: str, says: str, under: str, w: f32, msg: Msg, chosen: bool, look: Look, sides: f32 = SIDES, mark: |mut ui.View<Msg>| -> ()) {
     let feedback = press_mark(mut v)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(ITEM) }) { mut v =>
-        v.row("mark", ui.Box { h: .Fixed(ITEM), gap: GAP, align: .Center, pad: ui.Insets.xy(sides, 0.0), style: feedback }) { mut v =>
+        // The sign always leads its word; only the group's placement mirrors.
+        v.row("mark", ui.Box { h: .Fixed(ITEM), gap: GAP, align: .Center, justify: if left { .End } else { .Start }, pad: ui.Insets.xy(sides, 0.0), style: feedback }) { mut v =>
             // The narrowest a sign leaves; a picture is wider, and its names are cut that much sooner.
             let wide = std.num.max<f32>(w - 2.0 * SIDES - 2.0 * PAD - if under.is_empty() { ICON_ROW } else { COVER }, 0.0)
-            for k in 0..2 {
-                // The sign at the right in the left hand.
-                if (k == 0) != left {
-                    mark(mut v)
-                    continue
-                }
-                v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
-                    line(mut v, "says", says, wide, L_NAME, WHITE, T_NAME, ui.FACE_REGULAR)
-                    if !under.is_empty() { line(mut v, "under", under, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
-                }
+            mark(mut v)
+            v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
+                line(mut v, "says", says, wide, L_NAME, WHITE, T_NAME, ui.FACE_REGULAR)
+                if !under.is_empty() { line(mut v, "under", under, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
             }
         }
         v.decorative()
