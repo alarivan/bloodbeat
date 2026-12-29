@@ -540,7 +540,7 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
     let extra = if numbered { 10.0 - PAD } else { 0.0 }
     let place = ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(edge, 0.0, 0.0, 0.0), style: if carried { look.held } else { look.row } }
     v.row_ix(r, place) { mut v =>
-        v.on_click(.Song(i))
+        if song != GONE { v.on_click(.Song(i)) }
         let room = a.width - edge - 2.0 * PAD - END_KEY - if a.grippy(p) { GRIP } else { 0.0 }
         if song == GONE {
             // Only a playlist keeps a song that is gone.
@@ -553,7 +553,7 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
                     0 => framed(a, mut v, "cover", .Row, "", COVER, look.square, look)
                     1 => v.col("words", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), justify: .Center }) { mut v =>
                         line(mut v, "title", e.title, wide, L_NAME, look.ink.faint, T_NAME, ui.FACE_REGULAR)
-                        line(mut v, "artist", "No longer to be found", wide, L_SUB, look.ink.faint, T_SUB, ui.FACE_REGULAR)
+                        line(mut v, "artist", e.missing_note(), wide, L_SUB, look.ink.faint, T_SUB, ui.FACE_REGULAR)
                     }
                     _ => ending(a, mut v, p, i, e.title, look)
                 }
@@ -764,8 +764,9 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
         .LeftHand => ("Left hand", "Everything you press stands on the left", .Hand, .Some(a.kept.left))
         .Export => ("Export backup", "Save playlists, library and settings to a file", .Up, .None)
         .Restore => ("Restore backup", "Replace them from a file", .Down, .None)
+        .ImportM3u => ("Import M3U", "Add a playlist from a file", .Down, .None)
     }
-    let backup = setting is .Export | .Restore
+    let backup = setting is .Export | .Restore | .ImportM3u
     // In the left hand the switch leads, so its room is held on every row and the names keep one edge.
     let wide = std.num.max<f32>(a.width - 2.0 * SIDES - ICON_ROW - 2.0 * PAD - if on is .Some(_) || a.kept.left && !backup { SW_W + 2.0 * PAD } else { 0.0 }, 0.0)
     let style = if backup { v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, 0.08)), inherit_hover: true, pressed_opacity: .Some(0.65) }) } else { look.row }

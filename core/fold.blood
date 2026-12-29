@@ -59,6 +59,7 @@ pub enum Act {
     /// Of a song's sheet: play it from another source, the one at this place among them.
     From(u64)
     Downloads, Download, CancelDownload, DeleteDownload, RetryDownload, DownloadGroup
+    ExportM3u
 }
 
 /// The row over what plays: what is done with the page most.
@@ -80,13 +81,14 @@ fn App.acts_of(a: App, p: Page) -> Vec<Act> {
 fn App.here(a: App) -> Vec<Act> {
     let p = a.pages.view_of()[a.pages.len() - 1]
     let row: Vec<Act> = []
-    let some = !p.songs.is_empty()
+    let some = p.has_playable()
     match p.place {
         // Without playlists the page itself has the tile for a new one.
         .Library => if a.part == .Songs && some { row.push(.Shuffle) }
         .List(_) => {
             row.push(.Delete)
             row.push(.Rename)
+            row.push(.ExportM3u)
             if p.songs.len() > 1 { row.push(.Order) }
             if some { row.push(.After) }
         }
@@ -109,11 +111,15 @@ fn App.here(a: App) -> Vec<Act> {
 
 fn App.repeat_act(a: App) -> Act { if a.repeat == .One { .RepeatOne } else { .Repeat } }
 
+const MENU_COLUMNS: u64 = 5
+
+fn menu_rows(actions: u64) -> u64 { (actions + MENU_COLUMNS - 1) / MENU_COLUMNS }
+
 /// The height of what is open or would open: the sheet, down to the edge, or the menu.
 fn App.full(a: App) -> f32 {
     if a.sheeted() { return a.sheet_height() }
-    let rows: f32 = if a.here().is_empty() { 1.0 } else { 2.0 }
-    rows * (MENU_WORD + MENU)
+    let rows = menu_rows(a.here().len())
+    MENU_WORD + MENU + if rows == 0 { 0.0 } else { MENU_WORD + rows.to_f32() * MENU }
 }
 
 /// How much of it is out now.

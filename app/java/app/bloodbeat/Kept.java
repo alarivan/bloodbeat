@@ -165,9 +165,14 @@ final class Kept {
         return savedSources;
     }
 
-    static synchronized byte[] backup(Context app) {
+    static synchronized byte[] backup(Context app, byte[] downloads) {
         byte[] saved = now(app);
-        return unreadable ? null : Talks.backup(saved.length == 0 ? bytes(NO_SOURCES) : saved, true);
+        return unreadable ? null : Talks.backup(saved.length == 0 ? bytes(NO_SOURCES) : saved, downloads);
+    }
+
+    static synchronized byte[] m3u(Context app, long id) {
+        byte[] saved = now(app);
+        return unreadable || saved.length == 0 ? null : Talks.m3u(saved, id);
     }
 
     // Ordered after earlier writes. Do not let the renderer issue another write until it has installed the new snapshot.

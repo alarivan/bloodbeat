@@ -79,7 +79,7 @@ fn foot_keys(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
     // From the screen's lower edge to the row of the actions.
     let below = a.bottom + a.foot_height(place) + out - FOOT_TOP - rows
     let (acts, wide) = a.act_keys(p)
-    let none = p.songs.is_empty()
+    let none = !p.has_playable()
     v.col("press", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: below } }) { mut v =>
         v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, justify: a.near() }) { mut v =>
             for k in 0..acts.len() {
@@ -218,13 +218,16 @@ fn menu(a: App, mut v: ui.View<Msg>, out: f32, look: Look) {
             }
             if !here.is_empty() {
                 menu_word(mut v, "Actions", look)
-                v.row("here", ui.Box { h: .Fixed(MENU), justify: a.far(), pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
-                    // Few of them stand at the thumb's end, as wide as those above.
-                    let w = (a.width - 8.0) / std.num.max<u64>(here.len(), 5).to_f32()
-                    for k in 0..here.len() {
-                        let act = here[a.nth(k, here.len())]
-                        let (name, sign) = said(act)
-                        labelled(mut v, name, sign, w, false, .Do(act), look)
+                let w = (a.width - 8.0) / MENU_COLUMNS.to_f32()
+                for row in 0..menu_rows(here.len()) {
+                    let first = row * MENU_COLUMNS
+                    let count = std.num.min<u64>(here.len() - first, MENU_COLUMNS)
+                    v.row_ix(row, ui.Box { h: .Fixed(MENU), justify: a.far(), pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+                        for k in 0..count {
+                            let act = here[first + a.nth(k, count)]
+                            let (name, sign) = said(act)
+                            labelled(mut v, name, sign, w, false, .Do(act), look)
+                        }
                     }
                 }
             }
@@ -390,6 +393,7 @@ fn said(act: Act) -> (str, Sign) {
         .Album => ("Album", .Disc)
         .Remove => ("Remove", .Minus)
         .Rename => ("Rename", .Rename)
+        .ExportM3u => ("Export M3U", .Up)
         .Delete => ("Delete", .Bin)
         .New => ("New list", .Plus)
         .Search => ("Search", .Search)

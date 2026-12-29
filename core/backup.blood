@@ -70,17 +70,7 @@ fn backup_mentions(input: std.json.Cursor, secrets: [str]) -> bool fails { std.j
     false
 }
 
-pub fn backup_export(saved: str) -> Option<str> {
-    let k = try { std.json.decode<Kept>(saved)? } catch { std.json.Bad { .. } => return .None }
-    let b = Backup {
-        version: BACKUP_VERSION, next: k.next, lists: move k.lists, songs: move k.songs,
-        albums: move k.albums, artists: move k.artists, lately: move k.lately, played: move k.played,
-        youtube: k.youtube, similar: k.similar, all_lyrics: k.all_lyrics, sound_only: k.sound_only,
-        left: k.left, order: k.order, covers: k.covers,
-    }
-    if !b.usable() { return .None }
-    b.without_addresses()
-    let json = std.json.encode(b)
+fn portable_secrets(k: Kept) -> Vec<str> {
     let secrets: Vec<str> = []
     backup_needle(mut secrets, k.torbox)
     for s in k.addons {
@@ -89,11 +79,52 @@ pub fn backup_export(saved: str) -> Option<str> {
         backup_needle(mut secrets, s.addon.query)
         backup_needle(mut secrets, s.addon.settings)
     }
-    if !secrets.is_empty() {
-        let unsafe = try { backup_mentions(std.json.Cursor.new(json), secrets)? } catch { std.json.Bad { .. } => true }
-        if unsafe { return .None }
+    secrets
+}
+
+fn portable_mentions(json: str, secrets: [str]) -> bool {
+    !secrets.is_empty() && (try { backup_mentions(std.json.Cursor.new(json), secrets)? } catch { std.json.Bad { .. } => true })
+}
+
+// Only records for completed album jobs. The file still contains ordinary saved albums, never the offline index.
+fn backup_albums(mut albums: Vec<bloodbeat.sources.Album>, jobs: [DownloadJob]) {
+    let ids: Set<str> = Set.new()
+    for album in albums { let _ = ids.insert(album.id.clone()) }
+    for job in jobs {
+        if job.state != "done" || !job.key.starts_with("album:") || job.key.len() == 6 || job.songs.is_empty() { continue }
+        let id = job.key[6..job.key.len()].clone()
+        // A local album can have remote tracks filling its gaps; keep an album ID that can be asked of the source.
+        if phone_id(id) {
+            for song in job.songs {
+                if !song.album.is_empty() && !phone_id(song.album) { id = song.album.clone(); break }
+            }
+        }
+        if !ids.insert(id.clone()) { continue }
+        let at: u64 = 0
+        for i in 0..job.songs.len() {
+            if job.songs[i].album == id { at = i; break }
+        }
+        let track = job.songs.view_of()[at]
+        albums.push(bloodbeat.sources.Album { id: move id, title: job.name.clone(), artist: track.artist.clone(),
+            artist_id: track.artist_id.clone(), year: track.year })
     }
-    .Some(move json)
+}
+
+pub fn backup_export(saved: str, downloads: str) -> Option<str> {
+    let (k, jobs) = try { (std.json.decode<Kept>(saved)?, std.json.decode<Vec<DownloadJob>>(downloads)?) }
+        catch { std.json.Bad { .. } => return .None }
+    let secrets = portable_secrets(k)
+    let b = Backup {
+        version: BACKUP_VERSION, next: k.next, lists: move k.lists, songs: move k.songs,
+        albums: move k.albums, artists: move k.artists, lately: move k.lately, played: move k.played,
+        youtube: k.youtube, similar: k.similar, all_lyrics: k.all_lyrics, sound_only: k.sound_only,
+        left: k.left, order: k.order, covers: k.covers,
+    }
+    backup_albums(mut b.albums, jobs)
+    if !b.usable() { return .None }
+    b.without_addresses()
+    let json = std.json.encode(b)
+    if portable_mentions(json, secrets) { .None } else { .Some(move json) }
 }
 
 // The ordinary snapshot reader deliberately accepts missing and future fields. A portable backup does not.
@@ -168,14 +199,7 @@ fn backup_mix_ids(mut history: Vec<Late>, ids: Map<str, u64>) {
 pub fn App.backup_candidate(a: App, file: str) -> Option<Kept> {
     if !a.recalled { return .None }
     let b = try { std.json.decode<Backup>(file)? } catch { std.json.Bad { .. } => return .None }
-    // A portable playlist ID can belong to a different playlist's download on this phone.
-    let next = std.num.max<u64>(a.kept.next, 1)
-    for list in a.kept.lists { next = std.num.max(next, list.id.saturating_add(1)) }
-    for job in a.offline.jobs {
-        if !job.key.starts_with("mix:") { continue }
-        let id = std.num.parse_u64(job.key[4..job.key.len()]) ?? 0
-        next = std.num.max(next, id.saturating_add(1))
-    }
+    let next = a.next_playlist_id()
     if b.lists.len() >= std.u64.MAX - next { return .None }
     let ids: Map<str, u64> = Map.with_capacity(b.lists.len())
     let local = next

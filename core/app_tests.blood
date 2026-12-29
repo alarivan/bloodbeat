@@ -473,7 +473,8 @@ test "a page gone into has its own row, a place has none, and the menu repeats n
     does(mut a, .Part(.Songs))
     assert a.acts().is_empty() && a.here() == [Act.Shuffle]
     open_list(mut a, 0)
-    assert a.acts() == [Act.Back, .Shuffle, .Play] && a.here() == [Act.Delete, .Rename, .Order, .After, .FoldAll]
+    assert a.acts() == [Act.Back, .Shuffle, .Play] && a.here() == [Act.Delete, .Rename, .ExportM3u, .Order, .After, .FoldAll]
+    assert a.full() == 3.0 * MENU + 2.0 * MENU_WORD
     does(mut a, .Part(.Albums))
     assert a.here().is_empty()
     does(mut a, .Tile(tile_of(a, .Album(0))))

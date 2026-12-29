@@ -1,0 +1,97 @@
+namespace bloodbeat.core
+
+fn m3u_fixture() -> App fails { std.json.Bad } {
+    let a = holding([
+        bloodbeat.sources.Song { id: "phone:primary:Music/Álbum/#01 100%?.flac", title: "Déjà, été", artist: "Björk - Ensemble", record: "Álbum", ms: 94210 },
+        bloodbeat.sources.Song { id: "phone:primary:Music/One/twin.mp3", title: "Twin", artist: "Artist", record: "One", ms: 44000 },
+        bloodbeat.sources.Song { id: "phone:primary:Music/Two/twin.mp3", title: "Twin", artist: "Artist", record: "Two", ms: 56000 },
+        bloodbeat.sources.Song { id: "phone:A1B2-3C4D:Hits/local.mp3", title: "On the card", artist: "Artist" },
+    ])?
+    assert a.recall("{\"youtube\":false}")
+    let _ = a.meet(bloodbeat.sources.Song { id: "youtube:aBC123xYz-9", title: "Known online", artist: "Artist" })
+    let _ = a.meet(bloodbeat.sources.Song { id: "deezer:73", title: "Catalogue song", artist: "Artist" })
+    let _ = a.meet(bloodbeat.sources.Song { id: "eclipse:https%3A//example.invalid:74", title: "Remote\n#Not a line", artist: "Ko\"rai", record: "Not a URL", isrc: "XXAAA2600001", url: "https://stream.example.invalid/audio?private=unshared" })
+    a.wishes.clear()
+    a
+}
+
+test "M3U exports the selected list as UTF-8 with escaped paths and round-trips mixed sources" {
+    let a = m3u_fixture()?
+    let ids = ["phone:primary:Music/Álbum/#01 100%?.flac", "eclipse:https%3A//example.invalid:74", "youtube:aBC123xYz-9", "deezer:73", "phone:A1B2-3C4D:Hits/local.mp3"]
+    let saved = Kept { next: 5, lists: [Playlist { id: 1, name: "Not selected", songs: [a.entry(a.places.lookup(ids[3]) ?? GONE)] }, Playlist { id: 4, name: "Selected", songs: [a.entry(a.places.lookup(id) ?? GONE) for id in ids] }] }
+    let file = m3u_export(std.json.encode(saved), 4) ?? ""
+    assert file.starts_with("#EXTM3U\n#EXTINF:94,Björk - Ensemble - Déjà, été\n")
+    assert file.contains("file:///storage/emulated/0/Music/%C3%81lbum/%2301%20100%25%3F.flac")
+    assert file.contains("file:///storage/A1B2-3C4D/Hits/local.mp3")
+    assert !file.contains("\n#Not a line\n") && !file.contains("example.invalid") && !file.contains("private=")
+    assert a.import_m3u(file, "Étude.m3u8", "")
+    assert a.kept.lists[0].name == "Étude" && a.top_place() == .List(a.kept.lists[0].id)
+    assert [e.id.clone() for e in a.kept.lists[0].songs] == ids
+    assert a.kept.lists[0].songs[1].title == "Remote\n#Not a line"
+    assert a.wishes == [.Keep]
+}
+
+test "M3U resolves the selected document's relative paths, Android aliases, card paths and document URIs" {
+    let a = m3u_fixture()?
+    let file = "\u{feff}#EXTM3U\r\n../Music/One/twin.mp3\r\n/sdcard/Music/Two/twin.mp3\r\n/storage/self/primary/Music/One/twin.mp3\r\nfile:///storage/A1B2-3C4D/Hits/local.mp3\r\ncontent://com.android.externalstorage.documents/document/primary%3AMusic%2FTwo%2Ftwin.mp3\r\nC:\\Music\\Two\\twin.mp3\r\nfile:///D:/Music/One/twin.mp3\r\nOne/twin.mp3\r\n/Álbum/missing.mp3\r\nfile:///a%E2%82%ACx/missing.mp3\r\n"
+    assert a.import_m3u(file, "Paths.M3U", "/storage/emulated/0/Download")
+    let songs = a.kept.lists[0].songs
+    assert [e.id.clone() for e in songs] == ["phone:primary:Music/One/twin.mp3", "phone:primary:Music/Two/twin.mp3", "phone:primary:Music/One/twin.mp3", "phone:A1B2-3C4D:Hits/local.mp3", "phone:primary:Music/Two/twin.mp3", "phone:primary:Music/Two/twin.mp3", "phone:primary:Music/One/twin.mp3", "phone:primary:Music/One/twin.mp3", M3U_MISSING, M3U_MISSING]
+}
+
+test "M3U matches unique relative paths and known URL identities, not ambiguous names or remote URLs" {
+    let a = m3u_fixture()?
+    let file = "One\\twin.mp3\ntwin.mp3\nhttps://youtu.be/aBC123xYz-9/?t=3\nhttps://music.youtube.com/watch?feature=share&v=aBC123xYz-9\nhttps://www.deezer.com/en/track/0073/\nhttps://stream.example.invalid/audio?private=unshared\nhttps://unknown.example.invalid/token?private=never-stored\n#EXTINF:56,Artist - Twin\nmissing.mp3\n"
+    assert a.import_m3u(file, "Sources.m3u8", "")
+    let songs = a.kept.lists[0].songs
+    assert [e.id.clone() for e in songs] == ["phone:primary:Music/One/twin.mp3", M3U_MISSING, "youtube:aBC123xYz-9", "youtube:aBC123xYz-9", "deezer:73", "eclipse:https%3A//example.invalid:74", M3U_MISSING, M3U_MISSING]
+    assert songs[1].title == "twin.mp3" && songs[6].title == "Entry 7 · unknown.example.invalid" && songs[7].record == "missing.mp3"
+    assert !a.written().contains("never-stored")
+}
+
+test "M3U lists malformed references without losing position or leaking an EXTINF into the next line" {
+    let a = m3u_fixture()?
+    let file = "#EXTM3U\n#EXTINF:missing comma\nMusic/One/twin.mp3\n#EXTINF:99999999999999,Too long\nfile:///bad%FF.mp3\n#EXTINF:12,An unmatched title\ngone.mp3\n# comment\nsecond.mp3\n#EXTINF:44.2,Artist - Twin\nMusic/One/twin.mp3\n"
+    assert a.import_m3u(file, "Broken.m3u", "")
+    let id = a.kept.lists[0].id
+    let songs = a.kept.lists[0].songs
+    assert [e.id.clone() for e in songs] == ["phone:primary:Music/One/twin.mp3", M3U_MISSING, M3U_MISSING, M3U_MISSING, "phone:primary:Music/One/twin.mp3"]
+    assert songs[1].title == "Too long" && songs[1].ms == 0 && songs[2].ms == 12000 && songs[3].title == "second.mp3"
+    assert a.pages[a.pages.len() - 1].songs[2] == GONE
+    let saved = a.written()
+    assert a.recall(saved)
+    assert a.find(a.kept.lists[0].songs[2]) == GONE
+    let exported = m3u_export(saved, id) ?? ""
+    assert a.import_m3u(exported, "Again.m3u", "")
+    assert a.kept.lists[0].songs[2].title == "An unmatched title" && a.kept.lists[0].songs[2].record == "gone.mp3"
+    a.take_back()
+    assert a.kept.lists.len() == 1 && a.kept.lists[0].id == id
+    assert !a.import_m3u("# only a comment\n", "Empty.m3u", "")
+    assert a.import_m3u("#EXTM3U\n", "Empty.m3u", "") && a.kept.lists[0].songs.is_empty()
+}
+
+test "M3U export refuses known source credentials echoed in track metadata" {
+    let saved = r#"{"next":2,"torbox":"fixture-key-only","lists":[{"id":1,"name":"Fixture","songs":[{"id":"youtube:example","title":"Name contains fixture-key-only","artist":"Fixture"}]}]}"#
+    assert m3u_export(saved, 1).is_none()
+    assert m3u_export(saved.replace("Name contains fixture-key-only", "Ordinary name"), 1).is_some()
+}
+
+test "M3U waits for the initial folder scan and the imported playlist wins over saved navigation" {
+    let a = App.new()
+    a.fit(412.0, 900.0, 40.0, 20.0)
+    assert a.recall("{}")
+    a.folder_is("Fixture", true)
+    let _ = a.music("[]")?
+    assert !a.ready_m3u()
+    let _ = a.music(json([bloodbeat.sources.Song { id: "phone:primary:Music/fixture.flac", title: "Fixture", artist: "Band" }]))?
+    a.folder_is("Fixture", false)
+    assert a.ready_m3u()
+    does(mut a, .Do(.Settings))
+    let old = a.stood()
+    a.stand(old)
+    assert a.import_m3u("fixture.flac\nmissing.flac\n", "Fixture.m3u", "/storage/emulated/0/Music")
+    assert !a.go_back() && a.top_place() is .List(_)
+    assert [e.id.clone() for e in a.kept.lists[0].songs] == ["phone:primary:Music/fixture.flac", M3U_MISSING]
+    assert a.import_m3u("only-missing.flac", "Unmatched.m3u", "/storage/emulated/0/Music")
+    assert !a.pages[a.pages.len() - 1].has_playable() && !a.here().contains(Act.After)
+}

@@ -33,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import javax.net.ssl.SSLException;
 
 /** A permanent, private store. The control thread owns the index; only the transfer thread writes partial media. */
@@ -174,6 +175,27 @@ final class Downloads {
         control.execute(() -> {
             tell();
             if (next() != null && service == null) DownloadService.begin(app);
+        });
+    }
+
+    /** Snapshot completed album records on the index's own thread, not the audio or the library. */
+    void backupAlbums(Consumer<byte[]> ready) {
+        control.execute(() -> {
+            if (unreadable) {
+                ready.accept(null);
+                return;
+            }
+            try {
+                JSONArray albums = new JSONArray();
+                for (Job job : jobs.values()) {
+                    if (!job.key.startsWith("album:") || job.missing != 0 || job.songs.isEmpty() || !unfinished(job).isEmpty()) continue;
+                    albums.put(new JSONObject().put("key", job.key).put("name", job.name).put("state", "done")
+                            .put("songs", new JSONArray(job.songs.values())));
+                }
+                ready.accept(albums.toString().getBytes(StandardCharsets.UTF_8));
+            } catch (JSONException e) {
+                ready.accept(null);
+            }
         });
     }
 

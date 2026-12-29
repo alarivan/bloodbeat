@@ -119,7 +119,7 @@ fn App.act_at(a: App, x: f32, y: f32) -> Option<Act> {
     if a.kept.left { left = a.width - total }
     for k in 0..acts.len() {
         if x >= left && x < left + wide[k] {
-            let off = p.songs.is_empty() && (acts[k] == .Shuffle || acts[k] == .Play)
+            let off = (acts[k] == .Shuffle || acts[k] == .Play) && !p.has_playable()
             return if off { .None } else { .Some(acts[k]) }
         }
         left += wide[k] + 4.0
@@ -143,7 +143,7 @@ fn App.press_up(mut a: App, did: bool) {
 /// and a save show of it. Only what is seen: what is pressed is drawn by `foot_keys`.
 fn acts_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look, lit: u32) {
     let (acts, wide) = a.act_keys(p)
-    let none = p.songs.is_empty()
+    let none = !p.has_playable()
     v.row("acts", ui.Box { h: .Fixed(ACTS), gap: 4.0, justify: a.near() }) { mut v =>
         for k in 0..acts.len() {
             let act = acts[k]

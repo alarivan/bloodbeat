@@ -173,6 +173,8 @@ pub enum Wish {
     /// Android's own list of folders, for the podcasts.
     AskPodcasts
     BackupFile(bool)
+    ImportM3u
+    ExportM3u(u64)
     /// Delete this episode's file once the way back is gone, or take that back.
     Erase(str)
     Spare(str)
@@ -1381,6 +1383,11 @@ fn App.act(mut a: App, act: Act) {
             a.shut_now()
             a.wishes.push(.Keep)
             a.lay()
+        }
+        .ExportM3u => {
+            let .List(id) = a.top_place() else { return }
+            a.shut_now()
+            a.wishes.push(.ExportM3u(id))
         }
         .Rename => {
             let .List(id) = a.pages[a.pages.len() - 1].place else { return }
