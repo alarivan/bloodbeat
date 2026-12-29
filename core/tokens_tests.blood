@@ -11,7 +11,9 @@ test "the measures keep their word: one padding, sheets that end with it, a row 
     assert GAP == SIDES && SHEET_END == GAP && TYPED == KEY + 2.0 * GAP
     assert THUMB_INSET == 20.0 && PLAYER_EDGE + (PLAYER_BTN - PLAYER_ICON) / 2.0 == THUMB_INSET
     assert SHEET_TOP == 2.0 + SHEET_HEAD + 2.0
-    assert LROW == LCOVER + ROW - COVER && FILTERS == BOX + 2.0 * GAP
+    assert LROW == LCOVER + ROW - COVER && FILTER_ROW == KEY && FILTER_CHIP == BOX + 4.0
+    assert CHIP_CROSS == ICON_INLINE + 3.0 && CHIP_WORDS.len() == 6
+    assert CHIP_GAP == (FILTER_ROW - FILTER_CHIP) / 2.0 && CHIP_GAP == 6.0
 }
 
 test "the one failure red is the alarm, and the one key ground holds white small letters" {

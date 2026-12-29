@@ -315,8 +315,9 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
     let mark = tall - 2.0
     let toggle = lyrics && !a.kept.all_lyrics
     let (thumb, switch_x) = if toggle { a.lyrics_thumb() } else { (ui.Rect.zero(), 0.0f32) }
-    let edge = THUMB_INSET - ink_in(.Down) * ICON_ROW / 24.0
-    let end = if toggle { thumb.w } else { edge }
+    // The switch's bed at the thumb's edge, and the arrow's END_KEY box beside it when both stand.
+    let switch_end = if toggle { thumb.w } else { 0.0 }
+    let end = switch_end + if !toggle || on { END_KEY } else { 0.0 }
     let enabled = lyrics && a.words_on()
     let shown = if lyrics { a.top_place() is .Words } else { a.unfold.to.queue > 0.0 }
     let ground = v.style(ui.Style { bg: fill(look.ink.fold) })
@@ -324,19 +325,25 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
     v.stack(name, ui.Box { h: .Fixed(tall) }) { mut v =>
         v.rect("bed", ui.Box { h: .Fixed(if open > 0.0 { tall } else { mark }), style: ground })
         v.row("mark", ui.Box { h: .Fixed(mark), gap: PAD + 2.0, align: .Center, pad: a.sided(SIDES, 0.0, end, 0.0), style: press_mark(mut v) }) { mut v =>
-            // In the left hand the arrow leads the row.
-            if a.kept.left { if on { arrow_in(mut v, open, ICON_ROW, WHITE) } else { v.spacer("arrow", .Fixed(ICON_ROW), .Fixed(1.0)) } }
             sign_in(mut v, sign, ICON_ROW, color)
             let font = ui.Font.sized(T_NAME, ui.FACE_SEMIBOLD)
             let word = v.measure_text(name, font) + 1.0
             line(mut v, "name", name, word, L_NAME, color, T_NAME, ui.FACE_SEMIBOLD)
-            let room = std.num.max<f32>(a.width - SIDES - end - 2.0 * ICON_ROW - 3.0 * (PAD + 2.0) - word, 0.0)
+            let room = std.num.max<f32>(a.width - SIDES - end - ICON_ROW - 3.0 * (PAD + 2.0) - word, 0.0)
             if msg == .Queue && a.order.is_some() { room = std.num.max<f32>(room - shuffled_mark(mut v, look) - PAD - 2.0, 0.0) }
             line(mut v, "says", says, room, L_NAME, look.ink.soft, T_NAME, ui.FACE_REGULAR)
             v.spacer("between", .Fill, .Fixed(1.0))
-            if on && !a.kept.left { arrow_in(mut v, open, ICON_ROW, WHITE) }
         }
         v.decorative()
+        // The arrow stands in a row of its own, on the line of every end mark: a row's gaps would push it past its place.
+        if on {
+            let side = (END_KEY - ICON_ROW) / 2.0
+            let nudge = end_mark_nudge(ICON_ROW, !a.kept.left)
+            v.row("arrow", ui.Box { h: .Fixed(mark), align: .Center, justify: if a.kept.left { .Start } else { .End }, pad: a.sided(0.0, 0.0, switch_end, 0.0) }) { mut v =>
+                v.col("mark", ui.Box { w: .Fixed(END_KEY), align: .Center, pad: ui.Insets { left: side + nudge, top: 0.0, right: side - nudge, bottom: 0.0 } }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
+            }
+            v.decorative()
+        }
         if toggle {
             v.row("thumb", ui.Box { h: .Fixed(mark), align: .Center, pad: ui.Insets { left: switch_x, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 setting_switch(mut v, enabled, look)

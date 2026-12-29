@@ -367,7 +367,7 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
                         2 => v.spacer("between", .Fill, .Fixed(1.0))
                         _ => v.stack("fold", ui.Box { w: .Fixed(END_KEY), h: .Fixed(END_KEY) }) { mut v =>
                             let side = (END_KEY - ICON_ROW) / 2.0
-                            let nudge = edge_nudge(.Down, ICON_ROW, END_KEY, !a.kept.left)
+                            let nudge = end_mark_nudge(ICON_ROW, !a.kept.left)
                             v.col("mark", ui.Box { pad: ui.Insets { left: side + nudge, top: side, right: side - nudge, bottom: side } }) { mut v => arrow_in(mut v, open, ICON_ROW, WHITE) }
                             // End above the next header's reach, but only borrow from the arrow's room when needed.
                             let lift = if reach > 0.0 { std.num.max<f32>(reach + END_KEY / 2.0 - (GAP - 7.0) - mid / 2.0, 0.0) } else { 0.0 }

@@ -164,11 +164,18 @@ const LROW: f32 = LCOVER + ROW - COVER
 const CARD_H: f32 = 44.0
 /// How far what is pressed of it reaches over it and under it: 48 high.
 const CARD_REACH: f32 = 2.0
-/// The filters' row on Library's foot: its boxes `BOX` high with the padding over and under them, all of it pressed.
-const FILTERS: f32 = BOX + 2.0 * GAP
-/// A second row keeps its full touch height. A single row is used only when even the longest chip has room.
-const FILTER_STACK: f32 = FILTERS + ROW
-const FILTER_MIN_CHIP: f32 = 78.0
+/// The filters' chips on Library's foot: taller than a plain box, each hugging its word with this much inside it. The
+/// active word's chip also holds the cross that takes the part out, so every row keeps room for one.
+const FILTER_CHIP: f32 = BOX + 4.0
+const CHIP_PAD: f32 = 8.0
+const CHIP_CROSS: f32 = ICON_INLINE + 3.0
+/// The room each part's word is given when the rows are cut, in the parts' order, a little over what its letters take
+/// in the app's one font; what is drawn hugs the word, this only says which row it lands on.
+const CHIP_WORDS: [f32; 6] = [48.0, 44.5, 39.0, 53.5, 39.5, 65.0]
+/// One chip row's pressed height; the strip is no taller than its rows.
+const FILTER_ROW: f32 = KEY
+/// The one spacing round a chip: over it and under it in its row, and between it and its neighbours.
+const CHIP_GAP: f32 = (FILTER_ROW - FILTER_CHIP) / 2.0
 /// The action row and the filters hold their buttons this close: the one dense exception to `GAP`.
 const DENSE: f32 = 4.0
 /// The share of white in a progress rail: the one line wherever one is drawn.

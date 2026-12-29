@@ -32,6 +32,14 @@ fn edge_nudge(sign: Sign, size: f32, w: f32, right: bool) -> f32 {
     if right { n } else { 0.0 - n }
 }
 
+/// How far a wide mark at a row's end is moved from the middle of its `END_KEY` box so that it centres where the dots
+/// stand: the one line every end control reads on, `THUMB_INSET` from the edge, mirrored with the hand. The fold chevron
+/// runs wide, so it takes the dots' place rather than its own ink's, to sit in line with the rest instead of inside them.
+fn end_mark_nudge(size: f32, right: bool) -> f32 {
+    let n = (END_KEY - size) / 2.0 + ink_in(.Dots) * size / 24.0 - THUMB_INSET
+    if right { n } else { 0.0 - n }
+}
+
 /// Draws `sign`, `size` dp a side.
 fn sign_in(mut v: ui.View<Msg>, sign: Sign, size: f32, rgb: u32) { sign_as(mut v, sign, size, rgb, false) }
 

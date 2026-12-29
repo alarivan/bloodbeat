@@ -80,12 +80,22 @@ test "Library's first thing stands a gap under the status bar, and the room scro
 
 test "the Library strip keeps room for all filters, even at 320 dp, and follows Downloads" {
     let a = holding(made(1, 5))?
-    for (width, columns) in [(320.0f32, 3u64), (600.0, 6)] {
+    for width in [320.0f32, 411.0, 600.0] {
         a.fit(width, 530.0, 24.0, 20.0)
-        let across = a.filters_across()
-        let chip = a.chip_wide()
-        assert across == columns && chip >= 48.0 && a.filter_height() >= ROW * (6 / across).to_f32()
-        assert (2.0 * CARD_SIDE + (chip + DENSE) * across.to_f32() + END_KEY - width).abs() < 0.1
+        let cut = a.chip_breaks()
+        if width < 400.0 { assert cut == [0u64, 4] } else if width < 500.0 { assert cut == [0u64, 5] } else { assert cut == [0u64] }
+        assert a.filter_height() == cut.len().to_f32() * FILTER_ROW
+        // Every row fits its chips with the active one's cross, the last also the Order key; each was cut as late as that.
+        let wide = width - 2.0 * CARD_SIDE
+        for r in 0..cut.len() {
+            let from = cut[r]
+            let to = if r + 1 < cut.len() { cut[r + 1] } else { SHOWN_PARTS }
+            let last = r + 1 == cut.len()
+            let used = 0.0f32
+            for k in from..to { used += (if k > from { CHIP_GAP } else { 0.0 }) + chip_room(k) }
+            assert used + CHIP_CROSS + (if last { CHIP_GAP + END_KEY } else { 0.0 }) <= wide
+            if !last { assert used + CHIP_GAP + chip_room(to) + (if to == SHOWN_PARTS - 1 { CHIP_GAP + END_KEY } else { 0.0 }) > wide - CHIP_CROSS }
+        }
         does(mut a, .Part(.Songs))
         assert a.top_place() is .Library && a.active_part(a.top_place()) == .Songs
         let height = a.foot_height(a.top_place())

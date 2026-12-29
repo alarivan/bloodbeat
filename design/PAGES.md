@@ -63,7 +63,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   - **The row answers a finger** (27 December 2026): under it the sign and word shrink, Play's outline draws in; let go, they
     spring back, and a light runs once round the outline where playing starts or stops. Save bursts into "Saved" and turns back.
     With motion off only the new state shows.
-- **Parts fold.** A page's parts each have a row with the name, how much is in it, and an arrow; a tap anywhere on it opens the part or
+- **Parts fold.** A page's parts each have a row with the name, how much is in it, and an arrow on the line of the row's other end
+  buttons; a tap anywhere on it opens the part or
   folds it up, in place, in a third of a second. Folded, it shows a hint of what is in it at its end: three small covers, or a few
   words. What opens low on the page comes into view. Where a part is a piece of something larger, All stands in its row once it is
   open. What was folded or opened stays so, also when the app is started anew, and for every page of its kind.
@@ -255,8 +256,10 @@ each, with a small cover (a circle for an artist), the name, and under it what i
 one's own, its row saying by whom. **The saved songs stand first;** a tap opens them as a page.
 Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
 at once: a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
-- **Filters** lie on the foot: Playlists, Albums, Artists, Podcasts, Tracks, Downloads. They use the same spacing and wrap to
-  two rows on a narrow screen. One shows only its kind; tapped again, or Back, it lets go. Under Podcasts the folder stands
+- **Filters** lie on the foot: Playlists, Albums, Artists, Podcasts, Tracks, Downloads. Each chip hugs its word, taller than
+  a button and tightly padded, and the rows are cut where the next chip would not fit: one row where they all have room,
+  two tight ones on a narrow screen, the strip never taller than its rows. One shows only its kind and the cross that takes
+  it out; tapped again, or Back, it lets go. Under Podcasts the folder stands
   as it is on the phone, its folders opening in place. Downloads lives only in these filters, not above the list or covers.
 - **One button** at the thumb's end of the filter strip brings up a sheet: Lately played (what was started last first, then what was added
   last), Lately added, By name; as a list or as covers, four across; and, lowest, New playlist. The order and the way of showing
