@@ -1,0 +1,20 @@
+/// Guards over the one tokens: their values are pinned here, so a change is a decision, not a drift.
+namespace bloodbeat.core
+
+test "the signs' stroke and places are one place and say what they mean" {
+    assert STROKE == 2.1 && ICON_INLINE == 12.0 && ICON_FIELD == 20.0
+    assert ICON_ROW == ICON_BTN && CARD_ICON == PLAYER_ICON
+    assert DENSE == 4.0 && RAIL_SHARE == 0.15 && PLACE_SHARE == 0.44
+}
+
+test "the measures keep their word: one padding, sheets that end with it, a row tall as its cover" {
+    assert GAP == SIDES && SHEET_END == GAP && TYPED == KEY + 2.0 * GAP
+    assert SHEET_TOP == 2.0 + SHEET_HEAD + 2.0
+    assert LROW == LCOVER + ROW - COVER && FILTERS == BOX + 2.0 * GAP
+}
+
+test "the one failure red is the alarm, and the one key ground holds white small letters" {
+    assert ALARM == 0xC21F3E
+    let foot = Hue { x: 0.0, y: 0.0 }.foot()
+    assert contrast(WHITE, foot.key) >= 4.5
+}
