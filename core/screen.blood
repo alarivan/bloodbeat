@@ -244,17 +244,17 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Hit(k) => found_thing(a, mut v, p, r, k, look)
         .Wait => wait_row(a, mut v, p, r, look)
         .Says => says_row(a, mut v, p, r, a.says(p), look)
-        .Press => { let (says, sign) = a.remedy(p); button_row(a, mut v, p, r, says, sign, .Ask, true, look) }
-        .Find => button_row(a, mut v, p, r, "Search", .Search, .Do(.Search), false, look)
+        .Press => { let (says, sign) = a.remedy(p); button_row(a, mut v, p, r, says, sign, .Ask, true, (KEY - BOX) / 2.0, look) }
+        .Find => button_row(a, mut v, p, r, "Search", .Search, .Do(.Search), false, (KEY - BOX) / 2.0, look)
         .Longer(k) => more_row(a, mut v, r, a.longer_says(p, k), .Longer(k), look)
         .Unreached(k) => says_row(a, mut v, p, r, "${if a.enabled_addon(p.catalogs[k]) is .Some(x) { x.name.clone() } else { "The addon" }} did not answer.", look)
-        .Again(k) => button_row(a, mut v, p, r, "Try again", .Repeat, .Again(k), false, look)
+        .Again(k) => button_row(a, mut v, p, r, "Try again", .Repeat, .Again(k), false, (KEY - BOX) / 2.0, look)
         .Set(s) => setting_row(a, mut v, p, r, s, look)
         .BackupNote => v.row_ix(r, ui.Box { h: .Fixed(p.talls[r]), align: .Center, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             let style = ink(mut v, look.ink.soft, T_SUB, ui.FACE_REGULAR, .Left)
             v.text_box("note", "Backups leave out keys, addon addresses and folder permissions. Set them up again on a new device.", .Fill, .Hug, style)
         }
-        .DownloadLink => button_row(a, mut v, p, r, "Downloads", .Download, .Do(.Downloads), false, look)
+        .DownloadLink => button_row(a, mut v, p, r, "Downloads", .Download, .Do(.Downloads), false, a.link_bed(), look)
         .DownloadSection(section) => v.col_ix(r, ui.Box { h: .Fixed(p.talls[r]), justify: .End, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: GAP / 2.0 } }) { mut v =>
             let style = ink(mut v, WHITE, T_PART, ui.FACE_BOLD, .Left)
             v.text_box("section", section.name(), .Fill, .Fixed(T_PART + 4.0), style)
@@ -265,7 +265,7 @@ fn row_of(a: App, mut v: ui.View<Msg>, p: Page, r: u64, phones: bool, look: Look
         .Item(k) => item_row(a, mut v, p, r, k, look)
         .Cards(at) => cards_row(a, mut v, p, r, at, look)
         .Apart | .Over(_) => v.row_ix(r, ui.Box { h: .Fixed(p.talls[r]), style: look.row }) { _v => }
-        .Make => button_row(a, mut v, p, r, "New playlist", .Plus, .Do(.New), false, look)
+        .Make => button_row(a, mut v, p, r, "New playlist", .Plus, .Do(.New), false, (KEY - BOX) / 2.0, look)
         .Pick(_) => {}
     }
 }
@@ -536,7 +536,8 @@ fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, phones: bool, 
     let lit = a.playing is .Some(x) && x == song
     let carried = a.held == .Some(i) && (a.finger is .Holds { .. })
     let numbered = a.album_page(p.place)
-    let edge = SIDES
+    // An album's numbers stand close to the edge; the rest keeps the page's padding.
+    let edge = if numbered { 4.0 } else { SIDES }
     let extra = if numbered { 10.0 - PAD } else { 0.0 }
     let place = ui.Box { h: .Fixed(ROW), gap: PAD, align: .Center, justify: a.near(), pad: a.sided(edge, 0.0, 0.0, 0.0), style: if carried { look.held } else { look.row } }
     v.row_ix(r, place) { mut v =>
@@ -768,7 +769,7 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
     }
     let backup = setting is .Export | .Restore | .ImportM3u
     // In the left hand the switch leads, so its room is held on every row and the names keep one edge.
-    let wide = std.num.max<f32>(a.width - 2.0 * SIDES - ICON_ROW - 2.0 * PAD - if on is .Some(_) || a.kept.left && !backup { SW_W + 2.0 * PAD } else { 0.0 }, 0.0)
+    let wide = std.num.max<f32>(a.width - 2.0 * SIDES - ICON_ROW - 2.0 * PAD - if on is .Some(_) || a.kept.left { SW_W + 2.0 * PAD } else { 0.0 }, 0.0)
     let style = if backup { v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, 0.08)), inherit_hover: true, pressed_opacity: .Some(0.65) }) } else { look.row }
     v.stack_ix(r, ui.Box { h: .Fixed(h) }) { mut v =>
         v.row("mark", ui.Box { h: .Fixed(h), gap: 2.0 * PAD, align: .Center, pad: ui.Insets.xy(SIDES, 0.0), style }) { mut v =>
@@ -779,7 +780,7 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
                         line(mut v, "name", name, wide, L_NAME, WHITE, T_NAME, ui.FACE_REGULAR)
                         if !under.is_empty() { line(mut v, "under", under, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                     }
-                    _ => if on is .Some(x) { setting_switch(mut v, x, look) } else if a.kept.left && !backup { v.spacer("switch", .Fixed(SW_W), .Fixed(1.0)) }
+                    _ => if on is .Some(x) { setting_switch(mut v, x, look) } else if a.kept.left { v.spacer("switch", .Fixed(SW_W), .Fixed(1.0)) }
                 }
             }
         }
@@ -826,14 +827,15 @@ fn says_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, says: str, look: Look)
 }
 
 /// What can be done about that, in a button: filled for the first thing to do, on a light ground for another.
-fn button_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, says: str, sign: Sign, msg: Msg, filled: bool, look: Look) {
+/// `bed_at`: how far down its row the seen bed begins, so one padding is held around it.
+fn button_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, says: str, sign: Sign, msg: Msg, filled: bool, bed_at: f32, look: Look) {
     let wide = v.measure_text(says, ui.Font.sized(T_SMALL, ui.FACE_SEMIBOLD)) + ICON_BTN + 6.0 * PAD
     let rgb = if filled { look.ink.on_key } else { WHITE }
     let under = if filled { look.ink.key } else { mixed(a.ground_at(a.height * 0.3, look), WHITE, 0.12) }
     let key = v.style(ui.Style { bg: fill(under), radius: CORNER })
     v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), justify: a.near(), pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
         v.stack("key", ui.Box { w: .Fixed(wide), h: .Fixed(KEY) }) { mut v =>
-            v.col("seen", ui.Box { h: .Fixed(KEY), justify: .Center }) { mut v =>
+            v.col("seen", ui.Box { h: .Fixed(KEY), pad: ui.Insets { left: 0.0, top: bed_at, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.row("mark", ui.Box { h: .Fixed(BOX), gap: PAD, align: .Center, justify: .Center, style: key }) { mut v =>
                     sign_in(mut v, sign, ICON_BTN, rgb)
                     let word = ink(mut v, rgb, T_SMALL, ui.FACE_SEMIBOLD, .Left)

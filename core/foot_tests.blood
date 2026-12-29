@@ -71,11 +71,11 @@ test "a page that ends in a folded part stops a full gap over the foot" {
 test "Library's first thing stands a gap under the status bar, and the room scrolls away with it" {
     let a = holding(made(2, 1))?
     let p = a.pages.view_of()[top(a)]
-    assert a.above(.Library) == a.top && p.rows[0] == Row.Over(6) && p.rows[1] is .Item(_)
+    assert a.above(.Library) == a.top && p.rows[0] == Row.Over(2) && p.rows[1] is .DownloadLink && p.rows[2] is .Item(_)
     a.kept.covers = true
     a.lay()
     let q = a.pages.view_of()[top(a)]
-    assert q.rows[0] == Row.Over(12) && q.rows[1] is .Tiles { .. }
+    assert q.rows[0] == Row.Over(8) && q.rows[1] is .DownloadLink && q.rows[2] is .Tiles { .. }
 }
 
 test "a part after a spacer or at the start keeps its full target within its row" {

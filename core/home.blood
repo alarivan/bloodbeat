@@ -372,7 +372,6 @@ fn App.home_rows(a: App, mut p: Page) {
         }
         if a.begins(mut p, Sect { id: "home:earlier", name: "Earlier", peek: .Covers(move covers), open: false }) {
             carded(mut p, them.slice(GRID, them.len()))
-            p.rows.push(.Apart)
         }
         a.closes(mut p, i)
     }

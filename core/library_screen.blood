@@ -111,7 +111,7 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
     let wide = std.num.max<f32>((a.width - 2.0 * SIDES - GAP) / 2.0, 0.0)
     let faint = at + 8 < p.tiles.len()
     let bed = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, if faint { 0.045 } else { 0.09 })), radius: CORNER, clip_children: true })
-    let words = std.num.max<f32>(wide - CARD_H - 2.0 * PAD - 2.0, 0.0)
+    let words = std.num.max<f32>(wide - CARD_H - 2.0 * GAP, 0.0)
     // Each name cut into its lines before the row is drawn.
     let font = ui.Font.sized(T_CARD, ui.FACE_SEMIBOLD)
     let cuts: Vec<Vec<str>> = []
@@ -136,7 +136,7 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
             v.stack_ix(k, ui.Box { w: .Fixed(wide), h: .Fixed(pressed) }) { mut v =>
                 v.col("seen", ui.Box { w: .Fixed(wide), h: .Fixed(pressed), pad: ui.Insets.xy(0.0, CARD_REACH) }) { mut v =>
                     v.stack("bed", ui.Box { w: .Fixed(wide), h: .Fixed(CARD_H), style: bed }) { mut v =>
-                        v.row("mark", ui.Box { h: .Fixed(CARD_H), gap: PAD + 2.0, align: .Center, justify: a.near() }) { mut v =>
+                        v.row("mark", ui.Box { h: .Fixed(CARD_H), gap: GAP, align: .Center, justify: a.near() }) { mut v =>
                             for j in 0..2 {
                                 if a.nth(j, 2) == 0 {
                                     v.stack("held", ui.Box { w: .Fixed(CARD_H), h: .Fixed(CARD_H) }) { mut v =>

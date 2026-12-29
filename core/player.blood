@@ -323,7 +323,7 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
         v.rect("bed", ui.Box { h: .Fixed(if open > 0.0 { tall } else { mark }), style: ground })
         v.row("mark", ui.Box { h: .Fixed(mark), gap: PAD + 2.0, align: .Center, pad: a.sided(SIDES, 0.0, if toggle { thumb.w } else { SIDES }, 0.0) }) { mut v =>
             // In the left hand the arrow leads the row.
-            if a.kept.left { if on { arrow_in(mut v, 1.0 - open, ICON_ROW, WHITE) } else { v.spacer("arrow", .Fixed(ICON_ROW), .Fixed(1.0)) } }
+            if a.kept.left { if on { arrow_in(mut v, open, ICON_ROW, WHITE) } else { v.spacer("arrow", .Fixed(ICON_ROW), .Fixed(1.0)) } }
             sign_in(mut v, sign, ICON_ROW, color)
             let font = ui.Font.sized(T_NAME, ui.FACE_SEMIBOLD)
             let word = v.measure_text(name, font) + 1.0
@@ -332,7 +332,7 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
             if msg == .Queue && a.order.is_some() { room = std.num.max<f32>(room - shuffled_mark(mut v, look) - PAD - 2.0, 0.0) }
             line(mut v, "says", says, room, L_NAME, look.ink.soft, T_NAME, ui.FACE_REGULAR)
             v.spacer("between", .Fill, .Fixed(1.0))
-            if on && !a.kept.left { arrow_in(mut v, 1.0 - open, ICON_ROW, WHITE) }
+            if on && !a.kept.left { arrow_in(mut v, open, ICON_ROW, WHITE) }
         }
         v.decorative()
         if toggle {
@@ -536,7 +536,7 @@ fn sleep_sheet(a: App, mut v: ui.View<Msg>, list: ui.VList, look: Look) {
         for i in at.first..at.end {
             let (label, timer): (str, SleepTimer) = if i < 6 { ("${minutes[i]} min", .Timed(minutes[i] * 60_000)) }
                 else if i == 6 { (SLEEP_END_LABEL, .End) } else { (if a.sleep == .Off { "Off" } else { "Cancel timer" }, .Off) }
-            let selected = a.sleep == timer && i >= 6
+            let selected = a.sleep == timer
             v.stack_ix(i, ui.Box { h: .Fixed(ITEM) }) { mut v =>
                 sheet_row(mut v, a.kept.left, "timer", label, "", a.width, .Sleep(timer), selected, look) { mut v =>
                     sign_in(mut v, if selected { .Tick } else if i == 7 { .Wipe } else { .Clock }, ICON_ROW, if selected { look.ink.lit } else { look.ink.soft })

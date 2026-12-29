@@ -221,7 +221,7 @@ fn App.held_row(a: App, y: f32) -> Option<u64> {
     if !(a.top_place() is .Search) || a.open() { return .None }
     let .Some(r) = a.row_at(y) else { return .None }
     match a.pages[a.pages.len() - 1].rows[r] {
-        .Hit(_) => .Some(r)
+        .Hit(_) => if a.settling() { return .None } else { .Some(r) }
         .Recent { at, .. } => if a.kept.lately[at].kind == "song" || a.thumbward(CROSS_REACH) { .None } else { .Some(r) }
         _ => .None
     }
@@ -233,6 +233,8 @@ fn App.play_row(mut a: App, r: u64) {
     if r >= p.rows.len() { return }
     match p.rows[r] {
         .Hit(k) => {
+            // What slid under the finger takes no press.
+            if a.settling() { return }
             let x: Late = match p.tiles[k] {
                 .FarArtist(x) => Late { kind: "artist", id: p.artists[x].id.clone(), name: p.artists[x].name.clone(), cover: p.artists[x].cover.clone() }
                 .FarAlbum(x) => Late { kind: "album", id: p.albums[x].id.clone(), name: p.albums[x].title.clone(), by: p.albums[x].artist.clone(), cover: p.albums[x].cover.clone() }

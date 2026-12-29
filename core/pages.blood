@@ -398,7 +398,8 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Rail(i) => p.sects[i].wide + RAIL
         .Word => if p.place is .Search { WORD } else { SECT }
         .More(_) | .Longer(_) => KEY
-        .Order | .DownloadLink => ROW
+        .Order => ROW
+        .DownloadLink => KEY
         .DownloadSection(_) => T_PART + 4.0 + GAP / 2.0
         .DownloadItem(_) => DOWNLOAD_ROW
         .DownloadStatus => if a.job_at.lookup(a.download_key(p.place)) is .Some(k) {
@@ -451,11 +452,15 @@ fn App.head_tall(a: App, place: Place) -> f32 {
 /// How far the picture in a page's head is open, 0 to 1.
 fn App.head_open(a: App, place: Place) -> f32 { a.openness(a.head_id(place), true) }
 
+/// Where the bed of Library's Downloads link sits in its row, so that one padding is seen above it and below it: a
+/// list's cover holds half the row over itself, a tile's none.
+fn App.link_bed(a: App) -> f32 { if a.kept.covers { 4.0 } else { 10.0 } }
+
 /// Where a page's rows begin. Most go under the status bar.
 fn App.above(a: App, place: Place) -> f32 {
     // Library's list has no name over it that would keep it from under the clock.
     if a.filtered(place) && a.part != .Podcasts { return a.top }
-    match place { .Player | .Search => a.top, .Queue | .Words => a.top + a.over_open(place), _ => 0.0 }
+    match place { .Player => a.top, .Queue | .Words => a.top + a.over_open(place), _ => 0.0 }
 }
 
 /// The foot without what is open in it. While the keyboard stands under Search, only the field is left of it.

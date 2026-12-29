@@ -10,7 +10,7 @@ const SETTLE_NS: u64 = 400_000_000
 fn App.recent_most(a: App) -> u64 {
     // Until a keyboard was seen, what fits over it is not known.
     if a.keys == 0.0 { return RECENT }
-    let room = std.num.max<f32>(a.height - a.top - FOOT_TOP - FIELD - a.keys - (a.top + TITLE) - WORD, 0.0)
+    let room = std.num.max<f32>(a.height - FOOT_TOP - FIELD - a.keys - (a.top + TITLE) - WORD, 0.0)
     std.num.clamp<u64>((room / ROW).to_u64(), RECENT, RECENT_MOST)
 }
 

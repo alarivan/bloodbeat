@@ -184,7 +184,7 @@ test "the keyboard on its way down does not let more in, and a screen of another
     assert a.kept.lately.len() == 8
     a.fit(600.0, 880.0, 36.0, 200.0)
     for i in 0..13 { a.to_recent(Late { kind: "album", id: "youtube:$i", name: "A$i" }) }
-    assert a.kept.lately.len() == 9
+    assert a.kept.lately.len() == 10
 }
 
 test "one recording by its number or its id, and one album of the phone by its id, stand once whatever they are called" {
