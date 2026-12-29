@@ -319,7 +319,8 @@ is 488 dp wide they stand in one row.
 - With **Show track details** on, the expanded player adds one line under the source, for example
   “FLAC · Lossless · 16-bit / 44.1 kHz · Stereo”. It describes the audio being played. Lossless describes its encoding,
   not where the recording came from. Facts that are not known are left out, and if none are known there is no line.
-  The usual padding goes below the details line only while it is shown.
+  The usual padding goes below the details line only while it is shown. On a short screen the line gives way before
+  the picture, Lyrics or Up next.
   It is not shown in what plays, song lists, open Lyrics or Up next, or the minimal landscape video overlay.
 - **Speakers** and **Sleep timer** open the same sliding sheet as the other choices. Each uses the standard inset Close key.
   **Choose audio output** in Speakers hands off to Android's device picker.

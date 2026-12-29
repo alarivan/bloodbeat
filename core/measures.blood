@@ -118,6 +118,7 @@ const PIECES_UP: f32 = 12.0
 const PIECES_TOP: f32 = GAP
 
 // The player.
+const COVER_MIN: f32 = 48.0
 const COVER_MOST: f32 = 300.0
 const NAMES: f32 = 62.0
 const FOLD_ROW: f32 = 44.0

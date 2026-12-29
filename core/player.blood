@@ -10,7 +10,7 @@ fn App.one_row(a: App) -> bool { a.height < LOW && a.player_width() >= ONE_ROW }
 
 /// What of the player there is room for under the cover and the names: the row of the lyrics and that of what comes next.
 fn App.fits(a: App) -> (bool, bool) {
-    let left = a.room(.Player) - a.player_names()
+    let left = a.room(.Player) - NAMES
     (a.rows_two() && left >= LYRICS_ROW + FOLD_ROW, a.rows_two() && left >= FOLD_ROW)
 }
 
@@ -90,6 +90,8 @@ struct Shares {
     queue: f32 = 0.0
 }
 
+fn Shares.has_details(s: Shares) -> bool { s.names > NAMES }
+
 /// How it is with this open and nothing moving. What is open has its tools over it.
 fn App.shares(a: App, place: Place) -> Shares {
     let all = std.num.max<f32>(a.height - a.bottom - a.top - a.controls(), 0.0)
@@ -107,8 +109,17 @@ fn App.shares(a: App, place: Place) -> Shares {
         }
         _ => {
             let (sung, next) = a.fits()
-            let s = Shares { names: a.player_names(), sound: if a.watches() { FOLD_ROW + a.card_room() } else { 0.0 }, sung: if sung { LYRICS_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
+            let s = Shares { names: NAMES, sound: if a.watches() { FOLD_ROW + a.card_room() } else { 0.0 }, sung: if sung { LYRICS_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
             s.cover = std.num.max<f32>(all - s.names - s.sound - s.sung - s.next, 0.0)
+            let details = L_SUB + GAP
+            if a.wants_details() && s.cover >= details {
+                // The optional line takes only the space that can be spared by the picture.
+                let (_, side) = a.cover_place(s.cover - details)
+                if side >= COVER_MIN {
+                    s.names += details
+                    s.cover -= details
+                }
+            }
             s
         }
     }
@@ -155,7 +166,7 @@ fn player_page(a: App, mut v: ui.View<Msg>, look: Look) {
             v.stack("who", ui.Box { h: .Fixed(s.names), style: clip }) { mut v =>
                 v.col("heading", ui.Box {}) { mut v =>
                     names_row(a, mut v, t, small, look)
-                    if s.names > NAMES && a.showing_details() { audio_details(a, mut v, look) }
+                    if s.has_details() { audio_details(a, mut v, look) }
                 }
             }
         }
@@ -191,7 +202,7 @@ fn cover_of(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, all: f32, mu
     let (over, side) = a.cover_place(all)
     let clip = v.style(ui.Style { clip_children: true, opacity: much })
     v.col("picture", ui.Box { h: .Fixed(all), style: clip }) { mut v =>
-        if side < 48.0 { return }
+        if side < COVER_MIN { return }
         v.spacer("over", .Fill, .Fixed(over))
         // From the side it goes away from, so that it can go over the other.
         let beside = (a.width - side) / 2.0 + a.slid.abs()
@@ -245,11 +256,9 @@ fn SourceAudio.line(a: SourceAudio) -> str {
     text
 }
 
-fn App.showing_details(a: App) -> bool {
+fn App.wants_details(a: App) -> bool {
     a.kept.track_details && a.playing.is_some() && a.audio.known() && !a.landscape_video()
 }
-
-fn App.player_names(a: App) -> f32 { NAMES + if a.showing_details() { L_SUB + GAP } else { 0.0 } }
 
 /// Below the buttons' hit targets: the line can use their width when it would not fit under the names alone.
 fn audio_details(a: App, mut v: ui.View<Msg>, look: Look) {
@@ -764,7 +773,7 @@ pub fn App.video_at(a: App) -> u64 {
         return video_bounds(a.video_edges.left, a.top, a.player_width(), a.height - a.top - a.bottom)
     }
     let (over, side) = a.cover_place(a.shares(.Player).cover)
-    if side < 48.0 { return 0 }
+    if side < COVER_MIN { return 0 }
     video_bounds((a.width - side) / 2.0, a.top + over, side, side)
 }
 

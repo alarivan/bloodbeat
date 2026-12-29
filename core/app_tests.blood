@@ -125,11 +125,11 @@ test "the full player's optional track details refresh and leave no space when u
         audio: SourceAudio { codec: "FLAC", lossless: true, depth: 16, rate: 44_100, channels: 2 } }
     a.now(now)
     let hidden = a.shares(.Player)
-    assert !a.showing_details() && a.from() == "this phone"
+    assert !hidden.has_details() && a.from() == "this phone"
     a.go(.Settings)
     does(mut a, .Set(.TrackDetails))
     let shown = a.shares(.Player)
-    assert a.showing_details() && a.audio.line() == "FLAC · Lossless · 16-bit / 44.1 kHz · Stereo"
+    assert shown.has_details() && a.audio.line() == "FLAC · Lossless · 16-bit / 44.1 kHz · Stereo"
     assert shown.names == hidden.names + L_SUB + GAP && shown.cover == hidden.cover - L_SUB - GAP
     assert a.shares(.Queue).names == hidden.names && a.shares(.Words).names == hidden.names
     now.audio = SourceAudio { codec: "AAC", rate: 22_050, channels: 6 }
@@ -140,12 +140,12 @@ test "the full player's optional track details refresh and leave no space when u
     assert a.audio.line() == "24-bit · Mono"
     now.audio = SourceAudio {}
     a.now(now)
-    assert !a.showing_details() && a.shares(.Player).cover == hidden.cover
+    assert !a.shares(.Player).has_details() && a.shares(.Player).cover == hidden.cover
     now.audio = SourceAudio { rate: 48_000 }
     a.now(now)
     assert a.audio.line() == "48 kHz"
     does(mut a, .Set(.TrackDetails))
-    assert !a.showing_details() && a.shares(.Player).names == hidden.names
+    assert !a.shares(.Player).has_details() && a.shares(.Player).names == hidden.names
 }
 
 test "the full player has no stale track details after a queue jump, stop or reopen" {
@@ -155,18 +155,31 @@ test "the full player has no stale track details after a queue jump, stop or reo
     let previous = Now { id: "phone:0", at: 0, ms: 0, length: 80_000, on: true, last: false,
         audio: SourceAudio { codec: "FLAC", lossless: true, depth: 24, rate: 96_000, channels: 2 }, stamp: a.progress_stamp() }
     a.now(previous)
-    assert a.showing_details()
+    assert a.shares(.Player).has_details()
     a.jump(1)
     a.now(previous)
-    assert a.at == 1 && !a.showing_details()
+    assert a.at == 1 && !a.shares(.Player).has_details()
     a.now(Now { id: "phone:1", at: 1, ms: 0, length: 40_000, on: true, last: true,
         audio: SourceAudio { codec: "MP3", rate: 44_100, channels: 1 }, stamp: a.progress_stamp() })
     does(mut a, .Open)
-    assert a.showing_details() && a.audio.line() == "MP3 · 44.1 kHz · Mono"
+    assert a.shares(.Player).has_details() && a.audio.line() == "MP3 · 44.1 kHz · Mono"
     a.now(Now { id: "", at: 0, ms: 0, length: 0, on: false, last: true, stamp: a.progress_stamp() })
-    assert !a.showing_details()
+    assert !a.shares(.Player).has_details()
     a.start([0, 1], 0)
-    assert !a.showing_details()
+    assert !a.shares(.Player).has_details()
+}
+
+test "track details yield to Lyrics and Up next in an 800 by 300 dp player" {
+    let a = holding(made(1, 2))?
+    a.fit(800.0, 300.0, 24.0, 20.0)
+    a.start([0, 1], 0)
+    a.now(Now { id: "phone:0", at: 0, ms: 0, length: 80_000, on: true, last: false, stamp: a.progress_stamp(),
+        audio: SourceAudio { codec: "FLAC", lossless: true, depth: 16, rate: 44_100, channels: 2 } })
+    let off = a.shares(.Player)
+    assert off.sung == LYRICS_ROW && off.next == FOLD_ROW
+    a.kept.track_details = true
+    let on = a.shares(.Player)
+    assert !on.has_details() && on.sung == off.sung && on.next == off.next && on.cover == off.cover
 }
 
 test "a song never shows more time than it has, and an unknown length cannot be sought" {

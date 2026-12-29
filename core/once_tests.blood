@@ -149,7 +149,7 @@ test "a reattached screen offers the phone file and labels the remote sound corr
     assert [o.says.clone() for o in a.ways()] == ["this phone"]
     does(mut a, .Do(.From(0)))
     a.now(earlier)
-    assert a.from() == "Fixture phone folder" && !a.showing_details()
+    assert a.from() == "Fixture phone folder" && !a.shares(.Player).has_details()
     a.now(Now { id: "phone:1", at: 0, ms: 0, length: 35_000, on: true, last: true,
         audio: SourceAudio { codec: "FLAC", lossless: true, channels: 1 }, stamp: a.progress_stamp() })
     assert a.from() == "Fixture phone folder" && a.from_phone() && a.audio.line() == "FLAC · Lossless · Mono"

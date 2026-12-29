@@ -22,7 +22,7 @@ final class TrackAudio extends DefaultAnalyticsCollector implements AnalyticsLis
     record Details(byte[] codec, boolean lossless, int depth, int rate, int channels) {}
     static final Details NONE = new Details(new byte[0], false, 0, 0, 0);
 
-    private record Input(MediaPeriodId period, Format format) {}
+    private record Input(MediaPeriodId period, Format format, Tracks tracks) {}
     private Input current, ahead;
     private boolean dirty = true;
     private Tracks lastTracks;
@@ -39,9 +39,10 @@ final class TrackAudio extends DefaultAnalyticsCollector implements AnalyticsLis
         if (period == null) return;
         // The renderer may read the next item before it becomes current.
         if (period.equals(time.currentMediaPeriodId)) {
-            current = new Input(period, format);
+            var player = Playback.player();
+            current = new Input(period, format, player == null ? null : player.getCurrentTracks());
             if (ahead != null && ahead.period.equals(period)) ahead = null;
-        } else ahead = new Input(period, format);
+        } else ahead = new Input(period, format, null);
         changed();
         Playback.tellSoon();
     }
@@ -57,18 +58,17 @@ final class TrackAudio extends DefaultAnalyticsCollector implements AnalyticsLis
         if (!dirty && tracks == lastTracks) return details;
         dirty = false;
         lastTracks = tracks;
-        Format format = null;
-        if (tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) {
-            if (current != null || ahead != null) {
-                MediaPeriodId period = generateCurrentPlayerMediaPeriodEventTime().currentMediaPeriodId;
-                if (ahead != null && ahead.period.equals(period)) {
-                    current = ahead;
-                    ahead = null;
-                }
-                if (current != null && current.period.equals(period)) format = current.format;
+        Input input = null;
+        if (current != null || ahead != null) {
+            MediaPeriodId period = generateCurrentPlayerMediaPeriodEventTime().currentMediaPeriodId;
+            if (ahead != null && ahead.period.equals(period)) {
+                current = ahead;
+                ahead = null;
             }
-            if (format == null) format = fixedTrack(tracks);
+            if (current != null && current.period.equals(period)) input = current;
         }
+        Format format = formatForSelection(tracks, input == null ? null : input.format, input != null && input.tracks == tracks);
+        if (input != null && input.format != format) current = null;
         if (format != lastFormat) {
             lastFormat = format;
             details = format == null ? NONE : describe(format);
@@ -76,18 +76,33 @@ final class TrackAudio extends DefaultAnalyticsCollector implements AnalyticsLis
         return details;
     }
 
-    private static Format fixedTrack(Tracks tracks) {
-        Format selected = null;
+    /** A renderer input describes the current selection, not just the current period. */
+    static Format formatForSelection(Tracks tracks, Format input, boolean sameSnapshot) {
+        Format first = null;
+        int count = 0;
+        boolean deselected = false, selectedId = false, deselectedId = false;
         for (Tracks.Group group : tracks.getGroups()) {
-            if (group.getType() != C.TRACK_TYPE_AUDIO || !group.isSelected()) continue;
+            if (group.getType() != C.TRACK_TYPE_AUDIO) continue;
             for (int i = 0; i < group.length; i++) {
-                if (!group.isTrackSelected(i)) continue;
-                // More than one selected track is not evidence of which format is in use.
-                if (selected != null) return null;
-                selected = group.getTrackFormat(i);
+                Format format = group.getTrackFormat(i);
+                boolean chosen = group.isTrackSelected(i);
+                if (chosen && count++ == 0) first = format;
+                if (input == null) continue;
+                if (input.equals(format)) {
+                    if (chosen) return input;
+                    deselected = true;
+                }
+                if (input.id != null && input.id.equals(format.id)) {
+                    if (chosen) selectedId = true;
+                    else deselectedId = true;
+                }
             }
         }
-        return selected;
+        // The renderer can refine a format in-band. Prefer an unambiguous track ID, or an anonymous format
+        // heard with the same selection, but never one known to be deselected.
+        if (input != null && count > 0 && !deselected && !deselectedId
+                && (selectedId || input.id == null && sameSnapshot)) return input;
+        return count == 1 ? first : null;
     }
 
     static Details describe(Format format) {

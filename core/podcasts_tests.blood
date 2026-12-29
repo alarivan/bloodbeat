@@ -270,6 +270,25 @@ fn video_rect(a: App) -> (u64, u64, u64, u64) {
     (n & 0xffff, (n >> 16) & 0xffff, (n >> 32) & 0xffff, n >> 48)
 }
 
+test "track details yield to the video in a 320 by 360 dp player" {
+    let a = casting("Show")?
+    a.fit(320.0, 360.0, 24.0, 20.0)
+    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 0, length: 1_800_000, on: false, last: true, picture: true,
+        audio: SourceAudio { codec: "AAC", rate: 48_000, channels: 2 } })
+    does(mut a, .Open)
+    later(mut a, 0)
+    later(mut a, 400)
+    let off = video_rect(a)
+    assert off == (125, 24, 70, 70)
+    a.kept.track_details = true
+    assert !a.shares(.Player).has_details() && video_rect(a) == off
+    a.fit(320.0, 335.0, 24.0, 20.0)
+    assert !a.shares(.Player).has_details() && a.video_at() == 0
+    // A little more room lets the extra line and its gap come back without sacrificing the picture.
+    a.fit(320.0, 382.0, 24.0, 20.0)
+    assert a.shares(.Player).has_details() && video_rect(a) == (128, 24, 64, 64)
+}
+
 test "landscape video fills its safe area and keeps the episode's place through rotation" {
     let a = casting("Show")?
     a.fit(410.0, 900.0, 30.0, 24.0)
@@ -280,7 +299,7 @@ test "landscape video fills its safe area and keeps the episode's place through 
     later(mut a, 0)
     later(mut a, 400)
     let portrait = a.video_at()
-    assert portrait != 0 && !a.video_fullscreen() && a.showing_details()
+    assert portrait != 0 && !a.video_fullscreen() && a.shares(.Player).has_details()
     a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 35_000, length: 1_800_000, on: false, last: true, picture: true, sleep: .End, stamp: a.progress_stamp(), audio })
     does(mut a, .SleepMenu)
     assert a.open()
@@ -288,7 +307,7 @@ test "landscape video fills its safe area and keeps the episode's place through 
     a.video_edges.left = 48.0
     a.video_edges.right = 20.0
     a.fit(900.0, 410.0, 24.0, 20.0)
-    assert a.video_fullscreen() && !a.showing_details() && video_rect(a) == (48, 24, 832, 366)
+    assert a.video_fullscreen() && !a.shares(.Player).has_details() && video_rect(a) == (48, 24, 832, 366)
     assert !a.open() && a.sleep == .End
     // Hiding the bars doesn't remove the cutout, and doesn't change the playing state.
     a.video_edges.right = 0.0
