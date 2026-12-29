@@ -66,7 +66,7 @@ fn open_list(mut a: App, at: u64) {
 }
 
 fn player_at(mut a: App, id: str, at: u64) {
-    let _ = a.now(Now { id: id.clone(), at, ms: 30_000, length: 120_000, on: true, last: false })
+    let _ = a.now(Now { id: id.clone(), at, ms: 30_000, length: 120_000, on: true, last: false, stamp: a.progress_stamp() })
 }
 
 test "Library without music says so, with a button for a folder and one for a new playlist" {
@@ -108,12 +108,65 @@ test "the player moving on moves the foot, and a song no longer there leaves no 
     assert a.playing == .Some(1) && a.part_done() == 0.25 && !a.paused
     // On from the player to the artist, and the song goes.
     does(mut a, .Do(.Artist))
-    let _ = a.now(Now { id: "gone", at: 0, ms: 0, length: 0, on: false, last: true })
+    let _ = a.now(Now { id: "gone", at: 0, ms: 0, length: 0, on: false, last: true, stamp: a.progress_stamp() })
     assert a.playing is .None && a.part_done() == 0.0 && a.pages[a.pages.len() - 1].place is .Artist(_)
     does(mut a, .Back)
     assert a.deep() && a.pages[0].place is .Library && a.part == .Songs
     does(mut a, .Back)
     assert !a.deep() && a.part == .All
+}
+
+test "the full player's optional track details refresh and leave no space when unknown" {
+    let a = holding(made(1, 2))?
+    a.fit(320.0, 606.0, 24.0, 24.0)
+    a.folder = "this phone"
+    a.start([0, 1], 0)
+    let now = Now { id: "phone:0", at: 0, ms: 0, length: 80_000, on: true, last: false, stamp: a.progress_stamp(),
+        audio: SourceAudio { codec: "FLAC", lossless: true, depth: 16, rate: 44_100, channels: 2 } }
+    a.now(now)
+    let hidden = a.shares(.Player)
+    assert !a.showing_details() && a.from() == "this phone"
+    a.go(.Settings)
+    does(mut a, .Set(.TrackDetails))
+    let shown = a.shares(.Player)
+    assert a.showing_details() && a.audio.line() == "FLAC · Lossless · 16-bit / 44.1 kHz · Stereo"
+    assert shown.names == hidden.names + L_SUB + GAP && shown.cover == hidden.cover - L_SUB - GAP
+    assert a.shares(.Queue).names == hidden.names && a.shares(.Words).names == hidden.names
+    now.audio = SourceAudio { codec: "AAC", rate: 22_050, channels: 6 }
+    a.now(now)
+    assert a.audio.line() == "AAC · 22.05 kHz · 6 channels"
+    now.audio = SourceAudio { depth: 24, channels: 1 }
+    a.now(now)
+    assert a.audio.line() == "24-bit · Mono"
+    now.audio = SourceAudio {}
+    a.now(now)
+    assert !a.showing_details() && a.shares(.Player).cover == hidden.cover
+    now.audio = SourceAudio { rate: 48_000 }
+    a.now(now)
+    assert a.audio.line() == "48 kHz"
+    does(mut a, .Set(.TrackDetails))
+    assert !a.showing_details() && a.shares(.Player).names == hidden.names
+}
+
+test "the full player has no stale track details after a queue jump, stop or reopen" {
+    let a = holding(made(1, 2))?
+    a.kept.track_details = true
+    a.start([0, 1], 0)
+    let previous = Now { id: "phone:0", at: 0, ms: 0, length: 80_000, on: true, last: false,
+        audio: SourceAudio { codec: "FLAC", lossless: true, depth: 24, rate: 96_000, channels: 2 }, stamp: a.progress_stamp() }
+    a.now(previous)
+    assert a.showing_details()
+    a.jump(1)
+    a.now(previous)
+    assert a.at == 1 && !a.showing_details()
+    a.now(Now { id: "phone:1", at: 1, ms: 0, length: 40_000, on: true, last: true,
+        audio: SourceAudio { codec: "MP3", rate: 44_100, channels: 1 }, stamp: a.progress_stamp() })
+    does(mut a, .Open)
+    assert a.showing_details() && a.audio.line() == "MP3 · 44.1 kHz · Mono"
+    a.now(Now { id: "", at: 0, ms: 0, length: 0, on: false, last: true, stamp: a.progress_stamp() })
+    assert !a.showing_details()
+    a.start([0, 1], 0)
+    assert !a.showing_details()
 }
 
 test "a song never shows more time than it has, and an unknown length cannot be sought" {

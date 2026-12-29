@@ -766,6 +766,7 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
         .NewAddon => ("Add an addon", "", .Plus, .None)
         .Similar => ("Similar songs after the queue", "Off, the music stops at the end", .Eight, .Some(a.kept.similar))
         .Lyrics => ("Lyrics for all songs", "", .Words, .Some(a.kept.all_lyrics))
+        .TrackDetails => ("Show track details", "", .Headphones, .Some(a.kept.track_details))
         .WifiDownloads => ("Download on Wi-Fi only", "", .Wifi, .Some(a.offline.wifi))
         .LeftHand => ("Left hand", "Everything you press stands on the left", .Hand, .Some(a.kept.left))
         .Export => ("Export backup", "Save playlists, library and settings to a file", .Up, .None)

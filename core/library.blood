@@ -68,6 +68,7 @@ pub struct Kept {
     /// Similar songs come after the queue's last one.
     pub similar: bool = false
     pub all_lyrics: bool = false
+    pub track_details: bool = false
     pub shifts: Vec<Shift> = []
     /// Of 0.6 and before; not used, but kept for going back.
     pub accent: Accent = .Blood

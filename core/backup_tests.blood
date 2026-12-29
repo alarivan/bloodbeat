@@ -25,6 +25,45 @@ test "backup from a legacy snapshot keeps library and preferences but not creden
     assert older.lists[0].name == "Mix ♫" && older.torbox.is_empty() && older.addons.is_empty()
 }
 
+// The older snapshot schema has no track-details preference and tolerates unknown fields.
+@derive(std.Json)
+priv struct BeforeTrackDetails {
+    lists: Vec<Playlist> = []
+    left: bool = false
+}
+
+test "track details are optional on old snapshots and backups and survive restart and backup when enabled" {
+    let old = r#"{"next":2,"lists":[{"id":1,"name":"Mix","songs":[]}],"left":true}"#
+    let a = App.new()
+    assert a.recall(old) && !a.kept.track_details
+    a.go(.Settings)
+    a.wishes.clear()
+    does(mut a, .Set(.TrackDetails))
+    assert a.wishes == [.Keep]
+    let (public, _) = storage_parts(a.written(), true)? ?? ("", "")
+    let downgraded = std.json.decode<BeforeTrackDetails>(public)?
+    assert downgraded.left && downgraded.lists[0].name == "Mix"
+
+    let fresh = App.new()
+    assert fresh.recall(public) && fresh.kept.track_details && fresh.kept.left
+    assert fresh.kept.lists[0].name == "Mix"
+    let .Some(legacy) = backup_export(old) else { assert false; return }
+    assert !legacy.contains("\"track_details\"") && backup_summary(legacy).is_some()
+    let .Some(portable) = backup_export(public) else { assert false; return }
+    assert backup_summary(portable).is_some()
+    assert backup_summary(portable.replace("\"track_details\":true", "\"track_details\":1")).is_none()
+    assert backup_summary(portable.replace("\"track_details\":true", "\"track_details\":true,\"track_details\":false")).is_none()
+
+    let restored = App.new()
+    assert restored.recall("{}")
+    let .Some(with_details) = restored.backup_candidate(portable) else { assert false; return }
+    restored.backup_restored(move with_details)
+    assert restored.kept.track_details && restored.kept.lists[0].name == "Mix"
+    let .Some(without_details) = restored.backup_candidate(legacy) else { assert false; return }
+    restored.backup_restored(move without_details)
+    assert !restored.kept.track_details && restored.kept.left
+}
+
 test "restoring another device's playlist does not take over a download with the same ID" {
     let a = App.new()
     assert !a.ready_backup(true)

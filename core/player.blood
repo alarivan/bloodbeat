@@ -10,7 +10,7 @@ fn App.one_row(a: App) -> bool { a.height < LOW && a.player_width() >= ONE_ROW }
 
 /// What of the player there is room for under the cover and the names: the row of the lyrics and that of what comes next.
 fn App.fits(a: App) -> (bool, bool) {
-    let left = a.room(.Player) - NAMES
+    let left = a.room(.Player) - a.player_names()
     (a.rows_two() && left >= LYRICS_ROW + FOLD_ROW, a.rows_two() && left >= FOLD_ROW)
 }
 
@@ -107,7 +107,7 @@ fn App.shares(a: App, place: Place) -> Shares {
         }
         _ => {
             let (sung, next) = a.fits()
-            let s = Shares { names: NAMES, sound: if a.watches() { FOLD_ROW + a.card_room() } else { 0.0 }, sung: if sung { LYRICS_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
+            let s = Shares { names: a.player_names(), sound: if a.watches() { FOLD_ROW + a.card_room() } else { 0.0 }, sung: if sung { LYRICS_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
             s.cover = std.num.max<f32>(all - s.names - s.sound - s.sung - s.next, 0.0)
             s
         }
@@ -151,7 +151,14 @@ fn player_page(a: App, mut v: ui.View<Msg>, look: Look) {
     let bed = v.style(ui.Style { bg: fill(look.ink.fold), clip_children: true })
     v.col("body", ui.Box { h: .Fixed(a.height - a.bottom - a.controls()), pad: ui.Insets { left: 0.0, top: a.top, right: 0.0, bottom: 0.0 } }) { mut v =>
         if s.cover > 0.0 { cover_of(a, mut v, t, s.cover, 1.0 - small, look) }
-        if s.names > 0.0 { v.stack("who", ui.Box { h: .Fixed(s.names), style: clip }) { mut v => names_row(a, mut v, t, small, look) } }
+        if s.names > 0.0 {
+            v.stack("who", ui.Box { h: .Fixed(s.names), style: clip }) { mut v =>
+                v.col("heading", ui.Box {}) { mut v =>
+                    names_row(a, mut v, t, small, look)
+                    if s.names > NAMES && a.showing_details() { audio_details(a, mut v, look) }
+                }
+            }
+        }
         if s.sound > 0.0 { audio_only(a, mut v, look) }
         if s.sung > 0.0 && a.rows_two() { v.stack("sung", ui.Box { h: .Fixed(s.sung), style: clip }) { mut v => lyrics_row(a, mut v, words, look) } }
         if s.words > 0.0 {
@@ -196,6 +203,65 @@ fn cover_of(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, all: f32, mu
                 if is_cast(t.id) { blank(mut v, .Podcast, side, look) } else { shot(a, mut v, size, t.cover, side, look) }
             }
         }
+    }
+}
+
+/// The source format Media3 selected, not the decoder or speaker output.
+pub struct SourceAudio {
+    pub codec: str = ""
+    pub lossless: bool = false
+    pub depth: u32 = 0
+    pub rate: u32 = 0
+    pub channels: u32 = 0
+}
+
+fn SourceAudio.known(a: SourceAudio) -> bool {
+    !a.codec.is_empty() || a.lossless || a.depth > 0 || a.rate > 0 || a.channels > 0
+}
+
+/// In kHz, keeping the available precision without trailing zeroes: 22,050 Hz reads as 22.05 kHz.
+fn in_khz(rate: u32) -> str {
+    let whole = rate / 1000
+    let rest = rate % 1000
+    if rest == 0 { return "$whole kHz" }
+    let digits = "${1000 + rest}"
+    let end: u64 = if rest % 100 == 0 { 2 } else if rest % 10 == 0 { 3 } else { 4 }
+    "$whole.${digits[1..end]} kHz"
+}
+
+fn audio_part(mut text: str, part: str, separator: str) {
+    if !text.is_empty() { text.push(separator) }
+    text.push(part)
+}
+
+fn SourceAudio.line(a: SourceAudio) -> str {
+    let text = a.codec.clone()
+    if a.lossless { audio_part(mut text, "Lossless", " · ") }
+    if a.depth > 0 { audio_part(mut text, "${a.depth}-bit", " · ") }
+    if a.rate > 0 { audio_part(mut text, in_khz(a.rate), if a.depth > 0 { " / " } else { " · " }) }
+    if a.channels > 0 {
+        audio_part(mut text, match a.channels { 1 => "Mono", 2 => "Stereo", n => "$n channels" }, " · ")
+    }
+    text
+}
+
+fn App.showing_details(a: App) -> bool {
+    a.kept.track_details && a.playing.is_some() && a.audio.known() && !a.landscape_video()
+}
+
+fn App.player_names(a: App) -> f32 { NAMES + if a.showing_details() { L_SUB + GAP } else { 0.0 } }
+
+/// Below the buttons' hit targets: the line can use their width when it would not fit under the names alone.
+fn audio_details(a: App, mut v: ui.View<Msg>, look: Look) {
+    let text = a.audio.line()
+    let edge = if a.kept.left {
+        let buttons = if a.saves_playing().is_some() { 2.0 * PLAYER_BTN } else { PLAYER_BTN }
+        let span = v.measure_text(text, ui.Font.sized(T_SMALL, ui.FACE_REGULAR)) + 1.0
+        std.num.clamp<f32>(a.player_width() - SIDES - span, SIDES, PLAYER_EDGE + buttons)
+    } else { SIDES }
+    let width = std.num.max<f32>(a.player_width() - edge - SIDES, 0.0)
+    v.col("audio", ui.Box { pad: ui.Insets { left: edge, top: 0.0, right: SIDES, bottom: GAP } }) { mut v =>
+        line(mut v, "details", text, width, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR)
     }
 }
 

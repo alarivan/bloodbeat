@@ -12,6 +12,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
+import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.common.util.Util;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -36,6 +37,7 @@ import java.util.List;
 final class Playback {
     /** How often a playing song says how far it is. */
     private static final int TELL_MS = 500;
+    private static final int NOW_HEADER_BYTES = 62;
     /** How often a playing song's place is written down. */
     private static final long KEEP_MS = 10_000;
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -43,7 +45,7 @@ final class Playback {
     private static long kept;
     private static long sleepUntil;
     private static boolean sleepAtEnd;
-    /** Blood's stamp of the last pause, going on or seek; NOW says it back, so that older reports are let go. */
+    /** Blood's last playback command stamp; NOW says it back after the command, so older reports are let go. */
     private static long asked;
     /** The song that stood when the queue was taken up, and its length then: the player has it only once it is prepared. */
     private static String stoodId = "";
@@ -55,6 +57,7 @@ final class Playback {
     /** The queue is being taken up: what is written down stays as it is until something changes it. */
     private static boolean taking;
     private static ExoPlayer player;
+    private static TrackAudio audio;
     private static Context app;
     private static DefaultMediaSourceFactory local;
     /** Kept for a player made later. */
@@ -136,6 +139,7 @@ final class Playback {
         stopAtEnd(false);
         unshuffled = order;
         Sound.forgetPassed();
+        audio.clear();
         player.setMediaSources(items(songs), at, 0);
         repeatFor(player.getCurrentMediaItem().mediaId);
         player.prepare();
@@ -229,10 +233,13 @@ final class Playback {
         player.removeMediaItems(Math.min(Math.max(at, player.getCurrentMediaItemIndex() + 1), at + count), at + count);
     }
 
+    @OptIn(markerClass = UnstableApi.class)
     private static void make(Context context) {
         app = context;
         local = new DefaultMediaSourceFactory(app);
-        player = new ExoPlayer.Builder(app, Eye.factory(app)).setMediaSourceFactory(local).build();
+        TrackAudio selection = new TrackAudio();
+        audio = selection;
+        player = new ExoPlayer.Builder(app, Eye.factory(app)).setMediaSourceFactory(local).setAnalyticsCollector(selection).build();
         player.setPreloadConfiguration(new ExoPlayer.PreloadConfiguration(5_000_000));
         // Makes way for calls, and stops when the headphones are pulled out.
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true);
@@ -242,6 +249,9 @@ final class Playback {
         Podcasts.follow(player);
         player.addListener(new Player.Listener() {
             @Override public void onEvents(Player p, Player.Events events) {
+                if (p.getPlaybackState() == Player.STATE_IDLE) selection.clear();
+                else if (events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_TRACKS_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_TIMELINE_CHANGED)) selection.changed();
                 if (events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
                         Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_REPEAT_MODE_CHANGED)) keepPlace();
                 tell();
@@ -279,6 +289,7 @@ final class Playback {
      * tries it again.
      */
     private static void failed(PlaybackException error) {
+        audio.clear();
         boolean changed = false;
         for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause()) changed |= cause instanceof Sound.Changed;
         int code = error.errorCode;
@@ -384,6 +395,7 @@ final class Playback {
         main.removeCallbacks(keeping);
         if (player != null) player.release();
         player = null;
+        audio = null;
         sleepUntil = 0;
         sleepAtEnd = false;
         unshuffled = new String[0];
@@ -476,11 +488,16 @@ final class Playback {
         MediaItem song = player.getCurrentMediaItem();
         if (song == null) {
             // No id: nothing plays.
-            Phone.tell(Phone.NOW, ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN).putLong(32, asked).array());
+            Phone.tell(Phone.NOW, ByteBuffer.allocate(NOW_HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(32, asked).array());
             return;
         }
         boolean on = !Util.shouldShowPlayButton(player);
-        boolean waits = player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING;
+        int state = player.getPlaybackState();
+        boolean waits = player.getPlayWhenReady() && state == Player.STATE_BUFFERING;
+        Tracks tracks = player.getCurrentTracks();
+        // Media3 can retain its previous selection while it stops or prepares a replacement after an error.
+        TrackAudio.Details details = state == Player.STATE_READY ? audio.selected(tracks) : TrackAudio.NONE;
+        byte[] codec = details.codec();
         byte[] id = song.mediaId.getBytes(StandardCharsets.UTF_8);
         byte[] source = Sound.from(song).getBytes(StandardCharsets.UTF_8);
         // Its length has one byte: a longer name is cut between two letters.
@@ -488,18 +505,20 @@ final class Playback {
         while (named < source.length && (source[named] & 0xC0) == 0x80) named--;
         // Nothing comes after it; one repeated comes again, and `hasNextMediaItem` does not count that.
         // Or it had come there when it was written down, and nothing was done with it since.
-        if (player.getPlaybackState() != Player.STATE_IDLE) stoodEnded = false;
-        boolean ended = player.getPlaybackState() == Player.STATE_ENDED || stoodEnded && player.getPlaybackState() == Player.STATE_IDLE
+        if (state != Player.STATE_IDLE) stoodEnded = false;
+        boolean ended = state == Player.STATE_ENDED || stoodEnded && state == Player.STATE_IDLE
                 && !player.hasNextMediaItem() && player.getCurrentPosition() == 0;
         boolean last = player.getRepeatMode() != Player.REPEAT_MODE_ONE && !player.hasNextMediaItem();
-        Phone.tell(Phone.NOW, ByteBuffer.allocate(48 + named + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
+        Phone.tell(Phone.NOW, ByteBuffer.allocate(NOW_HEADER_BYTES + named + codec.length + id.length).order(ByteOrder.LITTLE_ENDIAN).putLong(player.getCurrentMediaItemIndex())
                 .putLong(Math.max(0, player.getCurrentPosition())).putLong(length(song.mediaId))
                 // Whether it has a picture, decoded or not, rides with whether it plays.
-                .put((byte) ((on ? 1 : 0) | (player.getCurrentTracks().containsType(C.TRACK_TYPE_VIDEO) ? 2 : 0) | (player.isPlaying() ? 4 : 0) | (ended ? 8 : 0)))
+                .put((byte) ((on ? 1 : 0) | (tracks.containsType(C.TRACK_TYPE_VIDEO) ? 2 : 0) | (player.isPlaying() ? 4 : 0) | (ended ? 8 : 0)))
                 .put((byte) (last ? 1 : 0)).put((byte) (waits ? 1 : 0))
                 .put((byte) named).putFloat(player.getPlaybackParameters().speed).putLong(asked)
                 .putLong(sleepAtEnd ? 1 : sleepLeft > 0 ? sleepLeft + 1 : 0)
-                .put(source, 0, named).put(id).array());
+                .putInt(details.depth()).putInt(details.rate()).putInt(details.channels())
+                .put((byte) (details.lossless() ? 1 : 0)).put((byte) codec.length)
+                .put(source, 0, named).put(codec).put(id).array());
         boolean playing = player.isPlaying();
         if (playing && now - kept >= KEEP_MS) keepPlace();
         if (playing || sleepLeft > 0) {

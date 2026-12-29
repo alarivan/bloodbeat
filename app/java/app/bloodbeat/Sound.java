@@ -431,7 +431,8 @@ final class Sound {
             long had = ContentMetadata.getContentLength(cache(app).getContentMetadata(id));
             if (had != C.LENGTH_UNSET && total != C.LENGTH_UNSET && had != total) {
                 cache(app).removeResource(id);
-                known(id, using.name());
+                // Forget the discarded file without naming the replacement before it plays.
+                sources.remove(id);
                 throw new Changed();
             }
             came(app, id, using.name());

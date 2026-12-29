@@ -86,7 +86,7 @@ fn Page.has_playable(p: Page) -> bool { p.songs.any({ i => i != GONE }) }
 
 /// The rows of Settings.
 @derive(Copy, Eq)
-pub enum Setting { Folder, Podcasts, YouTube, TorBox, NewAddon, Similar, Lyrics, LeftHand, WifiDownloads, Export, Restore, ImportM3u, Addon(u64) }
+pub enum Setting { Folder, Podcasts, YouTube, TorBox, NewAddon, Similar, Lyrics, TrackDetails, LeftHand, WifiDownloads, Export, Restore, ImportM3u, Addon(u64) }
 
 /// Places in the app's lists; the far ones in the page's own.
 @derive(Copy, Eq)
@@ -275,7 +275,7 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
             a.closes(mut p, 0)
             let i = p.sects.len()
             if a.begins(mut p, Sect { id: "settings:phone", name: "This phone", peek: .Says(if a.kept.similar { "Similar songs, on" } else { "Similar songs, off" }), open: false }) {
-                for s in [Setting.WifiDownloads, .Similar, .Lyrics, .LeftHand] { p.rows.push(.Set(s)) }
+                for s in [Setting.WifiDownloads, .Similar, .Lyrics, .TrackDetails, .LeftHand] { p.rows.push(.Set(s)) }
             }
             a.closes(mut p, i)
             p.rows.push(.Apart)

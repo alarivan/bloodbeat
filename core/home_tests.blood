@@ -152,8 +152,8 @@ test "what was started goes first once it sounds: an album, a playlist, an artis
     a.go(.Album("al0"))
     does(mut a, .Song(1))
     // Still fetching its sound, or not playing: not yet.
-    a.now(Now { id: "phone:1", at: 1, ms: 0, length: 1000, on: true, last: true, waits: true })
-    a.now(Now { id: "phone:1", at: 1, ms: 0, length: 1000, on: false, last: true })
+    a.now(Now { id: "phone:1", at: 1, ms: 0, length: 1000, on: true, last: true, waits: true, stamp: a.progress_stamp() })
+    a.now(Now { id: "phone:1", at: 1, ms: 0, length: 1000, on: false, last: true, stamp: a.progress_stamp() })
     assert a.kept.played.is_empty()
     a.wishes.clear()
     player_at(mut a, "phone:1", 1)
@@ -673,7 +673,7 @@ test "the bars leave an album when another song than its own plays" {
     let t = p.tiles[cards(a, "Albums")[0].1]
     assert a.tile_plays(p, t)
     let other = a.queue.contains("phone:2")
-    a.now(Now { id: if other { "phone:0" } else { "phone:2" }, at: 0, ms: 0, length: 1000, on: true, last: false })
+    a.now(Now { id: if other { "phone:0" } else { "phone:2" }, at: 0, ms: 0, length: 1000, on: true, last: false, stamp: a.progress_stamp() })
     assert !a.tile_plays(a.pages.view_of()[0], t)
 }
 

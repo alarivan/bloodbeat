@@ -58,7 +58,7 @@ fn place_of(a: App, id: str) -> u64 {
 fn says_now(a: App) -> str { if a.undo is .Some(u) { u.says.clone() } else { "" } }
 
 fn now_at(mut a: App, id: str, ms: u64, on: bool) {
-    a.now(Now { id: id.clone(), at: 0, ms, length: 1_800_000, on, last: false })
+    a.now(Now { id: id.clone(), at: 0, ms, length: 1_800_000, on, last: false, stamp: a.progress_stamp() })
 }
 
 fn status_of(a: App, id: str) -> str {
@@ -247,7 +247,7 @@ test "an episode's directory is opened from what plays" {
 test "an episode's picture has a place only on the player, and gives way to the menu" {
     let a = casting("Show")?
     does(mut a, .Song(place_of(a, "cast:Show/Ep 9")))
-    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 0, length: 1_800_000, on: false, last: true, picture: true })
+    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 0, length: 1_800_000, on: false, last: true, picture: true, stamp: a.progress_stamp() })
     a.fit(400.0, 900.0, 30.0, 20.0)
     assert a.video_at() == 0
     a.go(.Player)
@@ -273,20 +273,22 @@ fn video_rect(a: App) -> (u64, u64, u64, u64) {
 test "landscape video fills its safe area and keeps the episode's place through rotation" {
     let a = casting("Show")?
     a.fit(410.0, 900.0, 30.0, 24.0)
-    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 35_000, length: 1_800_000, on: false, last: true, picture: true })
+    a.kept.track_details = true
+    let audio = SourceAudio { codec: "AAC", rate: 48_000, channels: 2 }
+    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 35_000, length: 1_800_000, on: false, last: true, picture: true, audio: audio.clone() })
     does(mut a, .Open)
     later(mut a, 0)
     later(mut a, 400)
     let portrait = a.video_at()
-    assert portrait != 0 && !a.video_fullscreen()
-    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 35_000, length: 1_800_000, on: false, last: true, picture: true, sleep: .End, stamp: a.progress_stamp() })
+    assert portrait != 0 && !a.video_fullscreen() && a.showing_details()
+    a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 35_000, length: 1_800_000, on: false, last: true, picture: true, sleep: .End, stamp: a.progress_stamp(), audio })
     does(mut a, .SleepMenu)
     assert a.open()
     a.wishes.clear()
     a.video_edges.left = 48.0
     a.video_edges.right = 20.0
     a.fit(900.0, 410.0, 24.0, 20.0)
-    assert a.video_fullscreen() && video_rect(a) == (48, 24, 832, 366)
+    assert a.video_fullscreen() && !a.showing_details() && video_rect(a) == (48, 24, 832, 366)
     assert !a.open() && a.sleep == .End
     // Hiding the bars doesn't remove the cutout, and doesn't change the playing state.
     a.video_edges.right = 0.0
@@ -349,7 +351,7 @@ test "a video episode can be heard only, and that is remembered; nothing else ha
     a.wishes.clear()
     does(mut a, .AudioOnly)
     assert !a.kept.sound_only && a.wishes.is_empty()
-    let _ = a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 0, length: 1_800_000, on: true, last: true, picture: true })
+    let _ = a.now(Now { id: "cast:Show/Ep 9", at: 0, ms: 0, length: 1_800_000, on: true, last: true, picture: true, stamp: a.progress_stamp() })
     assert a.watches() && a.video_at() != 0
     a.wishes.clear()
     does(mut a, .AudioOnly)

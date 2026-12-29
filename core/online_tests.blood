@@ -272,8 +272,15 @@ test "the player says where the sound came from, not where the song was found" {
     a.queued(std.json.encode<Queued>(Queued { queue: ["youtube:x"], songs: [far("youtube:x", "Teardrop", "Massive Attack", 330000)] }))?
     a.now(Now { id: "youtube:x", at: 0, ms: 0, length: 0, on: true, last: true, waits: true })
     assert a.from() == ""
-    a.now(Now { id: "youtube:x", at: 0, ms: 0, length: 330000, on: true, last: true, source: "TorBox" })
-    assert a.from() == "TorBox"
+    a.kept.track_details = true
+    a.now(Now { id: "youtube:x", at: 0, ms: 0, length: 330000, on: true, last: true, source: "TorBox",
+        audio: SourceAudio { codec: "FLAC", lossless: true, depth: 24, rate: 96_000, channels: 2 } })
+    assert a.from() == "TorBox" && a.showing_details()
+    a.now(Now { id: "youtube:x", at: 0, ms: 0, length: 0, on: true, last: true, waits: true })
+    assert a.from() == "" && !a.showing_details()
+    a.now(Now { id: "youtube:x", at: 0, ms: 0, length: 330000, on: true, last: true, source: "YouTube Music",
+        audio: SourceAudio { codec: "Opus", rate: 48_000 } })
+    assert a.from() == "YouTube Music" && a.audio.line() == "Opus · 48 kHz"
 }
 
 test "what is opened from search stands first among the last eight" {

@@ -139,14 +139,20 @@ test "a reattached screen offers the phone file and labels the remote sound corr
     let _ = a.recall(std.json.encode<Kept>(Kept { youtube: true, songs: [far("youtube:t", "Rising Edge", "Square Wave Sisters", 35_000)] }))
     a.folder = "Fixture phone folder"
     a.queued(std.json.encode<Queued>(Queued { queue: ["phone:1"], songs: [phone] }))?
-    a.now(Now { id: "phone:1", at: 0, ms: 2_000, length: 35_000, on: true, last: true, source: "YouTube Music" })
-    assert a.from() == "YouTube Music" && !a.from_phone()
+    a.kept.track_details = true
+    let earlier = Now { id: "phone:1", at: 0, ms: 2_000, length: 35_000, on: true, last: true, source: "YouTube Music",
+        audio: SourceAudio { codec: "AAC", rate: 48_000, channels: 2 } }
+    a.now(earlier)
+    assert a.from() == "YouTube Music" && !a.from_phone() && a.audio.line() == "AAC · 48 kHz · Stereo"
     a.go(.Queue)
     options(mut a, 0)
     assert [o.says.clone() for o in a.ways()] == ["this phone"]
     does(mut a, .Do(.From(0)))
-    a.now(Now { id: "phone:1", at: 0, ms: 0, length: 35_000, on: true, last: true })
-    assert a.from() == "Fixture phone folder" && a.from_phone()
+    a.now(earlier)
+    assert a.from() == "Fixture phone folder" && !a.showing_details()
+    a.now(Now { id: "phone:1", at: 0, ms: 0, length: 35_000, on: true, last: true,
+        audio: SourceAudio { codec: "FLAC", lossless: true, channels: 1 }, stamp: a.progress_stamp() })
+    assert a.from() == "Fixture phone folder" && a.from_phone() && a.audio.line() == "FLAC · Lossless · Mono"
 }
 
 test "a song without a length joins none where songs of its name have different lengths" {

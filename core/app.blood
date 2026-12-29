@@ -207,6 +207,8 @@ pub struct Now {
     pub waits: bool = false
     /// The name of the source its sound came from, once that is known; nothing for a song on the phone.
     pub source: str = ""
+    /// The selected source audio format, with unreported fields left empty.
+    pub audio: SourceAudio = SourceAudio {}
     /// It has a picture, shown or not.
     pub picture: bool = false
     /// `ms` moves on: not paused, fetching, held back or at its end.
@@ -423,7 +425,7 @@ pub struct App {
     /// As `Now.advances` and `Now.speed`.
     advances: bool = false
     speed: f32 = 1.0
-    /// When the player was last asked to pause, go on or seek.
+    /// Stamp of the last command that changes what plays or where.
     commanded: u64 = 0
     /// As `Now.ended`.
     ended: bool = false
@@ -445,6 +447,7 @@ pub struct App {
     waits: bool = false
     /// As `Now.source`.
     source: str = ""
+    audio: SourceAudio = SourceAudio {}
     /// What plays has a picture.
     picture: bool = false
 
@@ -680,10 +683,10 @@ fn App.advancing(a: App) -> bool { a.advances && !a.paused && a.playing is .Some
 /// The place stands until the player says again that it moves, or that it has come to the end.
 fn App.clear_progress(mut a: App) { a.advances = false; a.ended = false }
 
-/// For a pause, a going on or a seek: what the player said before it did that is let go.
+/// For a start, jump, pause or seek: what the player said before it did that is let go.
 fn App.request_progress(mut a: App) {
     a.clear_progress()
-    a.commanded = a.clock
+    a.commanded = std.num.max<u64>(a.clock, a.commanded + 1)
 }
 
 /// What the player is told after such a request, and says back in `Now.stamp`.
@@ -722,6 +725,7 @@ pub fn App.now(mut a: App, now: Now) {
     a.sleep = now.sleep
     a.speed = now.speed
     a.source = now.source.clone()
+    a.audio = now.audio.clone()
     // Shuffle's row is not there for an episode, and this takes its place: the pages make room.
     let watched = a.watches()
     a.picture = now.picture
@@ -1308,7 +1312,8 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
     a.paused = false
     a.waits = !phone_id(a.tracks[songs[from]].id)
     a.source = ""
-    a.clear_progress()
+    a.audio = SourceAudio {}
+    a.request_progress()
     a.cast_begin()
     // What was still to be told of the old queue would be told with the songs of the new one.
     a.wishes.retain({ w => !(w is .Arrange(_) | .Add(_) | .Drop { .. } | .Jump(_)) })

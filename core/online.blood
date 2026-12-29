@@ -1206,6 +1206,7 @@ fn App.set_option(mut a: App, value: Setting) {
         .YouTube => { a.kept.youtube = !a.kept.youtube; a.wishes.push(.Keep); a.sources_changed() }
         .Similar => a.act(.Continue)
         .Lyrics => a.words_all()
+        .TrackDetails => { a.kept.track_details = !a.kept.track_details; a.wishes.push(.Keep) }
         .WifiDownloads => a.download_request(DownloadRequest { op: "wifi" })
         .LeftHand => { a.kept.left = !a.kept.left; a.wishes.push(.Keep) }
         .Addon(i) => if i < a.kept.addons.len() { a.kept.addons[i].on = !a.kept.addons[i].on; a.wishes.push(.Keep); a.sources_changed() }

@@ -377,8 +377,8 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 .StopLyrics(n) => Bridge.command(STOP_LYRICS, n)
             }
         }
-        // Once, after them all: a report between a seek and its going on would still say it is paused.
-        if p.app.wishes.any({ w => w is .Toggle | .Seek(_) }) { Bridge.command(ASKED, p.app.progress_stamp()) }
+        // Once, after them all: reports during the commands can still describe the old item or position.
+        if p.app.wishes.any({ w => w is .Start(_) | .Jump(_) | .Toggle | .Seek(_) }) { Bridge.command(ASKED, p.app.progress_stamp()) }
         p.app.wishes.clear()
         let video = p.app.video_at()
         if video != p.video {
@@ -484,19 +484,27 @@ fn music(mut p: Phone, data: [u8]) {
 }
 
 fn playing(mut p: Phone, data: [u8]) {
-    if data.len() < 48 || data.len() < 48 + data[27].to_u64() { return }
+    if data.len() < 62 { return }
+    let named = 62 + data[27].to_u64()
+    let coded = named + data[61].to_u64()
+    if data.len() < coded { return }
     let at = std.bytes.load_u64_le(data, 0)
     let ms = std.bytes.load_u64_le(data, 8)
     let length = std.bytes.load_u64_le(data, 16)
     let speed = std.f32.from_bits(std.bytes.load_u32_le(data, 28))
     let stamp = std.bytes.load_u64_le(data, 32)
+    // Ignore old reports before they can fill places in the new queue.
+    if stamp < p.app.progress_stamp() { return }
     let sleep: bloodbeat.core.SleepTimer = match std.bytes.load_u64_le(data, 40) { 0 => .Off, 1 => .End, ms => .Timed(ms - 1) }
-    let named = 48 + data[27].to_u64()
-    let source = std.text.from_utf8_slice(data[48..named]) ?? ""
-    let id = try { std.text.from_utf8_slice(data[named..data.len()])? } catch { std.Malformed { .. } => return }
+    let audio = bloodbeat.core.SourceAudio {
+        codec: std.text.from_utf8_slice(data[named..coded]) ?? "", lossless: data[60] != 0
+        depth: std.bytes.load_u32_le(data, 48), rate: std.bytes.load_u32_le(data, 52), channels: std.bytes.load_u32_le(data, 56)
+    }
+    let source = std.text.from_utf8_slice(data[62..named]) ?? ""
+    let id = try { std.text.from_utf8_slice(data[coded..data.len()])? } catch { std.Malformed { .. } => return }
     // A screen drawn anew does not know what an older player holds, but has to count the places up to its song.
     while !id.is_empty() && p.app.queue.len() <= at { p.app.queue.push("") }
-    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] & 1 != 0, picture: data[24] & 2 != 0, last: data[25] != 0, waits: data[26] != 0, source, advances: data[24] & 4 != 0, ended: data[24] & 8 != 0, speed, stamp, sleep })
+    p.app.now(bloodbeat.core.Now { id, at, ms, length, on: data[24] & 1 != 0, picture: data[24] & 2 != 0, last: data[25] != 0, waits: data[26] != 0, source, audio, advances: data[24] & 4 != 0, ended: data[24] & 8 != 0, speed, stamp, sleep })
     p.surface.inner.window.invalidate()
 }
 

@@ -316,6 +316,11 @@ before the names, the row grows in its place, and nothing else moves. One is ope
 out, Speakers and three dots: to the artist, to the album. An episode has neither the two rows nor
 Shuffle and Repeat, and no dots; nor has a song that leads nowhere. On a screen lower than 512 dp the buttons are lower, and where it
 is 488 dp wide they stand in one row.
+- With **Show track details** on, the expanded player adds one line under the source, for example
+  “FLAC · Lossless · 16-bit / 44.1 kHz · Stereo”. It describes the audio being played. Lossless describes its encoding,
+  not where the recording came from. Facts that are not known are left out, and if none are known there is no line.
+  The usual padding goes below the details line only while it is shown.
+  It is not shown in what plays, song lists, open Lyrics or Up next, or the minimal landscape video overlay.
 - **Speakers** and **Sleep timer** open the same sliding sheet as the other choices. Each uses the standard inset Close key.
   **Choose audio output** in Speakers hands off to Android's device picker.
 - **Sleep timer** stands beside Speakers for songs and episodes, with time left or “At end” in the row while it is on.
@@ -359,12 +364,14 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
   it again" over what was read last, Podcasts in place of its episodes, Settings in the folder's row. Nothing kept is thrown
   away, and it all works again once the folder can be read. A folder that is only slow is not gone.
 - This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), Lyrics
-  for all songs (off by default), Download on Wi-Fi only (on by default), and Left hand (off: the right hand). Not built:
+  for all songs (off by default), Download on Wi-Fi only (on by default), Show track details (off by default, changes
+  the full player at once), and Left hand (off: the right hand). Not built:
   Computer (when the library last synced; a tap syncs).
 - Below This phone, Export backup and Restore backup use Android's file picker. The JSON file holds local and saved source
   playlists, saved songs, albums and artists, Recent and listening history, and portable settings. It leaves out cover and
   stream addresses, the playing queue, offline downloads and their Wi-Fi setting, keys, addon addresses and folder permissions.
-  Earlier Bloodbeat backups still restore. Music that was downloaded on the old device comes back saved, without its audio.
+  Earlier Bloodbeat backups still restore, with Show track details off if not included. A backup with Show track details on
+  needs a version that recognises that preference. Music that was downloaded on the old device comes back saved, without its audio.
   Downloads and their saved items already on this phone stay, as do keys, addons and grants. On a new device, download music
   again and set up sources and folders. Restore checks the file before asking to replace the backed-up parts of the library and settings.
 - Import M3U below the backup actions also uses Android's file picker. Each file becomes a new playlist named after the file.

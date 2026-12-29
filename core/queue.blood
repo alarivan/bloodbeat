@@ -51,10 +51,11 @@ fn App.jump(mut a: App, to: u64) {
     a.ms = 0
     a.length = 0
     a.told = a.clock
-    a.clear_progress()
+    a.request_progress()
     a.paused = false
     a.waits = !phone_id(a.queue[to])
     a.source = ""
+    a.audio = SourceAudio {}
     a.ends()
     a.wishes.push(.Jump(to))
     a.repage(.Queue, false)

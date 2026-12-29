@@ -212,6 +212,7 @@ fn App.hush(mut a: App) {
     a.length = 0
     a.paused = true
     a.waits = false
+    a.audio = SourceAudio {}
     a.line = .None
     a.unplayed()
     a.lay()
