@@ -49,6 +49,7 @@ struct Phone {
     lettered: bool = false
     open_downloads: bool = false
     received_downloads: bool = false
+    pending_backup: Option<Vec<u8>> = .None
     pending_m3u: Vec<Vec<u8>> = []
 }
 
@@ -197,7 +198,10 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             if a == MUSIC { music(mut p, text) }
             if a == NOW { playing(mut p, text) }
             if a == KEPT { kept(mut p, text) }
-            if a == RESTORE { restore(mut p, text) }
+            if a == RESTORE {
+                if p.app.ready_backup(p.received_downloads) { restore(mut p, text) }
+                else { p.pending_backup = .Some(text.to_vec()) }
+            }
             if a == IMPORT_M3U {
                 if p.received_downloads && p.app.ready_m3u() { import_m3u(mut p, text) }
                 else { p.pending_m3u.push(text.to_vec()) }
@@ -315,6 +319,9 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 p.surface.show(handle)
                 for key in p.app.wanted() { Bridge.cover(std.bytes.of_str(key)) }
             }
+        }
+        if p.pending_backup.is_some() && p.app.ready_backup(p.received_downloads) {
+            if std.mem.take(mut p.pending_backup) is .Some(file) { restore(mut p, file) }
         }
         if !p.pending_m3u.is_empty() && p.received_downloads && p.app.ready_m3u() {
             let files = std.mem.take(mut p.pending_m3u)

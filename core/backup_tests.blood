@@ -27,7 +27,9 @@ test "backup from a legacy snapshot keeps library and preferences but not creden
 
 test "restoring another device's playlist does not take over a download with the same ID" {
     let a = App.new()
+    assert !a.ready_backup(true)
     assert a.recall(r#"{"lists":[{"id":1,"name":"Device playlist","songs":[{"id":"youtube:fixture001","title":"One","artist":"Fixture"}]}]}"#)
+    assert !a.ready_backup(false)
     let song = bloodbeat.sources.Song { id: "youtube:fixture001", title: "One", artist: "Fixture" }
     let offline = std.json.encode(Offline { wifi: false, jobs: [
         DownloadJob { key: "mix:1", name: "Device playlist", songs: [song.clone()], state: "done", total: 1, done: 1 },
@@ -37,6 +39,7 @@ test "restoring another device's playlist does not take over a download with the
     // The previously deleted playlist's download is already on its way out, not owned by the imported list.
     assert a.wishes.any({ wish => wish is .Download(_) })
     a.wishes.clear()
+    assert a.ready_backup(true)
     let .Some(file) = backup_export(r#"{"next":3,"lists":[{"id":1,"name":"Imported playlist","songs":[]}],"played":[{"kind":"mix","id":"1","name":"Imported playlist"},{"kind":"mix","id":"2","name":"Deleted playlist"},{"kind":"mix","id":"cast:fixture","name":"Podcasts"}]}"#) else { assert false; return }
     let .Some(candidate) = a.backup_candidate(file) else { assert false; return }
     a.backup_restored(move candidate)
@@ -115,4 +118,22 @@ test "backup carries the saved source playlists, without their covers, and resto
     a.backup_restored(move candidate)
     assert a.kept.far_lists.len() == 1 && a.kept.far_lists[0].name == "Fixture list" && a.kept.far_lists[0].added == 7
     assert a.shelf_for("youtube:fixlist") is .Some(s) && s.kind == "list"
+}
+
+test "restoring keeps the saved metadata of this device's downloads not found in the file" {
+    let a = App.new()
+    assert a.recall(r#"{"songs":[{"id":"youtube:one","title":"Saved name","artist":"Fixture","added":5}],"albums":[{"id":"youtube:record","title":"Saved record","artist":"Fixture","kind":"Single","added":6},{"id":"youtube:other","title":"Old name","artist":"Fixture"}],"far_lists":[{"id":"youtube:list","name":"Saved list","by":"Fixture curator","added":7}]}"#)
+    let song = bloodbeat.sources.Song { id: "youtube:one", title: "Job name", artist: "Fixture" }
+    assert a.downloads(std.json.encode(Offline { jobs: [
+        DownloadJob { key: "song:youtube:one", name: "Job name", songs: [song.clone()], state: "done" },
+        DownloadJob { key: "album:youtube:record", name: "Job record", songs: [song.clone()], state: "done" },
+        DownloadJob { key: "album:youtube:other", name: "Job other", songs: [song.clone()], state: "done" },
+        DownloadJob { key: "list:youtube:list", name: "Job list", songs: [song.clone()], state: "done" },
+    ] }))
+    let file = backup_export(r#"{"albums":[{"id":"youtube:other","title":"Imported name","artist":"Fixture"}]}"#) ?? ""
+    // The candidate is what Android writes before informing the app of a successful restore.
+    let .Some(k) = a.backup_candidate(file) else { assert false; return }
+    assert k.songs.len() == 1 && k.songs[0].title == "Saved name" && k.songs[0].added == 5
+    assert k.albums.len() == 2 && k.albums[0].title == "Imported name" && k.albums[1].kind == .Single && k.albums[1].added == 6
+    assert k.far_lists.len() == 1 && k.far_lists[0].by == "Fixture curator" && k.far_lists[0].added == 7
 }

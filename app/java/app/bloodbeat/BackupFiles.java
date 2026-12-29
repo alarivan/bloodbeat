@@ -67,7 +67,7 @@ final class BackupFiles {
                         .setMessage(new String(summary, StandardCharsets.UTF_8)
                                 + "\n\nThis replaces playlists, saved items, history and backed-up settings."
                                 + " Keys, addon addresses and folder permissions already on this phone stay as they are."
-                                + "\n\nDownloads and their playlists on this phone stay. On another device, download the audio again.")
+                                + "\n\nDownloads and their saved items on this phone stay. On another device, download the audio again.")
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Restore backup", (dialog, button) -> Phone.confirmBackup(screen, data))
                         .show();

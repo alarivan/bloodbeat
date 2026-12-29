@@ -179,6 +179,9 @@ fn backup_mix_ids(mut history: Vec<Late>, ids: Map<str, u64>) {
     }
 }
 
+/// A document picker can return before the new activity hears its library and downloads.
+pub fn App.ready_backup(a: App, received_downloads: bool) -> bool { a.recalled && received_downloads }
+
 /// Only called with the same file bytes that passed inspection and were confirmed.
 pub fn App.backup_candidate(a: App, file: str) -> Option<Kept> {
     if !a.recalled { return .None }
@@ -196,9 +199,18 @@ pub fn App.backup_candidate(a: App, file: str) -> Option<Kept> {
     backup_mix_ids(mut b.played, ids)
     let k = a.kept.clone()
     k.next = local
-    // Restore does not replace this phone's downloads. Keep their own playlists as well as the imported ones.
+    // Keep the saved records of this phone's downloads without rebuilding their metadata from the jobs.
     for list in k.lists {
         if a.job_at.contains("mix:${list.id}") { b.lists.push(list.clone()) }
+    }
+    for song in k.songs {
+        if a.job_at.contains("song:${song.id}") && !b.songs.any({ x => x.id == song.id }) { b.songs.push(song.clone()) }
+    }
+    for album in k.albums {
+        if a.job_at.contains("album:${album.id}") && !b.albums.any({ x => x.id == album.id }) { b.albums.push(album.clone()) }
+    }
+    for list in k.far_lists {
+        if a.job_at.contains("list:${list.id}") && !b.far_lists.any({ x => x.id == list.id }) { b.far_lists.push(list.clone()) }
     }
     k.lists = move b.lists
     k.songs = move b.songs
