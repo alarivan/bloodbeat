@@ -341,6 +341,30 @@ test "taking a downloaded song out of the saved music asks, and the card stands 
     assert a.asking.is_none() && a.kept.songs.len() == 1
 }
 
+test "undo brings back what a take-out took out, audio apart" {
+    let a = App.new()
+    assert a.recall(std.json.encode(Kept { next: 9 }))
+    let one = "youtube:fixture001"
+    let two = "youtube:fixture002"
+    let album = DownloadJob { key: "album:youtube:fixturealbum", name: "Fixture record", songs: [download_song(one), download_song(two)], state: "done", total: 2, done: 2, size: 60_000 }
+    assert a.downloads(std.json.encode(Offline { jobs: [album], copies: [one.clone(), two.clone()] }))
+    assert a.kept.albums.len() == 1
+    a.save_asked(.Album("youtube:fixturealbum"))
+    assert a.asking is .Some(_)
+    does(mut a, .Do(.TakeOut))
+    assert a.kept.albums.is_empty() && a.card_words().0 == "Taken out"
+    let requests: Vec<DownloadRequest> = []
+    for wish in a.wishes { if wish is .Download(text) { requests.push(std.json.decode<DownloadRequest>(text)?) } }
+    assert requests.len() == 1 && requests[0].op == "delete" && requests[0].key == "album:youtube:fixturealbum"
+    // The phone has deleted it: the card still stands over the job's going.
+    assert a.downloads(std.json.encode(Offline {}))
+    assert a.job_ids.is_empty() && a.download_mark(one).is_none()
+    assert a.card_words().0 == "Taken out"
+    does(mut a, .Undo)
+    // The card brings the saved state back; the audio it cannot.
+    assert a.kept.albums.len() == 1 && a.is_saved(.Album("youtube:fixturealbum"))
+}
+
 test "deleting a downloaded playlist asks about its audio first" {
     let a = App.new()
     let one = "youtube:fixture001"
