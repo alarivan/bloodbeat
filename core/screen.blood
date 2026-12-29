@@ -300,7 +300,7 @@ fn page_head(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
     let all = a.head_covers(p)
     let art = a.head_art(artist)
     // The small picture and the room after it, as far as the head is folded.
-    let lead = (SMALL_ART + 8.0) * (1.0 - open)
+    let lead = (SMALL_ART + GAP) * (1.0 - open)
     let wide = std.num.max<f32>(w - SIDES - lead - END_KEY - 6.0, 0.0)
     let name = a.head_name(p.place)
     let two = opens && a.head_lines(p.place) == 2

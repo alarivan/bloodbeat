@@ -204,7 +204,7 @@ fn cover_of(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, all: f32, mu
 fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32, look: Look) {
     let cast = is_cast(t.id)
     let saves = a.saves_playing()
-    let lead = (SMALL_ART + 10.0) * small
+    let lead = (SMALL_ART + GAP) * small
     let buttons: f32 = if saves is .Some(_) { 2.0 * PLAYER_BTN } else { PLAYER_BTN }
     let wide = std.num.max<f32>(a.player_width() - SIDES - lead - buttons, 0.0)
     v.row("names", ui.Box { h: .Fixed(NAMES), align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0) }) { mut v =>
@@ -582,7 +582,7 @@ fn track(a: App, mut v: ui.View<Msg>, look: Look) {
             let to = std.num.clamp<f32>((e.x - e.rect.x - SIDES) / whole, 0.0, 1.0)
             .Some(.Seek { to, done: e.kind == .End })
         })
-        let rail = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, 0.18)) })
+        let rail = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, RAIL_SHARE)) })
         v.col("rail", ui.Box { pad: ui.Insets { left: SIDES, top: 14.0, right: SIDES, bottom: 0.0 } }) { mut v =>
             v.stack("all", ui.Box { h: .Fixed(6.0), style: rail }) { mut v => reached(a, mut v, whole, 6.0, look) }
         }

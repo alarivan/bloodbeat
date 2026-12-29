@@ -134,7 +134,7 @@ const PLAY_H: f32 = 48.0
 // Sheets, the menu, the field a name is typed in.
 /// A sheet's head with what is over and under it.
 const SHEET_HEAD: f32 = 60.0
-const SHEET_TOP: f32 = 2.0 + SHEET_HEAD + 1.0 + 2.0
+const SHEET_TOP: f32 = 2.0 + SHEET_HEAD + 2.0
 const SHEET_END: f32 = GAP
 const TYPED: f32 = KEY + 2.0 * GAP
 const DONE: f32 = 72.0
@@ -164,3 +164,5 @@ const CARD_REACH: f32 = 2.0
 const FILTERS: f32 = BOX + 2.0 * GAP
 /// The action row and the filters hold their buttons this close: the one dense exception to `GAP`.
 const DENSE: f32 = 4.0
+/// The share of white in a progress rail: the one line wherever one is drawn.
+const RAIL_SHARE: f32 = 0.15

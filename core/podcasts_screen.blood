@@ -35,8 +35,8 @@ fn episode_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look)
                             line(mut v, "title", t.title, wide, L_NAME, if lit { look.ink.lit } else { WHITE }, T_NAME, ui.FACE_REGULAR)
                             line(mut v, "status", status, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
                             if e.at > 0 && e.ms > 0 {
-                                let rail = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, 0.17)) })
-                                v.stack("far", ui.Box { h: .Fixed(2.0), style: rail }) { mut v => lit_line(mut v, wide * std.num.min<f32>(e.at.to_f32() / e.ms.to_f32(), 1.0), 2.0, false, WHITE) }
+                                let rail = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, RAIL_SHARE)) })
+                                v.stack("far", ui.Box { h: .Fixed(2.0), style: rail }) { mut v => lit_line(mut v, wide * std.num.min<f32>(e.at.to_f32() / e.ms.to_f32(), 1.0), 2.0, false, look.ink.lit) }
                             }
                         }
                     }

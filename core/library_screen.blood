@@ -244,9 +244,9 @@ fn filter_keys(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
 fn sort_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
     sheet_head(a, mut v, "Order", "", "", look) { mut v => sign_in(mut v, .Order, CARD_ICON, look.ink.soft) }
     let across: u64 = if a.in_pairs(SORT_ROWS) { 2 } else { 1 }
-    let wide = a.width / across.to_f32()
+    let wide = (a.width - 2.0 * SIDES - GAP) / across.to_f32()
     for r in 0..(SORT_ROWS + across - 1) / across {
-        v.row_ix(r, ui.Box { h: .Fixed(ITEM), justify: a.near() }) { mut v =>
+        v.row_ix(r, ui.Box { h: .Fixed(ITEM), gap: GAP, justify: a.near(), pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             let from = r * across
             let n = std.num.min<u64>(from + across, SORT_ROWS) - from
             for k in 0..n { sort_row(a, mut v, from + a.nth(k, n), wide, look) }
@@ -267,7 +267,7 @@ fn sort_row(a: App, mut v: ui.View<Msg>, i: u64, wide: f32, look: Look) {
     }
     // What is chosen has the tick, of the orders as of list and covers.
     v.stack(says.clone(), ui.Box { w: .Fixed(wide), h: .Fixed(ITEM) }) { mut v =>
-        sheet_row(mut v, a.kept.left, "row", says, "", wide, msg, on, look) { mut v =>
+        sheet_row(mut v, a.kept.left, "row", says, "", wide, msg, on, look, 0.0) { mut v =>
             if on { sign_in(mut v, .Tick, ICON_ROW, WHITE) } else if i < 5 { v.spacer("mark", .Fixed(ICON_ROW), .Fixed(1.0)) } else { sign_in(mut v, .Plus, ICON_ROW, WHITE) }
         }
     }

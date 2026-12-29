@@ -589,7 +589,12 @@ fn download_item(a: App, mut v: ui.View<Msg>, k: u64, h: f32, look: Look) {
                             } else {
                                 v.col("copy", ui.Box { w: .Fixed(room) }) { mut v =>
                                     line(mut v, "name", j.name, room, L_NAME, WHITE, T_NAME, ui.FACE_MEDIUM)
-                                    line(mut v, "kind", about, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
+                                    // With a cover, the kind sign stands before the kind, as in every other row.
+                                    v.row("kind", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
+                                        let said = if cover.is_empty() { 0.0 } else { ICON_INLINE + 4.0 }
+                                        if !cover.is_empty() { sign_in(mut v, mark, ICON_INLINE, look.ink.soft) }
+                                        line(mut v, "text", about, std.num.max<f32>(room - said, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
+                                    }
                                     line(mut v, "state", state, room, L_SUB, if sign == .Failed { ALARM } else { look.ink.soft }, T_SUB, ui.FACE_REGULAR)
                                     if !under.is_empty() { line(mut v, "under", under, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                                 }

@@ -188,7 +188,7 @@ fn card(a: App, mut v: ui.View<Msg>, look: Look) {
                 }
             }
         }
-        let rail = v.style(ui.Style { bg: fill(mixed(look.ink.card, WHITE, 0.12)) })
+        let rail = v.style(ui.Style { bg: fill(mixed(look.ink.card, WHITE, RAIL_SHARE)) })
         v.col("line", ui.Box { h: .Fixed(CARD), justify: .End }) { mut v =>
             v.stack("rail", ui.Box { h: .Fixed(3.0), style: rail }) { mut v => reached(a, mut v, a.width, 3.0, look) }
         }
@@ -303,7 +303,7 @@ fn field_ground(a: App, mut v: ui.View<Msg>, look: Look) {
     let bed = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, 0.1)), radius: CORNER, clip_children: true })
     v.col("field", ui.Box { h: .Fixed(FIELD), pad: ui.Insets.xy(CARD_SIDE, GAP) }) { mut v =>
         v.stack("bed", ui.Box { h: .Fixed(FIELD_BOX), style: bed }) { mut v =>
-            v.col("sign", ui.Box { align: if a.kept.left { .End } else { .Start }, pad: ui.Insets.xy(10.0, (FIELD_BOX - 20.0) / 2.0) }) { mut v => sign_in(mut v, .Search, 20.0, look.ink.soft) }
+            v.col("sign", ui.Box { align: if a.kept.left { .End } else { .Start }, pad: ui.Insets.xy(10.0, (FIELD_BOX - ICON_FIELD) / 2.0) }) { mut v => sign_in(mut v, .Search, ICON_FIELD, look.ink.soft) }
             if a.seeks {
                 v.col("fetches", ui.Box { h: .Fill, justify: .End }) { mut v => lit_line(mut v, std.num.max<f32>(a.width - 2.0 * CARD_SIDE, 0.0), 2.0, !a.reduced, look.ink.lit) }
             }
@@ -317,7 +317,7 @@ fn field_ground(a: App, mut v: ui.View<Msg>, look: Look) {
 /// The text of the search, over the foot. Its id is `query_id()`.
 fn query_field(a: App, mut v: ui.View<Msg>, look: Look) {
     let bottom = a.bottom + a.foot_height(.Search) - FOOT_TOP - FIELD + GAP + (if a.sheeted() { 0.0 } else { a.out() })
-    let pad = a.sided(CARD_SIDE + 36.0, 0.0, CARD_SIDE + FIELD_BOX + 2.0, bottom)
+    let pad = a.sided(CARD_SIDE + 36.0, 0.0, CARD_SIDE + (FIELD_BOX - ICON_FIELD) / 2.0 + ICON_FIELD + GAP, bottom)
     v.col("search", ui.Box { h: .Fill, justify: .End, pad }) { mut v => editor(mut v, a.query, "query", "Search") }
     if a.query.value.is_empty() { field_hint(mut v, a.query, pad, "Songs, albums, artists", look) }
 }
