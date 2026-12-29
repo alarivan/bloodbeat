@@ -343,12 +343,12 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
 - This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), Lyrics
   for all songs (off by default), Download on Wi-Fi only (on by default), and Left hand (off: the right hand). Not built:
   Computer (when the library last synced; a tap syncs).
-- Below This phone, Export backup and Restore backup use Android's file picker. The JSON file holds playlists, saved songs,
-  albums and artists, Recent and listening history, and portable settings. It leaves out cover and stream addresses,
-  the playing queue, offline downloads and their Wi-Fi setting, keys, addon addresses and folder permissions.
-  Completed downloaded albums are included as saved albums, once each; their audio stays on this phone. On a new device,
-  download music again and set up sources and folders. Existing downloads, keys, addons and grants are not replaced.
-  Restore checks the file before asking to replace the backed-up parts of the library and settings.
+- Below This phone, Export backup and Restore backup use Android's file picker. The JSON file holds local and saved source
+  playlists, saved songs, albums and artists, Recent and listening history, and portable settings. It leaves out cover and
+  stream addresses, the playing queue, offline downloads and their Wi-Fi setting, keys, addon addresses and folder permissions.
+  Earlier Bloodbeat backups still restore. Music that was downloaded on the old device comes back saved, without its audio.
+  Downloads and their playlists already on this phone stay, as do keys, addons and grants. On a new device, download music
+  again and set up sources and folders. Restore checks the file before asking to replace the backed-up parts of the library and settings.
 - Import M3U below the backup actions also uses Android's file picker. Each file becomes a new playlist named after the file.
   It matches only known tracks, without asking sources or reading any of the paths listed in the file. Unmatched entries stay
   in order, marked Unmatched, and do not play. Undo removes the imported playlist.

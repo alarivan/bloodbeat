@@ -18,9 +18,11 @@ priv struct Backup {
     left: bool
     order: Sorting
     covers: bool
+    far_lists: Vec<SavedList> = []
 }
 
-const BACKUP_VERSION: u64 = 1
+// Version 2 added the saved source playlists; a version 1 file may lack them and nothing else.
+const BACKUP_VERSION: u64 = 2
 
 // Covers and stream URLs can carry authorization in the path or query, even outside the addon's host.
 fn Backup.without_addresses(mut b: Backup) {
@@ -32,6 +34,7 @@ fn Backup.without_addresses(mut b: Backup) {
     }
     for album in mut b.albums { album.cover = "" }
     for artist in mut b.artists { artist.cover = "" }
+    for list in mut b.far_lists { list.cover = "" }
     for recent in mut b.lately { backup_late(mut recent) }
     for recent in mut b.played { backup_late(mut recent) }
 }
@@ -86,41 +89,16 @@ fn portable_mentions(json: str, secrets: [str]) -> bool {
     !secrets.is_empty() && (try { backup_mentions(std.json.Cursor.new(json), secrets)? } catch { std.json.Bad { .. } => true })
 }
 
-// Only records for completed album jobs. The file still contains ordinary saved albums, never the offline index.
-fn backup_albums(mut albums: Vec<bloodbeat.sources.Album>, jobs: [DownloadJob]) {
-    let ids: Set<str> = Set.new()
-    for album in albums { let _ = ids.insert(album.id.clone()) }
-    for job in jobs {
-        if job.state != "done" || !job.key.starts_with("album:") || job.key.len() == 6 || job.songs.is_empty() { continue }
-        let id = job.key[6..job.key.len()].clone()
-        // A local album can have remote tracks filling its gaps; keep an album ID that can be asked of the source.
-        if phone_id(id) {
-            for song in job.songs {
-                if !song.album.is_empty() && !phone_id(song.album) { id = song.album.clone(); break }
-            }
-        }
-        if !ids.insert(id.clone()) { continue }
-        let at: u64 = 0
-        for i in 0..job.songs.len() {
-            if job.songs[i].album == id { at = i; break }
-        }
-        let track = job.songs.view_of()[at]
-        albums.push(bloodbeat.sources.Album { id: move id, title: job.name.clone(), artist: track.artist.clone(),
-            artist_id: track.artist_id.clone(), year: track.year })
-    }
-}
-
-pub fn backup_export(saved: str, downloads: str) -> Option<str> {
-    let (k, jobs) = try { (std.json.decode<Kept>(saved)?, std.json.decode<Vec<DownloadJob>>(downloads)?) }
-        catch { std.json.Bad { .. } => return .None }
+/// The saved music as a portable file: every saved thing is in it, downloaded or not; never the offline index.
+pub fn backup_export(saved: str) -> Option<str> {
+    let k = try { std.json.decode<Kept>(saved)? } catch { std.json.Bad { .. } => return .None }
     let secrets = portable_secrets(k)
     let b = Backup {
         version: BACKUP_VERSION, next: k.next, lists: move k.lists, songs: move k.songs,
         albums: move k.albums, artists: move k.artists, lately: move k.lately, played: move k.played,
         youtube: k.youtube, similar: k.similar, all_lyrics: k.all_lyrics, sound_only: k.sound_only,
-        left: k.left, order: k.order, covers: k.covers,
+        left: k.left, order: k.order, covers: k.covers, far_lists: move k.far_lists,
     }
-    backup_albums(mut b.albums, jobs)
     if !b.usable() { return .None }
     b.without_addresses()
     let json = std.json.encode(b)
@@ -129,7 +107,8 @@ pub fn backup_export(saved: str, downloads: str) -> Option<str> {
 
 // The ordinary snapshot reader deliberately accepts missing and future fields. A portable backup does not.
 // Compare to the typed encoding, ignoring insignificant whitespace, property order and string escaping.
-fn backup_matches(input: std.json.Cursor, schema: std.json.Cursor) -> bool fails { std.json.Bad } {
+// `missing` names the one field a version 1 file may lack.
+fn backup_matches(input: std.json.Cursor, schema: std.json.Cursor, missing: str) -> bool fails { std.json.Bad } {
     let got = input
     let want = schema
     let kind = want.kind()?
@@ -140,17 +119,20 @@ fn backup_matches(input: std.json.Cursor, schema: std.json.Cursor) -> bool fails
             while (got.next_field()? is .Some(f)) {
                 let name = f.key_str()?
                 let .Some(expected) = want.get_field(name)? else { return false }
-                if !backup_matches(f.value, expected)? { return false }
+                if !backup_matches(f.value, expected, "")? { return false }
                 if !fields.insert(move name) { return false }
             }
             let count: u64 = 0
-            while (want.next_field()? is .Some(_)) { count += 1 }
+            while (want.next_field()? is .Some(f)) {
+                let name = f.key_str()?
+                if name != missing || fields.contains(name) { count += 1 }
+            }
             count == fields.len()
         }
         .Array => {
             while (want.next_elem()? is .Some(expected)) {
                 let .Some(item) = got.next_elem()? else { return false }
-                if !backup_matches(item, expected)? { return false }
+                if !backup_matches(item, expected, "")? { return false }
             }
             got.next_elem()?.is_none()
         }
@@ -160,7 +142,7 @@ fn backup_matches(input: std.json.Cursor, schema: std.json.Cursor) -> bool fails
 }
 
 fn Backup.usable(b: Backup) -> bool {
-    if b.version != BACKUP_VERSION || b.next == 0 || b.next == std.u64.MAX { return false }
+    if (b.version != 1 && b.version != BACKUP_VERSION) || b.next == 0 || b.next == std.u64.MAX { return false }
     let ids: Set<u64> = Set.new()
     // Rendering adds durations from these entries together; keep each below 50 days.
     let max = std.u32.MAX.to_u64()
@@ -178,13 +160,15 @@ fn backup_checked(file: str) -> Option<Backup> fails { std.json.Bad } {
     let expected = std.json.encode(b)
     let cursor = std.json.Cursor.new(file)
     let .Some(doc) = cursor.next_doc()? else { return .None }
-    if !backup_matches(doc, std.json.Cursor.new(expected))? || !cursor.at_end() { return .None }
+    // A version 1 file may lack only the saved source playlists.
+    let missing = if b.version == 1 { "far_lists" } else { "" }
+    if !backup_matches(doc, std.json.Cursor.new(expected), missing)? || !cursor.at_end() { return .None }
     .Some(move b)
 }
 
 pub fn backup_summary(file: str) -> Option<str> {
     let .Some(b) = (try { backup_checked(file)? } catch { std.json.Bad { .. } => .None }) else { return .None }
-    .Some("${count(b.lists.len(), "playlist")} · ${count(b.songs.len(), "saved song")} · ${count(b.albums.len(), "album")} · ${count(b.artists.len(), "artist")}")
+    .Some("${count(b.lists.len() + b.far_lists.len(), "playlist")} · ${count(b.songs.len(), "saved song")} · ${count(b.albums.len(), "album")} · ${count(b.artists.len(), "artist")}")
 }
 
 fn backup_mix_ids(mut history: Vec<Late>, ids: Map<str, u64>) {
@@ -212,10 +196,15 @@ pub fn App.backup_candidate(a: App, file: str) -> Option<Kept> {
     backup_mix_ids(mut b.played, ids)
     let k = a.kept.clone()
     k.next = local
+    // Restore does not replace this phone's downloads. Keep their own playlists as well as the imported ones.
+    for list in k.lists {
+        if a.job_at.contains("mix:${list.id}") { b.lists.push(list.clone()) }
+    }
     k.lists = move b.lists
     k.songs = move b.songs
     k.albums = move b.albums
     k.artists = move b.artists
+    k.far_lists = move b.far_lists
     k.lately = move b.lately
     k.played = move b.played
     k.youtube = b.youtube

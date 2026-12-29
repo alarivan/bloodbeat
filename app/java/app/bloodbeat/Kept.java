@@ -165,9 +165,9 @@ final class Kept {
         return savedSources;
     }
 
-    static synchronized byte[] backup(Context app, byte[] downloads) {
+    static synchronized byte[] backup(Context app) {
         byte[] saved = now(app);
-        return unreadable ? null : Talks.backup(saved.length == 0 ? bytes(NO_SOURCES) : saved, downloads);
+        return unreadable ? null : Talks.backup(saved.length == 0 ? bytes(NO_SOURCES) : saved, true);
     }
 
     static synchronized byte[] m3u(Context app, long id) {

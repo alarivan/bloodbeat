@@ -9,7 +9,7 @@ extern int32_t blood_last_trap_code(void);
 extern uint64_t bloodbeat_talk_open(const uint8_t *, size_t);
 extern uint64_t bloodbeat_talk_orders(const uint8_t *, size_t, const uint8_t *, size_t);
 extern uint64_t bloodbeat_library_parts(const uint8_t *, size_t, int32_t);
-extern uint64_t bloodbeat_backup(const uint8_t *, size_t, const uint8_t *, size_t);
+extern uint64_t bloodbeat_backup(const uint8_t *, size_t, uint64_t);
 extern uint64_t bloodbeat_m3u(const uint8_t *, size_t, uint64_t);
 extern uint64_t bloodbeat_talk_says(uint64_t, uint8_t *, size_t);
 extern void bloodbeat_talk_hear(uint64_t, uint32_t, const uint8_t *, size_t);
@@ -118,14 +118,11 @@ static jbyteArray library_parts(JNIEnv *env, jclass type, jbyteArray json, jbool
     return snapshot(env, type, json, check_schema, bloodbeat_library_parts);
 }
 
-static jbyteArray backup(JNIEnv *env, jclass type, jbyteArray json, jbyteArray downloads) {
+static jbyteArray backup(JNIEnv *env, jclass type, jbyteArray json, jboolean export_file) {
     if (!enter()) return NULL;
     jbyte *bytes = (*env)->GetByteArrayElements(env, json, NULL);
     if (!bytes) return NULL;
-    jbyte *jobs = downloads ? (*env)->GetByteArrayElements(env, downloads, NULL) : NULL;
-    uint64_t handle = downloads && !jobs ? 0 : bloodbeat_backup((const uint8_t *)bytes, (size_t)(*env)->GetArrayLength(env, json),
-        (const uint8_t *)jobs, jobs ? (size_t)(*env)->GetArrayLength(env, downloads) : 0);
-    if (jobs) (*env)->ReleaseByteArrayElements(env, downloads, jobs, JNI_ABORT);
+    uint64_t handle = bloodbeat_backup((const uint8_t *)bytes, (size_t)(*env)->GetArrayLength(env, json), export_file);
     (*env)->ReleaseByteArrayElements(env, json, bytes, JNI_ABORT);
     if (!handle) return NULL;
     jbyteArray file = talk_says(env, type, (jlong)handle);
@@ -152,7 +149,7 @@ static bool register_talks(JNIEnv *env) {
         {"open", "([B)J", (void *)talk_open},
         {"orders", "([B[B)J", (void *)talk_orders},
         {"libraryParts", "([BZ)[B", (void *)library_parts},
-        {"backup", "([B[B)[B", (void *)backup},
+        {"backup", "([BZ)[B", (void *)backup},
         {"m3u", "([BJ)[B", (void *)m3u},
         {"says", "(J)[B", (void *)talk_says},
         {"hear", "(JI[B)Z", (void *)talk_hear},

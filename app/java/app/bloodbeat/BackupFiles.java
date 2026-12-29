@@ -19,7 +19,6 @@ import java.util.concurrent.Executors;
 final class BackupFiles {
     static final int EXPORT = 2, RESTORE = 3, EXPORT_M3U = 4, IMPORT_M3U = 5;
     private static final int LIMIT = 16 * 1024 * 1024, M3U_LIMIT = 2 * 1024 * 1024;
-    private static final byte[] NO_ALBUMS = {'[', ']'};
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService documents = Executors.newSingleThreadExecutor();
     private static final String UNCHANGED = "Nothing was changed.";
@@ -27,22 +26,19 @@ final class BackupFiles {
     private BackupFiles() {}
 
     static void export(Context app, Uri target) {
-        Downloads.of(app).backupAlbums(downloads -> Kept.thread.execute(() -> export(app, target, downloads)));
-    }
-
-    private static void export(Context app, Uri target, byte[] downloads) {
-        byte[] data = Kept.backup(app, downloads == null ? NO_ALBUMS : downloads);
-        if (data == null) {
-            notice(app, "Could not prepare a backup without private source details, or the library could not be read.");
-        } else if (data.length > LIMIT) {
-            notice(app, "This library is too large for a backup file (16 MiB limit).");
-        } else {
-            documents.execute(() -> {
-                if (!write(app, target, data)) notice(app, "Could not write the backup. Choose another location and try again.");
-                else notice(app, downloads == null ? "Saved library exported; downloaded albums could not be read."
-                        : "Backup exported. Downloaded albums are saved without audio.");
-            });
-        }
+        Kept.thread.execute(() -> {
+            byte[] data = Kept.backup(app);
+            if (data == null) {
+                notice(app, "Could not prepare a backup without private source details, or the library could not be read.");
+            } else if (data.length > LIMIT) {
+                notice(app, "This library is too large for a backup file (16 MiB limit).");
+            } else {
+                documents.execute(() -> {
+                    if (!write(app, target, data)) notice(app, "Could not write the backup. Choose another location and try again.");
+                    else notice(app, "Backup exported. Audio is not included.");
+                });
+            }
+        });
     }
 
     static void preview(MainActivity screen, Uri source) {
@@ -59,7 +55,7 @@ final class BackupFiles {
                 notice(app, "Could not read the backup file. " + UNCHANGED);
                 return;
             }
-            byte[] summary = Talks.backup(data, null);
+            byte[] summary = Talks.backup(data, false);
             if (summary == null) {
                 notice(app, "Invalid or unsupported Bloodbeat backup. " + UNCHANGED);
                 return;
@@ -71,7 +67,7 @@ final class BackupFiles {
                         .setMessage(new String(summary, StandardCharsets.UTF_8)
                                 + "\n\nThis replaces playlists, saved items, history and backed-up settings."
                                 + " Keys, addon addresses and folder permissions already on this phone stay as they are."
-                                + "\n\nDownloaded albums come back as saved albums. On another device, download their audio again.")
+                                + "\n\nDownloads and their playlists on this phone stay. On another device, download the audio again.")
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Restore backup", (dialog, button) -> Phone.confirmBackup(screen, data))
                         .show();

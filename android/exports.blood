@@ -581,10 +581,9 @@ pub fn library_parts(data: [u8], check_schema: i32) -> u64 {
 }
 
 @export("bloodbeat_backup")
-pub fn backup(data: [u8], downloads: [u8]) -> u64 {
+pub fn backup(data: [u8], mode: u64) -> u64 {
     let text = try { std.text.from_utf8_slice(data)? } catch { std.Malformed { .. } => return 0 }
-    let .Some(result) = (if downloads.is_empty() { bloodbeat.core.backup_summary(text) }
-        else { bloodbeat.core.backup_export(text, std.text.from_utf8_slice(downloads) ?? "") }) else { return 0 }
+    let .Some(result) = (if mode == 0 { bloodbeat.core.backup_summary(text) } else { bloodbeat.core.backup_export(text) }) else { return 0 }
     std.hot.box_new<Talking>(Talking { talk: .None, says: std.bytes.of_str(result) })
 }
 
