@@ -12,7 +12,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   black-and-white ones grey, and so does an episode. When a cover is read, or another song comes, the colour changes over in half
   a second. The app has no colour of its own and no setting for one; the one chosen in 0.6 stays in what is written down. Small
   letters keep a contrast of 4.5 to 1 on every ground, whatever the cover. **One ink:** everything drawn on the screen is white;
-  the page's colour stands around it, in grounds, beds, lines and borders — never in a sign or a word itself, but what is sung.
+  the page's colour stands around it, in grounds, beds, lines and borders — never in a sign or a word itself, but what is sung,
+  and the name of what plays may take the colour. A failure is the one red of its bang; its words stay white or faint.
   What cannot be done may be faint.
 - Signs are drawn (`core/icons.blood`): strokes with round ends, those that start or stop something filled. Letters the font does
   not have, as Russian ones, come in the phone's own, on the same line and in the same weight.
@@ -250,9 +251,8 @@ Undo is gone: after its ten seconds, or ten seconds from the press where it was 
 each, with a small cover (a circle for an artist), the name, and under it what it is and by whom ("Album · Massive Attack",
 "Playlist · 9 songs", "Podcast · 4 episodes"; the phone sign before what is on the phone). A playlist saved at a source stands with
 one's own, its row saying by whom (Downloads below). **The saved songs stand first;** a tap
-opens them as a page. Under the title and its summary stands the way into **Downloads**, a row
-of its own, evenly held by the one padding; in the covers it stands in the first empty place over
-the tiles' end. Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
+opens them as a page. The way into **Downloads** stands first at the top of Library, a row of its
+own, evenly held by the one padding — in the covers as in the list, above every tile. Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
 at once: a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
 - **Filters** lie on the foot in one 52 dp row, with the padding over and under them: Playlists, Albums, Artists,
   Podcasts. One shows only its kind; tapped again, or Back, it
@@ -301,7 +301,7 @@ Over the whole screen, without the foot of the other pages. The cover, the song 
 list and Save beside them (Save only where a song can be saved). Then two rows: Lyrics with the line being sung ("show them all" where
 the words have no times), and Up next with the song that comes. Each opens where it stands: the cover shrinks and comes to stand small
 before the names, the row grows in its place, and nothing else moves. One is open at a time. Below them the song's line, to move in the song, with the times; Shuffle, previous, pause, next, Repeat
-(all, then one with its own sign, then off), those that are on in the cover's colour with a short thick line under them; and last the way
+(all, then one with its own sign, then off), those that are on white with a short thick line in the cover's colour under them; and last the way
 out, the speakers (Android's own choice of them) and three dots: to the artist, to the album. An episode has neither the two rows nor
 Shuffle and Repeat, and no dots; nor has a song that leads nowhere. On a screen lower than 512 dp the buttons are lower, and where it
 is 488 dp wide they stand in one row.

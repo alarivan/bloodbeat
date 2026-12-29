@@ -595,7 +595,13 @@ fn download_item(a: App, mut v: ui.View<Msg>, k: u64, h: f32, look: Look) {
                                         if !cover.is_empty() { sign_in(mut v, mark, ICON_INLINE, look.ink.soft) }
                                         line(mut v, "text", about, std.num.max<f32>(room - said, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
                                     }
-                                    line(mut v, "state", state, room, L_SUB, if sign == .Failed { ALARM } else { look.ink.soft }, T_SUB, ui.FACE_REGULAR)
+                                    // Failure stays readable: the bang carries the red, the words keep the soft ink.
+                                    if sign == .Failed {
+                                        v.row("state", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
+                                            sign_in(mut v, .Failed, ICON_INLINE, ALARM)
+                                            line(mut v, "text", state, std.num.max<f32>(room - ICON_INLINE - 4.0, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
+                                        }
+                                    } else { line(mut v, "state", state, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                                     if !under.is_empty() { line(mut v, "under", under, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                                 }
                             }

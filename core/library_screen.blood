@@ -188,11 +188,12 @@ fn filters_row(a: App, mut v: ui.View<Msg>, look: Look) {
             let part = shown_part(n)
             let on = a.part == part
             let name = part.name()
-            let bed = v.style(ui.Style { bg: fill(if on { look.ink.key } else { mixed(look.ink.ground, WHITE, 0.1) }), radius: CORNER, inherit_hover: true, pressed_opacity: .Some(0.65) })
+            // No press mark: what answers the finger for a chip is the key in `filter_keys`, not this bed.
+            let bed = v.style(ui.Style { bg: fill(if on { look.ink.key } else { mixed(look.ink.ground, WHITE, 0.1) }), radius: CORNER })
             v.row(name, ui.Box { w: .Fixed(w), h: .Fixed(BOX), gap: 3.0, align: .Center, justify: .Center, style: bed }) { mut v =>
                 let rgb = WHITE
                 // On a narrow screen the word is more than the cross.
-                if on && v.measure_text(name, ui.Font.sized(T_SMALL, ui.FACE_SEMIBOLD)) + 13.0 <= w { sign_in(mut v, .Wipe, ICON_INLINE, rgb) }
+                if on && v.measure_text(name, ui.Font.sized(T_SMALL, ui.FACE_SEMIBOLD)) + ICON_INLINE + 3.0 <= w { sign_in(mut v, .Wipe, ICON_INLINE, rgb) }
                 let word = ink(mut v, rgb, T_SMALL, ui.FACE_SEMIBOLD, .Left)
                 v.text_box("says", name, .Hug, .Fixed(L_SUB), word)
             }

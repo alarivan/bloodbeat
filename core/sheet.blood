@@ -142,7 +142,7 @@ fn sheet(a: App, mut v: ui.View<Msg>, look: Look) {
 /// What it is about, and a way to shut it. `mark` is as large as the cover of what plays.
 @inline
 fn sheet_head(a: App, mut v: ui.View<Msg>, title: str, by: str, from: str, look: Look, mark: |mut ui.View<Msg>| -> ()) {
-    let wide = std.num.max<f32>(a.width - SIDES - CARD_COVER - 2.0 * PAD - END_KEY, 0.0)
+    let wide = std.num.max<f32>(a.width - SIDES - CARD_COVER - 2.0 * GAP - END_KEY, 0.0)
     v.row("head", ui.Box { h: .Fixed(SHEET_HEAD), gap: GAP, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0) }) { mut v =>
         for k in 0..3 {
             match a.nth(k, 3) {
@@ -195,7 +195,7 @@ fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
     }
     let acts = a.sheet_acts()
     let across: u64 = if a.in_pairs(acts.len()) { 2 } else { 1 }
-    let wide = (a.width - 2.0 * SIDES - GAP) / across.to_f32()
+    let wide = std.num.max<f32>((a.width - 2.0 * SIDES - GAP * (across - 1).to_f32()) / across.to_f32(), 0.0)
     for r in 0..(acts.len() + across - 1) / across {
         v.row_ix(r, ui.Box { h: .Fixed(ITEM), gap: GAP, justify: a.near(), pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             let from = r * across
@@ -214,7 +214,7 @@ fn card_sheet(a: App, mut v: ui.View<Msg>, x: Late, look: Look) {
     let under = if at is .Some(k) { a.thing_under(p, p.tiles[k], false).0 } else { "" }
     sheet_head(a, mut v, x.name, under, "", look) { mut v => if at is .Some(k) { thing_art(a, mut v, p, p.tiles[k], .Row, CARD_COVER, look) } }
     let across: u64 = if a.in_pairs(CARD_ACTS) { 2 } else { 1 }
-    let wide = (a.width - 2.0 * SIDES - GAP) / across.to_f32()
+    let wide = std.num.max<f32>((a.width - 2.0 * SIDES - GAP * (across - 1).to_f32()) / across.to_f32(), 0.0)
     for r in 0..(CARD_ACTS + across - 1) / across {
         v.row_ix(r, ui.Box { h: .Fixed(ITEM), gap: GAP, justify: a.near(), pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             let from = r * across
@@ -276,7 +276,7 @@ fn sheet_row(mut v: ui.View<Msg>, left: bool, key: str, says: str, under: str, w
         // The sign always leads its word; only the group's placement mirrors.
         v.row("mark", ui.Box { h: .Fixed(ITEM), gap: GAP, align: .Center, justify: if left { .End } else { .Start }, pad: ui.Insets.xy(sides, 0.0), style: feedback }) { mut v =>
             // The narrowest a sign leaves; a picture is wider, and its names are cut that much sooner.
-            let wide = std.num.max<f32>(w - 2.0 * SIDES - 2.0 * PAD - if under.is_empty() { ICON_ROW } else { COVER }, 0.0)
+            let wide = std.num.max<f32>(w - 2.0 * sides - GAP - if under.is_empty() { ICON_ROW } else { COVER }, 0.0)
             mark(mut v)
             v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
                 line(mut v, "says", says, wide, L_NAME, WHITE, T_NAME, ui.FACE_REGULAR)
@@ -329,7 +329,7 @@ fn naming(a: App, mut v: ui.View<Msg>, n: Naming, look: Look) {
             v.stack("done", ui.Box { w: .Fixed(DONE), h: .Fixed(KEY), style: key }) { mut v =>
                 let word = ink(mut v, WHITE, T_SMALL, ui.FACE_SEMIBOLD, .Center)
                 let says = match n.what { .Address => "Add", .Name => if n.list is .Some(_) { "Save" } else { "Make" }, _ => "Save" }
-                v.col("mark", ui.Box { h: .Fixed(KEY), justify: .Center }) { mut v =>
+                v.col("mark", ui.Box { h: .Fixed(KEY), justify: .Center, style: press_mark(mut v) }) { mut v =>
                     v.text_box("says", says, .Fill, .Fixed(L_NAME), word)
                 }
                 v.decorative()
@@ -342,7 +342,7 @@ fn naming(a: App, mut v: ui.View<Msg>, n: Naming, look: Look) {
 /// The text being typed, over the sheet. Its id is `field_id()`.
 fn name_field(a: App, mut v: ui.View<Msg>, look: Look) {
     let bottom = a.bottom + SHEET_END + (TYPED - KEY) / 2.0 - (a.full() - a.out())
-    let pad = a.sided(SIDES + 10.0, 0.0, SIDES + DONE + 2.0 * PAD, std.num.max<f32>(bottom, 0.0))
+    let pad = a.sided(SIDES + 10.0, 0.0, SIDES + GAP + DONE + 10.0, std.num.max<f32>(bottom, 0.0))
     let label = if a.naming is .Some(n) && n.what == .Key { "TorBox key" } else if a.naming is .Some(n) && n.what == .Address { "Address" } else { "Name" }
     v.col("naming", ui.Box { h: .Fill, justify: .End, pad }) { mut v => editor(mut v, a.field, "name", label) }
     if a.field.value.is_empty() { field_hint(mut v, a.field, pad, if a.naming is .Some(n) && n.what == .Address { "https://" } else { "" }, look) }

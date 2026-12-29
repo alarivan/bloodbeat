@@ -46,11 +46,14 @@ fn card_row(a: App, mut v: ui.View<Msg>, r: u64, c: Card, look: Look) {
     let sign = if c.mark is .Some(m) { m } else { drawn }
     let ends: f32 = if c.end == .None { SIDES } else { END_KEY }
     let row = c.side + ROW - COVER
-    let wide = std.num.max<f32>(a.width - SIDES - c.inset - c.side - 2.0 * GAP - ends, 0.0)
+    // What stands between the parts: one gap to the words, and another only where something ends the row.
+    let gaps: f32 = if c.end == .None { GAP } else { 2.0 * GAP }
+    let wide = std.num.max<f32>(a.width - SIDES - c.inset - c.side - gaps - ends, 0.0)
     let above = (row - L_NAME - L_SUB) / 2.0
     let below = row - above - L_NAME
-    let signs: f32 = if c.kind { if c.phone || c.download.is_some() { 2.0 * (T_SUB + 4.0) } else { T_SUB + 4.0 } } else if c.phone { T_SUB + 4.0 } else { 0.0 }
-    let place = ui.Box { h: .Fixed(row), gap: GAP, align: .Center, justify: a.near(), pad: a.sided(SIDES + c.inset, 0.0, 0.0, 0.0), style: look.row }
+    let signs: f32 = if c.kind { if c.phone || c.download.is_some() { 2.0 * (T_SUB + 4.0) } else { T_SUB + 4.0 } } else if c.phone || c.download.is_some() { T_SUB + 4.0 } else { 0.0 }
+    // The inset of the podcasts' directories stays at the left in either hand; only the cover changes sides.
+    let place = ui.Box { h: .Fixed(row), gap: GAP, align: .Center, justify: a.near(), pad: ui.Insets { left: SIDES + c.inset, top: 0.0, right: 0.0, bottom: 0.0 }, style: look.row }
     v.row_ix(r, place) { mut v =>
         v.on_click(c.tap)
         for k in 0..3 {
@@ -85,17 +88,17 @@ fn card_row(a: App, mut v: ui.View<Msg>, r: u64, c: Card, look: Look) {
                                 v.button_box("press", "Artist, ${c.under}${if c.phone { ", on this phone" } else { "" }}", .Fixed(w), .Fixed(below), look.press, msg)
                             }
                         }
-                        if c.rail >= 0.0 {
-                            let rail = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, RAIL_SHARE)) })
-                            v.stack("far", ui.Box { h: .Fixed(2.0), style: rail }) { mut v => lit_line(mut v, wide * c.rail, 2.0, false, look.ink.lit) }
-                        }
+                    }
+                    if c.rail >= 0.0 {
+                        let rail = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, RAIL_SHARE)) })
+                        v.stack("far", ui.Box { h: .Fixed(2.0), style: rail }) { mut v => lit_line(mut v, wide * c.rail, 2.0, false, look.ink.lit) }
                     }
                 }
                 _ => match c.end {
                     .None => {}
                     .Dots(i) => dots(a, mut v, i, c.name, true, look)
-                    .Cross(at) => nudged(mut v, "cross", .Wipe, END_KEY, ROW, ICON_ROW, WHITE, edge_nudge(.Wipe, ICON_ROW, END_KEY, !a.kept.left), .Unrecent(at), "Remove ${c.name} from Recent", look)
-                    .Bin(i) => nudged(mut v, "bin", .Bin, END_KEY, ROW, ICON_ROW, WHITE, edge_nudge(.Bin, ICON_ROW, END_KEY, !a.kept.left), .Erase(i), "Delete ${c.name}", look)
+                    .Cross(at) => nudged(mut v, "cross", .Wipe, END_KEY, row, ICON_ROW, WHITE, edge_nudge(.Wipe, ICON_ROW, END_KEY, !a.kept.left), .Unrecent(at), "Remove ${c.name} from Recent", look)
+                    .Bin(i) => nudged(mut v, "bin", .Bin, END_KEY, row, ICON_ROW, WHITE, edge_nudge(.Bin, ICON_ROW, END_KEY, !a.kept.left), .Erase(i), "Delete ${c.name}", look)
                 }
             }
         }

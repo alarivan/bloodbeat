@@ -387,7 +387,7 @@ fn tools_row(a: App, mut v: ui.View<Msg>, acts: Vec<Act>, look: Look) {
         let on = act == .Continue && a.kept.similar
         let rgb = WHITE
         v.stack(name, ui.Box { h: .Fixed(TOOLS) }) { mut v =>
-            v.row("mark", ui.Box { h: .Fixed(TOOLS), gap: PAD, align: .Center, justify: .Center }) { mut v =>
+            v.row("mark", ui.Box { h: .Fixed(TOOLS), gap: PAD, align: .Center, justify: .Center, style: press_mark(mut v) }) { mut v =>
                 sign_in(mut v, sign, ICON_BTN, rgb)
                 let word = ink(mut v, rgb, T_SMALL, ui.FACE_MEDIUM, .Left)
                 v.text_box("says", name, .Hug, .Fixed(L_SUB), word)
@@ -559,7 +559,7 @@ fn more_button(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
     nudged(mut v, "more", .Dots, PLAYER_BTN, h, ICON_ROW, WHITE, edge_nudge(.Dots, ICON_ROW, PLAYER_BTN, !a.kept.left), .Fold, "Options for ${a.tracks.view_of()[i].title}", look)
 }
 
-/// A button of the player that is on or off; on, it has the colour of what plays and a line under it.
+/// A button of the player that is on or off; on, it stays white with a line in the colour of what plays under it.
 fn switched(mut v: ui.View<Msg>, key: str, sign: Sign, on: bool, w: f32, h: f32, nudge: f32, msg: Msg, name: str, look: Look) {
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         if on {

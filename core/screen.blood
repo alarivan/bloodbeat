@@ -5,7 +5,8 @@ namespace bloodbeat.core
 @derive(Copy)
 struct Look {
     ink: Inks
-    /// Nothing shows under a finger but the row's own dimming (the one answer of everything pressed).
+    /// A row's clear ground. Nothing shows under a finger in a list: the toolkit aims the press at the list itself,
+    /// so the one dim lives on what is not in a list — sheets, menus, the player's controls (`press_mark`).
     row: ui.StyleId
     /// The song that is carried.
     held: ui.StyleId
@@ -18,7 +19,7 @@ fn Look.of(mut v: ui.View<Msg>, ink: Inks) -> Look {
     let clear = Option<ui.Color>.Some(ui.Color.clear())
     Look {
         ink
-        row: v.style(ui.Style { bg: clear, inherit_hover: true, pressed_opacity: .Some(0.65) })
+        row: v.style(ui.Style { bg: clear })
         held: v.style(ui.Style { bg: fill(ink.up) })
         square: v.style(ui.Style { radius: CORNER, clip_children: true })
         press: v.style(ui.Style { bg: clear, color: clear })
@@ -838,9 +839,10 @@ fn button_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, says: str, sign: Sig
     let rgb = WHITE
     let under = if filled { look.ink.key } else { mixed(a.ground_at(a.height * 0.3, look), WHITE, 0.12) }
     let key = v.style(ui.Style { bg: fill(under), radius: CORNER })
-    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), justify: a.near(), pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
-        v.stack("key", ui.Box { w: .Fixed(wide), h: .Fixed(KEY) }) { mut v =>
-            v.col("seen", ui.Box { h: .Fixed(KEY), pad: ui.Insets { left: 0.0, top: bed_at, right: 0.0, bottom: 0.0 }, style: press_mark(mut v) }) { mut v =>
+    let tall = a.tall(p, p.rows[r])
+    v.row_ix(r, ui.Box { h: .Fixed(tall), justify: a.near(), pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 0.0 }, style: look.row }) { mut v =>
+        v.stack("key", ui.Box { w: .Fixed(wide), h: .Fixed(tall) }) { mut v =>
+            v.col("seen", ui.Box { h: .Fixed(tall), pad: ui.Insets { left: 0.0, top: bed_at, right: 0.0, bottom: 0.0 } }) { mut v =>
                 v.row("mark", ui.Box { h: .Fixed(BOX), gap: PAD, align: .Center, justify: .Center, style: key }) { mut v =>
                     sign_in(mut v, sign, ICON_BTN, rgb)
                     let word = ink(mut v, rgb, T_SMALL, ui.FACE_SEMIBOLD, .Left)
@@ -848,7 +850,7 @@ fn button_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, says: str, sign: Sig
                 }
             }
             v.decorative()
-            v.button_box("press", says, .Fixed(wide), .Fixed(KEY), look.press, msg)
+            v.button_box("press", says, .Fixed(wide), .Fixed(tall), look.press, msg)
         }
     }
 }

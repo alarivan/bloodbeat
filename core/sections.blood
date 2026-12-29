@@ -861,7 +861,7 @@ fn pieces_row(a: App, mut v: ui.View<Msg>, p: Page, look: Look) {
             let name = piece.name()
             let word = std.num.min<f32>(v.measure_text(name, ui.Font.sized(T_SMALL, ui.FACE_MEDIUM)) + 2.0 * PAD, wide)
             v.col(name, ui.Box { w: .Fixed(wide), h: .Fixed(PIECES), align: .Center, pad: ui.Insets { left: 0.0, top: PIECES_TOP, right: 0.0, bottom: 0.0 } }) { mut v =>
-                let bed = v.style(ui.Style { bg: fill(if on { mixed(look.ink.ground, WHITE, 0.14) } else { look.ink.ground }), radius: CORNER, inherit_hover: true, pressed_opacity: .Some(0.65) })
+                let bed = v.style(ui.Style { bg: fill(if on { mixed(look.ink.ground, WHITE, 0.14) } else { look.ink.ground }), radius: CORNER })
                 v.col("bed", ui.Box { w: .Fixed(word), h: .Fixed(BOX), justify: .Center, style: bed }) { mut v =>
                     let says = ink(mut v, WHITE, T_SMALL, ui.FACE_MEDIUM, .Center)
                     v.text_box("says", name, .Fill, .Fixed(L_SUB), says)
