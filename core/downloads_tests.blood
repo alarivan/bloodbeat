@@ -2,6 +2,12 @@ namespace bloodbeat.core
 
 fn download_song(id: str) -> bloodbeat.sources.Song { bloodbeat.sources.Song { id: id.clone(), title: "Fixture tone", artist: "Fixture artist" } }
 
+fn download_requests(a: App) -> Vec<DownloadRequest> fails { std.json.Bad } {
+    let requests: Vec<DownloadRequest> = []
+    for wish in a.wishes { if wish is .Download(text) { requests.push(std.json.decode<DownloadRequest>(text)?) } }
+    requests
+}
+
 test "a downloaded song has an offline page with its source switched off" {
     let a = App.new()
     let id = "youtube:fixture001"
@@ -10,7 +16,8 @@ test "a downloaded song has an offline page with its source switched off" {
     assert a.offline.wifi && a.kept.lists[0].name == "Old playlist"
     let key = "song:$id"
     let job = DownloadJob { key: key.clone(), name: "Fixture tone", songs: [download_song(id)], state: "done", total: 1, done: 1, size: 32_000 }
-    assert a.downloads(std.json.encode(Offline { jobs: [job], copies: [id.clone()] }))
+    let offline = std.json.encode(Offline { jobs: [job], copies: [id.clone()] })
+    assert a.downloads(offline)
     a.go(.Downloads)
     let id_in_view = a.job_ids[0]
     does(mut a, .DownloadItem(id_in_view))
@@ -23,12 +30,26 @@ test "a downloaded song has an offline page with its source switched off" {
     // Downloading marks the song saved; what was downloaded before this was written comes saved too.
     assert a.kept.songs.len() == 1 && a.kept.songs[0].id == id && a.kept.songs[0].url.is_empty()
     assert a.wishes.contains(.Keep)
-    assert a.downloads(std.json.encode(Offline {}))
+    does(mut a, .DownloadControl { id: id_in_view, act: .DeleteDownload })
+    assert a.asking is .Some(Asking.Download(_)) && download_requests(a)?.is_empty()
+    does(mut a, .Do(.Back))
+    assert a.asking.is_none() && a.download_mark(id) == .Some(.Phone) && download_requests(a)?.is_empty()
+    does(mut a, .DownloadControl { id: id_in_view, act: .DeleteDownload })
+    does(mut a, .Do(.TakeOut))
+    let requests = download_requests(a)?
+    assert requests.len() == 1 && requests[0].op == "remove" && requests[0].keys == ["song:$id"]
+    let ticket = requests[0].ticket
+    assert a.downloads(std.json.encode(Offline { removal: ticket }))
     assert !a.playable(i) && a.download_mark(id).is_none()
-    // Removing the download leaves it saved.
-    assert a.kept.songs.len() == 1 && a.kept.songs[0].id == id
-    assert a.top_place() == .Downloads && a.card_words().0 == "Download removed"
-    assert !a.card_failed() && !a.undoable()
+    // Removing the download leaves it saved and does not touch playback.
+    assert a.kept.songs.len() == 1 && a.kept.songs[0].id == id && a.queue == [id.clone()]
+    assert a.top_place() == .Downloads && a.card_words().0 == "Download removed" && a.undoable()
+    a.wishes.clear()
+    does(mut a, .Undo)
+    let back = download_requests(a)?
+    assert back.len() == 1 && back[0].op == "restore" && back[0].ticket == ticket
+    assert a.downloads(offline)
+    assert a.playable(i) && a.download_mark(id) == .Some(.Phone) && a.kept.songs.len() == 1
 }
 
 test "download rows leave room over the foot with and without saved songs" {
@@ -68,10 +89,11 @@ test "a partial group only offers verified copies and retains exact retry and de
     assert a.page_download_ops(p) == [Act.RetryDownload, .DeleteDownload]
     does(mut a, .Do(.RetryDownload))
     does(mut a, .Do(.DeleteDownload))
-    let requests: Vec<DownloadRequest> = []
-    for wish in a.wishes { if wish is .Download(text) { requests.push(std.json.decode<DownloadRequest>(text)?) } }
-    assert requests.len() == 2 && requests[0].op == "retry" && requests[1].op == "delete"
-    assert requests[0].key == key && requests[1].key == key
+    assert a.asking is .Some(Asking.Download(k)) && k == key && download_requests(a)?.len() == 1
+    does(mut a, .Do(.TakeOut))
+    let requests = download_requests(a)?
+    assert requests.len() == 2 && requests[0].op == "retry" && requests[1].op == "remove"
+    assert requests[0].key == key && requests[1].keys == [key.clone()]
 }
 
 test "a playlist download follows added tracks without copying the phone files or repeating files" {
@@ -187,6 +209,8 @@ test "downloads controls keep their targets through reorder and expire when jobs
     does(mut a, .DownloadControl { id: p, act: .RetryDownload })
     does(mut a, .DownloadControl { id: w, act: .CancelDownload })
     does(mut a, .DownloadControl { id: w, act: .DeleteDownload })
+    assert a.asking is .Some(Asking.Download(key)) && key == "mix:2"
+    does(mut a, .Do(.Back))
     waiting.state = "running"
     assert a.downloads(std.json.encode(Offline { jobs: [waiting.clone()] }))
     does(mut a, .DownloadControl { id: w, act: .DeleteDownload })
@@ -201,7 +225,7 @@ test "downloads controls keep their targets through reorder and expire when jobs
             requests.push((request.op.clone(), request.key.clone()))
         }
     }
-    assert requests == [("retry", "mix:1"), ("cancel", "mix:2"), ("delete", "mix:2")]
+    assert requests == [("retry", "mix:1"), ("cancel", "mix:2")] && a.asking.is_none()
     does(mut a, .DownloadItem(w))
     assert a.top_place() == .OfflineGroup("mix:2")
 }
@@ -262,10 +286,35 @@ test "downloads notification wins over saved restore and reopens from Library on
     a.open_downloads()
     assert a.swing.to == 0.0 && a.nav.to == 1.0
     a.open_downloads()
-    assert a.part == .All && [p.place.clone() for p in a.pages] == [Place.Library, .Downloads]
+    assert a.part == .Downloads && a.pages.len() == 1 && a.active_part(a.top_place()) == .Downloads
     does(mut a, .Back)
-    assert a.top_place() is .Library
+    assert a.top_place() is .Library && a.part == .All
 }
+
+test "saved Downloads routes restore the filter and a detail returns to it" {
+    let id = "youtube:fixture001"
+    let key = "song:$id"
+    let ledger = std.json.encode(Offline { jobs: [DownloadJob { key: key.clone(), name: "Fixture tone", songs: [download_song(id)], state: "done" }] })
+    let a = holding([])?
+    assert a.downloads(ledger)
+    does(mut a, .Part(.Downloads))
+    does(mut a, .DownloadItem(a.job_ids[0]))
+    assert a.top_place() == .OfflineGroup(key.clone()) && !a.filtered(a.top_place()) && a.spot() == .Some(.Library)
+    let old = std.json.encode(Stood { part: .All, pages: [Stop { place: .Home }, Stop { place: .Downloads }, Stop { place: .OfflineGroup(key.clone()) }] })
+    for stood in [old, a.stood()] {
+        let b = holding([])?
+        b.nothing_kept()
+        assert b.downloads(ledger)
+        b.stand(stood)
+        assert b.go_back() && b.top_place() == .OfflineGroup(key.clone())
+        does(mut b, .Back)
+        assert b.spot() == .Some(.Library) && b.filtered(b.top_place()) && b.active_part(b.top_place()) == .Downloads
+        assert b.pages.len() == 1
+        does(mut b, .Back)
+        assert b.top_place() is .Library && b.part == .All && !b.deep()
+    }
+}
+
 test "a download without its item saved migrates to saved, and a dead playlist's goes" {
     let a = App.new()
     assert a.recall(std.json.encode(Kept { next: 9 }))
@@ -331,61 +380,71 @@ test "taking a downloaded song out of the saved music asks, and the card stands 
     assert a.kept.songs.len() == 1 && a.asking.is_none()
     a.save_asked(.Song(i))
     does(mut a, .Do(.TakeOut))
-    assert a.asking.is_none() && a.kept.songs.is_empty()
-    let requests: Vec<DownloadRequest> = []
-    for wish in a.wishes { if wish is .Download(text) { requests.push(std.json.decode<DownloadRequest>(text)?) } }
-    assert requests.len() == 1 && requests[0].op == "delete" && requests[0].key == key
-    assert a.card_words().0 == "Taken out" && a.undoable()
-    // Its going says nothing more: the ask already said it.
-    assert a.downloads(std.json.encode(Offline {}))
-    assert a.card_words().0 == "Taken out" && a.job_ids.is_empty()
+    assert a.asking.is_none() && a.kept.songs.len() == 1 && !a.undoable()
+    let requests = download_requests(a)?
+    assert requests.len() == 1 && requests[0].op == "remove" && requests[0].keys == [key.clone()]
+    // Another folder scan can move the online song before the Android acknowledgement.
+    assert a.music(json(made(1, 2)))?
+    let moved = a.places.lookup(id) ?? GONE
+    assert moved != GONE && moved != i
+    assert a.downloads(std.json.encode(Offline { removal: requests[0].ticket }))
+    assert a.card_words().0 == "Taken out" && a.undoable() && a.job_ids.is_empty() && a.kept.songs.is_empty()
     // Taken out, it can be saved again; there is no audio to ask about.
-    a.save_asked(.Song(i))
+    a.save_asked(.Song(moved))
     assert a.asking.is_none() && a.kept.songs.len() == 1
 }
 
-test "undo brings back what a take-out took out, audio apart" {
+test "undo restores both a taken-out album and its offline copies" {
     let a = App.new()
     assert a.recall(std.json.encode(Kept { next: 9 }))
     let one = "youtube:fixture001"
     let two = "youtube:fixture002"
     let album = DownloadJob { key: "album:youtube:fixturealbum", name: "Fixture record", songs: [download_song(one), download_song(two)], state: "done", total: 2, done: 2, size: 60_000 }
-    assert a.downloads(std.json.encode(Offline { jobs: [album], copies: [one.clone(), two.clone()] }))
+    let offline = std.json.encode(Offline { jobs: [album], copies: [one.clone(), two.clone()] })
+    assert a.downloads(offline)
     assert a.kept.albums.len() == 1
     a.save_asked(.Album("youtube:fixturealbum"))
     assert a.asking is .Some(_)
     does(mut a, .Do(.TakeOut))
-    assert a.kept.albums.is_empty() && a.card_words().0 == "Taken out"
-    let requests: Vec<DownloadRequest> = []
-    for wish in a.wishes { if wish is .Download(text) { requests.push(std.json.decode<DownloadRequest>(text)?) } }
-    assert requests.len() == 1 && requests[0].op == "delete" && requests[0].key == "album:youtube:fixturealbum"
-    // The phone has deleted it: the card still stands over the job's going.
-    assert a.downloads(std.json.encode(Offline {}))
-    assert a.job_ids.is_empty() && a.download_mark(one).is_none()
+    let requests = download_requests(a)?
+    assert requests.len() == 1 && requests[0].op == "remove" && requests[0].keys == ["album:youtube:fixturealbum"]
+    let ticket = requests[0].ticket
+    assert a.downloads(std.json.encode(Offline { removal: ticket }))
+    assert a.job_ids.is_empty() && a.download_mark(one).is_none() && a.kept.albums.is_empty()
     assert a.card_words().0 == "Taken out"
+    a.wishes.clear()
     does(mut a, .Undo)
-    // The card brings the saved state back; the audio it cannot.
+    let back = download_requests(a)?
+    assert back.len() == 1 && back[0].op == "restore" && back[0].ticket == ticket
     assert a.kept.albums.len() == 1 && a.is_saved(.Album("youtube:fixturealbum"))
+    assert a.downloads(offline)
+    assert a.download_mark(one) == .Some(.Phone) && a.download_mark(two) == .Some(.Phone)
 }
 
 test "deleting a downloaded playlist asks about its audio first" {
     let a = App.new()
     let one = "youtube:fixture001"
     assert a.recall(std.json.encode(Kept { next: 9, lists: [Playlist { id: 7, name: "Tones", songs: [Entry { id: one.clone(), title: "One", artist: "Fixture" }] }] }))
-    assert a.downloads(std.json.encode(Offline { jobs: [DownloadJob { key: "mix:7", name: "Tones", songs: [download_song(one)], state: "done", total: 1, done: 1 }], copies: [one.clone()] }))
+    let job = DownloadJob { key: "mix:7", name: "Tones", songs: [download_song(one)], state: "done", total: 1, done: 1 }
+    let offline = std.json.encode(Offline { jobs: [job], copies: [one.clone()] })
+    assert a.downloads(offline)
     assert a.wishes.len() == 0
     a.go(.List(7))
     does(mut a, .Do(.Delete))
     assert a.asking is .Some(_) && a.kept.lists.len() == 1 && a.wishes.len() == 0
     does(mut a, .Do(.TakeOut))
-    assert a.asking.is_none() && a.kept.lists.is_empty()
-    let requests: Vec<DownloadRequest> = []
-    for wish in a.wishes { if wish is .Download(text) { requests.push(std.json.decode<DownloadRequest>(text)?) } }
-    assert requests.len() == 1 && requests[0].op == "delete" && requests[0].key == "mix:7"
-    assert a.card_words().0 == "Playlist deleted"
-    // The ask already said it: the going of the download does not say it again.
-    assert a.downloads(std.json.encode(Offline {}))
-    assert a.card_words().0 == "Playlist deleted"
+    assert a.asking.is_none() && a.kept.lists.len() == 1 && !a.undoable()
+    let requests = download_requests(a)?
+    assert requests.len() == 1 && requests[0].op == "remove" && requests[0].keys == ["mix:7"]
+    let ticket = requests[0].ticket
+    assert a.downloads(std.json.encode(Offline { removal: ticket }))
+    assert a.kept.lists.is_empty() && a.card_words().0 == "Playlist deleted" && a.download_mark(one).is_none()
+    a.wishes.clear()
+    does(mut a, .Undo)
+    let back = download_requests(a)?
+    assert back.len() == 1 && back[0].op == "restore" && back[0].ticket == ticket
+    assert a.list_at(7).is_some() && a.kept.lists[0].songs[0].id == one
+    assert a.downloads(offline) && a.download_mark(one) == .Some(.Phone)
 }
 
 test "a playlist saved at a source stands in Library, and saves and goes out as albums do" {
@@ -405,7 +464,7 @@ test "a playlist saved at a source stands in Library, and saves and goes out as 
     assert a.kept.far_lists.len() == 1
 }
 
-test "a take-out still on its way is not saved back by a tell in between" {
+test "a failed download removal leaves the audio and saved item in place" {
     let a = App.new()
     assert a.recall(std.json.encode(Kept { next: 9 }))
     let id = "youtube:fixture001"
@@ -416,10 +475,79 @@ test "a take-out still on its way is not saved back by a tell in between" {
     let i = a.places.lookup(id) ?? GONE
     a.save_asked(.Song(i))
     does(mut a, .Do(.TakeOut))
-    assert a.kept.songs.is_empty()
-    // The phone has not deleted it yet: what is on its way out is not saved back.
+    let sent = download_requests(a)?
+    let ticket = sent[0].ticket
     assert a.downloads(told)
-    assert a.kept.songs.is_empty() && a.job_at.contains("song:$id")
+    assert a.kept.songs.len() == 1 && !a.undoable()
+    let failed = std.json.decode<Offline>(told)?
+    failed.removal = ticket
+    failed.error = "Could not save downloads. Check free space and try again."
+    assert a.downloads(std.json.encode(failed))
+    assert a.kept.songs.len() == 1 && a.job_at.contains("song:$id") && a.download_mark(id) == .Some(.Phone)
+    assert a.card_failed() && !a.undoable()
+    a.save_asked(.Song(i))
+    does(mut a, .Do(.TakeOut))
+    let retry = download_requests(a)?
+    assert retry.len() == 2 && retry[1].op == "remove" && retry[1].ticket != ticket
+}
+
+test "undo of a waiting job does not claim a copy that never finished" {
+    let a = App.new()
+    let id = "youtube:fixture001"
+    let waiting = DownloadJob { key: "song:$id", name: "Waiting tone", songs: [download_song(id)], state: "wifi", total: 1 }
+    let queued = std.json.encode(Offline { jobs: [waiting] })
+    assert a.downloads(queued)
+    a.go(.Downloads)
+    does(mut a, .DownloadControl { id: a.job_ids[0], act: .DeleteDownload })
+    does(mut a, .Do(.TakeOut))
+    let request = download_requests(a)?
+    assert request.len() == 1 && request[0].op == "remove"
+    let ticket = request[0].ticket
+    assert a.downloads(std.json.encode(Offline { removal: ticket }))
+    assert a.download_mark(id).is_none() && a.undoable()
+    a.wishes.clear()
+    does(mut a, .Undo)
+    let back = download_requests(a)?
+    assert back.len() == 1 && back[0].op == "restore" && back[0].ticket == ticket
+    assert a.downloads(queued)
+    assert a.download_mark(id) == .Some(.Download) && a.download_ops("song:$id", true) == [Act.CancelDownload, .DeleteDownload]
+}
+
+test "expiry and dismissal commit aggregated download removals without restoring them" {
+    for expires in [false, true] {
+        let a = App.new()
+        let id = "youtube:fixture001"
+        let one = DownloadJob { key: "song:$id", name: "Tone", songs: [download_song(id)], state: "done", total: 1, done: 1 }
+        let two = DownloadJob { key: "album:youtube:fixture", name: "Queued record", songs: [download_song(id), download_song("youtube:fixture002")], state: "queued", total: 2, done: 1 }
+        assert a.downloads(std.json.encode(Offline { jobs: [one, two.clone()], copies: [id.clone()] }))
+        a.go(.Downloads)
+        does(mut a, .DownloadControl { id: a.job_ids[0], act: .DeleteDownload })
+        does(mut a, .Do(.TakeOut))
+        let first_sent = download_requests(a)?
+        let first = first_sent[0].ticket
+        assert a.downloads(std.json.encode(Offline { jobs: [two], copies: [id.clone()], removal: first }))
+        assert a.download_mark(id) == .Some(.Phone)
+        a.clock = UNDO_NS / 2
+        does(mut a, .DownloadControl { id: a.job_ids[0], act: .DeleteDownload })
+        does(mut a, .Do(.TakeOut))
+        let second_sent = download_requests(a)?
+        let second = second_sent[1].ticket
+        assert a.downloads(std.json.encode(Offline { removal: second }))
+        assert a.card_words().0 == "2 removed" && a.download_mark(id).is_none()
+        a.wishes.clear()
+        a.clock = UNDO_NS
+        let _ = a.tick(true)
+        assert download_requests(a)?.is_empty()
+        if expires {
+            a.clock = UNDO_NS + UNDO_NS / 2
+            let _ = a.tick(true)
+        } else { does(mut a, .Dismiss) }
+        does(mut a, .Undo)
+        let _ = a.tick(true)
+        let requests = download_requests(a)?
+        assert requests.len() == 2 && requests[0].op == "commit" && requests[1].op == "commit"
+        assert requests[0].ticket == second && requests[1].ticket == first
+    }
 }
 
 test "a library that could not be read leaves the downloads alone" {

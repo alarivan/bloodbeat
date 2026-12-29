@@ -32,6 +32,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   cover of what plays. It is measured to what is seen, not to what is pressed, and it is also the space between two covers,
   between Home's cards and Library's covers. Rows keep their own heights, and an album's numbers stay close to the edge (the
   owner, 27 December).
+  Edge controls use the wider thumb inset (`THUMB_INSET`, 20 dp to the ink), mirrored in the left hand. This replaces the
+  12 dp edge rule for controls only. The player's buttons move their targets in and keep the signs centered inside them.
 - Shape says the kind: a square is an album or a playlist, a circle an artist; on Search every cover is square and a small sign
   says the kind. A playlist shows four of its covers.
 - **The foot,** from its top: what can be done with the page; what plays; the places. What plays and the places are always there.
@@ -44,7 +46,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - **A screen made anew is where the last one was** (27 December 2026): after another text size, display size or language, or
   when Android dropped the screen while the app was away, the same page stands there, scrolled as it was, an open player open.
   Sheets and menus do not come back.
-- **The places,** each with its sign and its word, all of them white: Home, Search, Library, Songs, More. The one one is at has its
+- **The places,** each with its sign and its word, all of them white: Home, Search, Library, Settings. The one one is at has its
   sign filled; a page gone into belongs to the place it was opened from. The app begins with Home.
 - **What can be done with the page** has a row of its own over what plays, only on pages that were gone into: Back, Save or Saved
   (where it can be saved), Shuffle, and Play. A directory of podcasts has only Back. On an artist's page a row
@@ -67,9 +69,9 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   open. What was folded or opened stays so, also when the app is started anew, and for every page of its kind.
 - **A row of covers goes sideways** where a part has one; begun up or down, the finger scrolls the page.
 - **The picture of an album, an artist or a playlist folds too,** by the arrow beside the name: it then stands small before it.
-- **Nothing repeats.** More holds only what no row above it has. It opens between what plays and the places, in two parts: "Go to"
-  (Settings) and "Actions" (a playlist: Delete, Rename, Order, Play next; an album or an
-  artist: Add to list, Play next; the songs: Shuffle). Last there, right over More, stands Fold all,
+- **Nothing repeats.** More stays at the thumb end of the bottom bar on pages that have more actions. It opens between what plays
+  and the places; there is no Go to group. It holds a playlist's Delete, Rename, Order, Play next; an album's or artist's Add to list
+  and Play next; Tracks' Shuffle. Last there, right over More, stands Fold all,
   which becomes Open all; the menu stays, so that a second tap undoes the first: where only some parts were open it is Open again, and
   opens those. On a page without parts it is Fold photo. The page
   darkens, More has become Close, and a tap beside it shuts it. A slide up that begins on More opens it too, with the finger.
@@ -90,7 +92,7 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   runs out. It takes no room and nothing moves for it, but for one place: under a video, the picture and the names move up to
   make room for it over "Audio only". On a very low screen it can lie over part of the player's buttons. Closed, what was done
   stays done.
-  - **Removals add up:** songs out of playlists and the queue, playlists, episodes, addons and what was taken out of the library.
+  - **Removals add up:** songs out of playlists and the queue, playlists, episodes, addons, downloads and what was taken out of the library.
     "2 removed", ten seconds from the last, and one Undo brings all of them back to where they were. Anything else done takes the
     card's place, and they stay done.
   - What cannot be taken back is said on the same card, without Undo and for six seconds; a failure has a red mark. A failure
@@ -150,7 +152,7 @@ opens over it. Scrolled further up, what is read stays where it is. A screen mad
 Earlier stand the catalogs of the addons that are on, one part each in the addons' order, with the addon's name beside the catalog's,
 folded until they are opened.
 - **Started** is what he began himself and then sounded: an album (from its page, with Play, Shuffle or a song), a playlist, an
-  artist. A single song from Search or Songs starts nothing. Podcasts never stand on Home. What 0.7 beta 3 and before wrote
+  artist. A single song from Search or Tracks starts nothing. Podcasts never stand on Home. What 0.7 beta 3 and before wrote
   (every song's album and artist) loads and stands as started.
 - **Nothing reorders while Home is looked at;** what was started meanwhile stands first when it is come to again.
 - **Play or Shuffle** from a card's sheet, and holding a cover of a catalog, plays an album or a playlist, an artist his songs on the phone, else his top songs. A source's album is fetched
@@ -173,7 +175,7 @@ names of nothing but signs that differ. A saved album of the name of one on the 
 record is on its page, in its track's place, with Saved there to take it out. It has the phone sign in Library, Home, Search
 and Recent; held, it plays and queues only those files, even if other songs from the album were saved online. Where a file
 would not be there, both stand. On an artist's page two records of one name stay separate where their years differ or only one is dated.
-Songs, Saved songs and Recent show one row for it too. It reads Saved while any copy is saved, and taking it out takes every
+Tracks, Saved songs and Recent show one row for it too. It reads Saved while any copy is saved, and taking it out takes every
 saved copy, which one Undo returns. An album's own page keeps every file. An artist's page has each popular song and each album once; a deluxe edition is its
 own album. A record there is the phone's only where the titles are the same edition.
 Searches one's own music and online at once. The field stands at the bottom, right above the keyboard, and what was found
@@ -250,14 +252,13 @@ Undo is gone: after its ten seconds, or ten seconds from the press where it was 
 **One list** of everything: the playlists, albums, artists, the podcasts' top folders and the chosen folder's own episodes, one row
 each, with a small cover (a circle for an artist), the name, and under it what it is and by whom ("Album · Massive Attack",
 "Playlist · 9 songs", "Podcast · 4 episodes"; the phone sign before what is on the phone). A playlist saved at a source stands with
-one's own, its row saying by whom (Downloads below). **The saved songs stand first;** a tap
-opens them as a page. The way into **Downloads** stands first at the top of Library, a row of its
-own, evenly held by the one padding — in the covers as in the list, above every tile. Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
+one's own, its row saying by whom. **The saved songs stand first;** a tap opens them as a page.
+Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
 at once: a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
-- **Filters** lie on the foot in one 52 dp row, with the padding over and under them: Playlists, Albums, Artists,
-  Podcasts. One shows only its kind; tapped again, or Back, it
-  lets go. Under Podcasts the folder stands as it is on the phone, its folders opening in place.
-- **One button** at the thumb's end of that row brings up a sheet: Lately played (what was started last first, then what was added
+- **Filters** lie on the foot: Playlists, Albums, Artists, Podcasts, Tracks, Downloads. They use the same spacing and wrap to
+  two rows on a narrow screen. One shows only its kind; tapped again, or Back, it lets go. Under Podcasts the folder stands
+  as it is on the phone, its folders opening in place. Downloads lives only in these filters, not above the list or covers.
+- **One button** at the thumb's end of the filter strip brings up a sheet: Lately played (what was started last first, then what was added
   last), Lately added, By name; as a list or as covers, four across; and, lowest, New playlist. The order and the way of showing
   are kept, and the one chosen is ticked. **Nothing reorders while Library is looked at;** what was started meanwhile stands first
   when it is come to again. A saved album or artist is added the day it is saved; what was saved before that was written down
@@ -266,8 +267,8 @@ at once: a folder of episodes plays the one last heard part of, else the first n
   date of its newest file, as an episode of its own list is on its file's; without a date they stand where other undated
   things do.
 - Where there is nothing, the page says why, with a button to choose the folder and one for a new playlist.
-Songs has a place of its own, in parts by when they came: Saved, Added this week, Earlier this month, Before that. What was saved
-last comes first, the phone's songs go by name. Where all came at one time there are no parts.
+The **Tracks** filter shows songs in parts by when they came: Saved, Added this week, Earlier this month, Before that. What was
+saved last comes first, the phone's songs go by name. Where all came at one time there are no parts.
 
 ## 6 One playlist
 Like an album: four of its covers with name, number of songs and length, then the songs with covers.
@@ -286,13 +287,20 @@ A song's own sheet also has Remove; held and moved, it changes place, and Order 
   same song again. Where there is another way to it the card has **Play from** and the source's name, one press, and stands ten
   seconds; if that does not play either, it offers the next.
 - A name is typed in a sheet, just above the keyboard, in the search's own flat field.
-- Nothing asks "are you sure": what was done stands on the card of Undo for ten seconds. Taking a downloaded thing out of the saved music is the one ask, for what is deleted cannot be undone (Downloads below).
+- What was done stands on the card of Undo for ten seconds. Removing downloaded audio asks first, whether it stays saved or is
+  taken out of the saved music as well. The same card of Undo still follows the removal.
 
 ### Downloads
 - A song's menu and More on an album or playlist offer **Download**. Library → Downloads groups transfers under **Active** (downloading, queued, or waiting for Wi-Fi or a connection), **Needs attention** (failed, paused, or cancelled), and **Downloaded**. Empty sections are left out. Each row shows the kind and a cover when known — the kind's sign before its word, as in every list — plus progress, size, or a short reason and the affected song where known. Tap the row to open the songs even with the source off. Only completed files appear as playable there.
 - **There are two states and no third** (28 December): an album, a playlist or a song from elsewhere is saved, or saved and downloaded. **Downloading marks it saved at once**, and what was downloaded before this was written stands saved after an upgrade. A playlist saved at a source stands in Library with one's own, opening its page at the source. **Remove** leaves it saved; the phone sign in Library marks what is downloaded.
-- Taking a downloaded one out of the saved music asks first, for audio once deleted cannot be brought back by the card of Undo: a sheet over what is held says what it is and offers **Take out** ("its download is deleted too") or **Keep saved** ("nothing is deleted"). The same ask stands before deleting one's own playlist that is downloaded. No audio stays behind for what is not saved.
-- The same status and **Try again** stay under the album or playlist name. The Downloads rows put **Retry**, **Cancel**, and **Remove** at the thumb's side when available, mirrored with **Left hand**. **Cancel** stops the queue for that item and keeps what finished. **Remove** is available without cancelling first when an item is waiting, paused, or failed; it removes the offline copy immediately, keeping any file shared by another download. The usual card says **Download removed**; if its Downloads detail was open, it goes back to the list. Neither action takes the song or playlist out of the saved music. A downloaded local playlist follows edits to its songs.
+- Taking a downloaded one out of the saved music still asks first: **Take out** removes its download too; **Keep saved** changes nothing.
+  The same ask stands before deleting one's own playlist that is downloaded. Undo puts back both what was saved and its downloaded files, without fetching again.
+- The same status and **Try again** stay under the album or playlist name. The Downloads rows put **Retry**, **Cancel**, and **Remove**
+  at the thumb's side when available, mirrored with **Left hand**. **Cancel** stops the queue for that item and keeps what finished.
+  **Remove** is available without cancelling first when an item is waiting, paused, or failed. It asks **Remove download** or **Keep download**.
+  On removal its detail returns to the list and the standard Undo restores it. When the card expires or is dismissed, only files
+  not shared by another download are deleted. Neither Cancel nor Remove takes a song or playlist out of the saved music.
+  A downloaded local playlist follows edits to its songs.
 - Already-local files are not copied. Downloads use the same source order as playback, but a source or transfer error stops the item rather than trying another source for it. The first complete copy is used without asking a source; an explicit **Play from** still uses the pressed source. Changing source settings stops pending downloads until **Try again** is pressed. After interruption, completed songs stay and an unfinished song starts over; no partial file is played. Space is checked before writing and during transfers.
 
 ## 7 Now playing
@@ -302,9 +310,11 @@ list and Save beside them (Save only where a song can be saved). Then two rows: 
 the words have no times), and Up next with the song that comes. Each opens where it stands: the cover shrinks and comes to stand small
 before the names, the row grows in its place, and nothing else moves. One is open at a time. Below them the song's line, to move in the song, with the times; Shuffle, previous, pause, next, Repeat
 (all, then one with its own sign, then off), those that are on white with a short thick line in the cover's colour under them; and last the way
-out, the speakers (Android's own choice of them) and three dots: to the artist, to the album. An episode has neither the two rows nor
+out, Speakers and three dots: to the artist, to the album. An episode has neither the two rows nor
 Shuffle and Repeat, and no dots; nor has a song that leads nowhere. On a screen lower than 512 dp the buttons are lower, and where it
 is 488 dp wide they stand in one row.
+- **Speakers** and **Sleep timer** open the same sliding sheet as the other choices. Each uses the standard inset Close key.
+  **Choose audio output** in Speakers hands off to Android's device picker.
 - **Sleep timer** stands beside Speakers for songs and episodes, with time left or “At end” in the row while it is on.
   Tap it for one list: 5, 10, 15, 30, 45 or 60 minutes, End of current item, or cancel. The list scrolls on a short screen.
   Minutes keep counting while paused and across songs. The end choice stays through a pause or seek within the item and goes away if it is skipped
@@ -342,7 +352,7 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
   and queue still load. Going back to 0.7 after migration means entering the key and addon addresses again.
 - **The app never looks for music on the phone.** It has none until a folder is chosen, in Android's own list of folders,
   and sees nothing outside it. A part of the library with nothing in it has a button for it.
-- **A folder that is gone or cannot be read says so** (27 December 2026): Songs and Library say "Cannot read …" with "Choose
+- **A folder that is gone or cannot be read says so** (27 December 2026): Library and its Tracks filter say "Cannot read …" with "Choose
   it again" over what was read last, Podcasts in place of its episodes, Settings in the folder's row. Nothing kept is thrown
   away, and it all works again once the folder can be read. A folder that is only slow is not gone.
 - This phone: Similar songs after the queue (off by default: the music stops; the same setting as Continue in the queue), Lyrics

@@ -174,7 +174,11 @@ fn App.take_kept(mut a: App, move kept: Kept) {
     // Only a library that came whole reconciles with what is downloaded: one that could not be
     // read must not have its downloads taken for orphans.
     a.kept_read = true
-    // What was done before cannot be taken back over what came.
+    // What was done before cannot take items out of this library or be taken back over it.
+    for r in a.removing_downloads.values_view() {
+        for key in r.keys { let _ = a.taking.remove(key) }
+    }
+    a.removing_downloads.clear()
     a.say(.None)
     if a.top_place() is .Home { a.home_shown() } else if a.top_place() is .Library { a.see_played() }
     a.library_changed()

@@ -320,8 +320,8 @@ test "a per-song reader is not reopened when the screen is made anew" {
     assert asks(mut b).is_empty() && b.sung_says() == ("", false)
 }
 
-test "the compact player keeps the lyrics switch at the thumb with equal side padding" {
-    for (w, h) in [(360.0f32, 420.0f32), (800.0, 360.0)] {
+test "the compact player's lyrics switch is inset in either hand without shrinking its target" {
+    for (w, h) in [(320.0f32, 420.0f32), (800.0, 360.0)] {
         for left in [false, true] {
             let a = holding(made(1, 1))?
             a.fit(w, h, 24.0, 20.0)
@@ -329,10 +329,10 @@ test "the compact player keeps the lyrics switch at the thumb with equal side pa
             player_at(mut a, "phone:0", 0)
             does(mut a, .Open)
             let _ = a.tick(true)
-            let thumb = a.lyrics_thumb()
-            let inked = thumb.inset_xy(SIDES, 0.0)
-            assert thumb.h == 48.0 && thumb.w >= 48.0 && inked.w == SW_W
-            assert (if left { inked.x } else { w - inked.right() }) == 12.0
+            let (thumb, switch_x) = a.lyrics_thumb()
+            assert thumb.h == 48.0 && thumb.w >= 48.0
+            assert thumb.x <= switch_x && switch_x + SW_W <= thumb.right()
+            assert (if left { switch_x } else { w - switch_x - SW_W }) == THUMB_INSET
             assert a.shared().sung == thumb.h && a.shared().next == FOLD_ROW && a.shared().words == 0.0
             let all = over_foot(a)
             does(mut a, .LyricsToggle)

@@ -71,11 +71,47 @@ test "a page that ends in a folded part stops a full gap over the foot" {
 test "Library's first thing stands a gap under the status bar, and the room scrolls away with it" {
     let a = holding(made(2, 1))?
     let p = a.pages.view_of()[top(a)]
-    assert a.above(.Library) == a.top && p.rows[0] == Row.Over(2) && p.rows[1] is .DownloadLink && p.rows[2] is .Item(_)
+    assert a.above(.Library) == a.top && p.rows[0] == Row.Over(6) && p.rows[1] is .Item(_)
     a.kept.covers = true
     a.lay()
     let q = a.pages.view_of()[top(a)]
-    assert q.rows[0] == Row.Over(8) && q.rows[1] is .DownloadLink && q.rows[2] is .Tiles { .. }
+    assert q.rows[0] == Row.Over(12) && q.rows[1] is .Tiles { .. }
+}
+
+test "the Library strip keeps room for all filters, even at 320 dp, and follows Downloads" {
+    let a = holding(made(1, 5))?
+    for (width, columns) in [(320.0f32, 3u64), (600.0, 6)] {
+        a.fit(width, 530.0, 24.0, 20.0)
+        let across = a.filters_across()
+        let chip = a.chip_wide()
+        assert across == columns && chip >= 48.0 && a.filter_height() >= ROW * (6 / across).to_f32()
+        assert (2.0 * CARD_SIDE + (chip + DENSE) * across.to_f32() + END_KEY - width).abs() < 0.1
+        does(mut a, .Part(.Songs))
+        assert a.top_place() is .Library && a.active_part(a.top_place()) == .Songs
+        let height = a.foot_height(a.top_place())
+        does(mut a, .Part(.Downloads))
+        assert a.top_place() is .Downloads && a.active_part(a.top_place()) == .Downloads
+        assert a.foot_height(a.top_place()) == height && !a.has_more()
+        does(mut a, .Do(.Settings))
+        assert a.top_place() is .Settings
+        does(mut a, .Back)
+        assert a.top_place() is .Downloads
+        does(mut a, .Sort)
+        assert a.sorting && a.active_part(a.top_place()) == .Downloads
+        a.shut_now()
+        does(mut a, .Back)
+        assert a.top_place() is .Library && a.active_part(a.top_place()) == .All
+    }
+}
+
+test "More closes when refreshing Tracks removes its last action" {
+    let a = holding(made(1, 1))?
+    does(mut a, .Part(.Songs))
+    does(mut a, .Fold)
+    later(mut a, 400)
+    assert a.open() && a.has_more()
+    let _ = a.music("[]")?
+    assert !a.has_more() && !a.open() && a.out() == 0.0
 }
 
 test "a part after a spacer or at the start keeps its full target within its row" {

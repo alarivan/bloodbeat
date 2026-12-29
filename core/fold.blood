@@ -58,7 +58,7 @@ pub enum Act {
     FoldAll, OpenAll, Reopen, FoldPicture, OpenPicture, Order
     /// Of a song's sheet: play it from another source, the one at this place among them.
     From(u64)
-    Downloads, Download, CancelDownload, DeleteDownload, RetryDownload, DownloadGroup
+    Download, CancelDownload, DeleteDownload, RetryDownload, DownloadGroup
     ExportM3u
     /// Of the ask about a download: take it out of the saved music, and its audio with it.
     TakeOut
@@ -71,7 +71,7 @@ fn App.acts(a: App) -> Vec<Act> { a.acts_of(a.pages.view_of()[a.pages.len() - 1]
 fn App.acts_of(a: App, p: Page) -> Vec<Act> {
     if !acted(p.place) { return [] }
     // Each episode is played for itself.
-    if p.place is .Cast(_) | .Downloads { return [Act.Back] }
+    if p.place is .Cast(_) { return [Act.Back] }
     let row: Vec<Act> = [Act.Back]
     if a.save_page(p.place) is .Some(save) { row.push(save) }
     row.push(.Shuffle)
@@ -115,17 +115,24 @@ fn App.repeat_act(a: App) -> Act { if a.repeat == .One { .RepeatOne } else { .Re
 
 const MENU_COLUMNS: u64 = 5
 
+fn App.has_more(a: App) -> bool { !a.here().is_empty() }
+
+/// A refresh can remove the last action while More is open.
+fn App.close_empty_menu(mut a: App) {
+    if a.open() && !a.sheeted() && !a.has_more() { a.shut_now() }
+}
+
 fn menu_rows(actions: u64) -> u64 { (actions + MENU_COLUMNS - 1) / MENU_COLUMNS }
 
 /// The height of what is open or would open: the sheet, down to the edge, or the menu.
 fn App.full(a: App) -> f32 {
     if a.sheeted() { return a.sheet_height() }
     let rows = menu_rows(a.here().len())
-    MENU_WORD + MENU + if rows == 0 { 0.0 } else { MENU_WORD + rows.to_f32() * MENU }
+    if rows == 0 { 0.0 } else { MENU_WORD + rows.to_f32() * MENU }
 }
 
 /// How much of it is out now.
-fn App.out(a: App) -> f32 { a.full() * a.fold.at }
+fn App.out(a: App) -> f32 { if a.fold.at == 0.0 { 0.0 } else { a.full() * a.fold.at } }
 
 fn App.open(a: App) -> bool { a.fold.to > 0.0 }
 
@@ -162,6 +169,7 @@ fn App.let_go(mut a: App) {
     a.unfolds.clear()
     a.sorting = false
     a.sleep_menu = .None
+    a.speaker_menu = false
     a.chosen = .None
     a.held = .None
     a.picking = .None
@@ -216,8 +224,8 @@ fn App.zone(a: App, y: f32) -> Option<Zone> {
     let out = a.out()
     if y < edge - nav - out - card { return .None }
     if a.open() { return .Some(.Menu) }
-    // More, the last of the five places. Not from under Android's own bar, where a slide up goes home.
-    if a.nav.at > 0.5 && y >= edge - nav && y < edge && a.thumbward(a.width * 0.2) { return .Some(.More) }
+    // More is at the thumb's end when this page has more actions. Not under Android's own bar.
+    if a.nav.at > 0.5 && y >= edge - nav && y < edge && a.thumbward(a.width * 0.2) && a.has_more() { return .Some(.More) }
     if card == 0.0 { return .None }
     .Some(if y < edge - nav { .Card } else { .Places })
 }

@@ -67,10 +67,14 @@ pub fn App.go_back(mut a: App) -> bool {
         return false
     }
     if s.pages.is_empty() { return false }
-    a.restart(s.part, s.pages.view_of()[0].place.clone())
-    for i in 0..s.pages.len() {
+    // Before Downloads became a Library filter it could be stacked above another page.
+    let from = 0u64
+    for i in 0..s.pages.len() { if s.pages[i].place is .Downloads { from = i } }
+    let root = s.pages.view_of()[from].place
+    if root is .Downloads { a.turn_to(.Downloads) } else { a.restart(s.part, root.clone()) }
+    for i in from..s.pages.len() {
         let stop = s.pages.view_of()[i]
-        if i > 0 {
+        if i > from {
             if stop.shelf is .Some(x) && !a.shelves.contains(x.id) {
                 a.shelves.insert(x.id.clone(), Shelf { id: x.id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() })
             }

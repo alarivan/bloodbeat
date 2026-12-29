@@ -3,9 +3,11 @@ package app.bloodbeat;
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 
 import androidx.annotation.OptIn;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.common.util.Util;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
@@ -16,6 +18,7 @@ import androidx.media3.datasource.DataSourceException;
 import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.FileDescriptorDataSource;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.datasource.HttpUtil;
 import androidx.media3.datasource.ResolvingDataSource;
@@ -26,16 +29,21 @@ import androidx.media3.datasource.cache.ContentMetadata;
 import androidx.media3.datasource.cache.ContentMetadataMutations;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
+import androidx.media3.exoplayer.source.MediaPeriod;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.exoplayer.source.WrappingMediaSource;
+import androidx.media3.exoplayer.upstream.Allocator;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -194,25 +202,85 @@ final class Sound {
         DataSource.Factory cached = () -> new CacheDataSource.Factory().setCache(cache(app))
                 .setUpstreamDataSourceFactory(() -> new Opening(app, order, key, uri))
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).createDataSource();
-        DataSource.Factory localFirst = () -> new ResolvingDataSource(new DefaultDataSource.Factory(app, cached).createDataSource(),
-                new ResolvingDataSource.Resolver() {
-                    private boolean opened;
-                    private File local;
+        DataSource.Factory remote = () -> new ResolvingDataSource(new DefaultDataSource.Factory(app, cached).createDataSource(), spec -> {
+            label(app, order, key);
+            return spec;
+        });
+        if (!order.by().isEmpty()) return new ProgressiveMediaSource.Factory(remote).setLoadErrorHandlingPolicy(policy).createMediaSource(item);
 
-                    @Override public DataSpec resolveDataSpec(DataSpec spec) throws IOException {
-                        // Stay on the chosen file across seeks/ranges; never splice together two sources' bytes.
-                        if (!opened) {
-                            local = order.by().isEmpty() ? Downloads.copy(app, id) : null;
-                            opened = true;
-                            playing.local = local != null;
-                            if (playing.local) Playback.tellSoon();
-                        }
-                        if (local != null) return spec.withUri(Uri.fromFile(local));
-                        label(app, order, key);
-                        return spec;
-                    }
-                });
-        return new ProgressiveMediaSource.Factory(localFirst).setLoadErrorHandlingPolicy(policy).createMediaSource(item);
+        class LocalFirst implements DataSource.Factory {
+            DownloadedCopy opened;
+
+            @Override public DataSource createDataSource() {
+                ParcelFileDescriptor descriptor;
+                try {
+                    descriptor = Downloads.openCopy(app, id);
+                } catch (FileNotFoundException e) {
+                    descriptor = null;
+                }
+                opened = descriptor == null ? null : new DownloadedCopy(descriptor);
+                playing.local = opened != null;
+                if (opened == null) return remote.createDataSource();
+                Playback.tellSoon();
+                return opened;
+            }
+        }
+        LocalFirst localFirst = new LocalFirst();
+        var source = new ProgressiveMediaSource.Factory(localFirst).setLoadErrorHandlingPolicy(policy).createMediaSource(item);
+        return new WrappingMediaSource(source) {
+            private final Map<MediaPeriod, DownloadedCopy> local = new IdentityHashMap<>();
+
+            @Override public MediaPeriod createPeriod(MediaPeriodId id, Allocator allocator, long startPositionUs) {
+                MediaPeriod period = super.createPeriod(id, allocator, startPositionUs);
+                if (localFirst.opened != null) local.put(period, localFirst.opened);
+                localFirst.opened = null;
+                return period;
+            }
+
+            @Override public void releasePeriod(MediaPeriod period) {
+                super.releasePeriod(period);
+                DownloadedCopy copy = local.remove(period);
+                if (copy != null) copy.release();
+            }
+        };
+    }
+
+    /** Keeps the same file through seeks and unlinks; period release only cancels the loader asynchronously. */
+    private static final class DownloadedCopy extends FileDescriptorDataSource {
+        private final ParcelFileDescriptor descriptor;
+        // Only the loader changes inUse; the playback thread reads it under the lock.
+        private boolean inUse, released;
+
+        DownloadedCopy(ParcelFileDescriptor descriptor) {
+            super(descriptor.getFileDescriptor(), 0, descriptor.getStatSize());
+            this.descriptor = descriptor;
+        }
+
+        @Override public long open(DataSpec spec) throws DataSourceException {
+            synchronized (this) {
+                if (released) throw new DataSourceException(PlaybackException.ERROR_CODE_INVALID_STATE);
+                assert !inUse;
+                inUse = true;
+            }
+            return super.open(spec);
+        }
+
+        @Override public void close() throws DataSourceException {
+            if (!inUse) return;
+            try {
+                super.close();
+            } finally {
+                synchronized (this) {
+                    inUse = false;
+                    if (released) Util.closeQuietly(descriptor);
+                }
+            }
+        }
+
+        synchronized void release() {
+            released = true;
+            if (!inUse) Util.closeQuietly(descriptor);
+        }
     }
 
     /** Before the kept sound is read, on the loader's thread: its source is told, and one kept without is fetched anew. */

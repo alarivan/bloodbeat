@@ -28,6 +28,7 @@ struct Offline {
     jobs: Vec<DownloadJob> = []
     copies: Vec<str> = []
     error: str = ""
+    removal: u64 = 0
 }
 
 @derive(std.Json)
@@ -44,6 +45,15 @@ struct DownloadRequest {
     name: str = ""
     songs: Vec<bloodbeat.sources.Song> = []
     missing: u64 = 0
+    ticket: u64 = 0
+    keys: Vec<str> = []
+}
+
+enum AfterDownload { None, Song(str), Album(str), List(str), Playlist(u64) }
+
+struct DownloadRemoval {
+    keys: Vec<str>
+    after: AfterDownload
 }
 
 pub fn App.downloads(mut a: App, text: str) -> bool {
@@ -76,10 +86,15 @@ pub fn App.downloads(mut a: App, text: str) -> bool {
         a.job_ids = move ids
     }
     let old_transfer = a.job_at.lookup(a.transfer.key)
-    if !next.error.is_empty() && next.error != a.offline.error {
-        // A download that could not be deleted stays: its going may still be said.
-        a.taking.clear()
-        a.say(.Some(Undo { says: next.error.clone(), until: a.clock + SAID_NS }))
+    let removal: Option<DownloadRemoval> = if next.removal != 0 { a.removing_downloads.remove(next.removal) } else { .None }
+    if !next.error.is_empty() && (next.error != a.offline.error || removal.is_some()) {
+        if removal is .Some(r) {
+            for key in r.keys { let _ = a.taking.remove(key) }
+        } else {
+            let waiting = a.removing_downloads.values_view()
+            a.taking.retain({ key => waiting.any({ r => r.keys.contains(key) }) })
+        }
+        a.failed_song("", next.error)
     } else if next.error.is_empty() {
         // One that went with what was taken out of the saved music says nothing more: the ask already said it.
         let lost = 0u64
@@ -90,7 +105,7 @@ pub fn App.downloads(mut a: App, text: str) -> bool {
             lost += 1
             if a.taking.remove(key) { quiet += 1 }
         }
-        if lost > quiet { a.say(.Some(Undo { says: "Download removed", note: true, until: a.clock + SAID_NS })) }
+        if lost > quiet && next.removal == 0 { a.say(.Some(Undo { says: "Download removed", note: true, until: a.clock + SAID_NS })) }
     }
     a.job_at.clear()
     a.off_marks.clear()
@@ -115,6 +130,11 @@ pub fn App.downloads(mut a: App, text: str) -> bool {
         }
     }
     a.offline = move next
+    if a.offline.removal != 0 && a.offline.error.is_empty() {
+        let ticket = a.offline.removal
+        if removal is .Some(r) { a.download_removed(r, ticket) }
+        else { a.wishes.push(download_ticket("commit", ticket)) }
+    }
     // What was written down has been read whole before this: a download come unsaved is saved here now.
     if a.recalled && a.kept_read && a.offline.error.is_empty() { a.reconcile_saved() }
     if shifted || relayout {
@@ -163,13 +183,10 @@ fn App.download_cover(a: App, j: DownloadJob) -> view str from { a } {
     ""
 }
 
-/// A notification opens Downloads from Library, even before the saved screen can be restored.
+/// A notification opens Library's Downloads filter, even before the saved screen can be restored.
 pub fn App.open_downloads(mut a: App) {
     a.stay()
-    if a.pages.len() == 2 && a.pages[0].place is .Library && a.part == .All && a.top_place() is .Downloads { a.shut_now() } else {
-        a.turn_to(.All)
-        a.go(.Downloads)
-    }
+    if a.pages.len() == 1 && a.top_place() is .Downloads { a.shut_now() } else { a.turn_to(.Downloads) }
     a.put_away(false)
     a.aim()
 }
@@ -253,6 +270,66 @@ fn App.page_download_ops(a: App, p: Page) -> Vec<Act> {
 
 fn App.download_request(mut a: App, request: DownloadRequest) { a.wishes.push(.Download(std.json.encode(request))) }
 
+fn download_ticket(op: str, ticket: u64) -> Wish { .Download(std.json.encode(DownloadRequest { op: op.clone(), ticket })) }
+
+fn App.commit_downloads(mut a: App) {
+    if a.undo is .Some(u) && u.download != 0 { a.wishes.push(download_ticket("commit", u.download)) }
+    for u in a.under { if u.download != 0 { a.wishes.push(download_ticket("commit", u.download)) } }
+}
+
+fn App.download_asked(mut a: App, key: str) {
+    if a.taking.contains(key) { return }
+    let .Some(k) = a.job_at.lookup(key) else { return }
+    if !a.offline.jobs[k].removable() { return }
+    a.rise()
+    a.asking = .Some(Asking.Download(key.clone()))
+}
+
+fn App.unsave_download(mut a: App, item: ToSave) {
+    let keys = a.audio_keys(item)
+    keys.retain({ key => a.job_at.contains(key) })
+    if keys.is_empty() {
+        if a.is_saved(item) { a.save(item) }
+        return
+    }
+    let after = match item {
+        // The first download belongs to a saved copy of this song and has a stable ID, even if a phone scan
+        // moves the track indices or replaces the phone copy the confirmation was opened on.
+        .Song(_) => AfterDownload.Song(keys[0][5..keys[0].len()].clone()),
+        .Album(id) => AfterDownload.Album(id.clone()),
+        .List(id) => AfterDownload.List(id.clone()),
+        .Artist(_) => return
+    }
+    a.remove_downloads(move keys, after)
+}
+
+fn App.remove_downloads(mut a: App, move keys: Vec<str>, after: AfterDownload) {
+    if keys.any({ key => a.taking.contains(key) }) { return }
+    let ticket = std.num.max(a.last_download_removal + 1, a.clock)
+    a.last_download_removal = ticket
+    for key in keys { let _ = a.taking.insert(key.clone()) }
+    a.removing_downloads.insert(ticket, DownloadRemoval { keys: keys.clone(), after: after.clone() })
+    a.download_request(DownloadRequest { op: "remove", ticket, keys: move keys })
+}
+
+fn App.download_removed(mut a: App, r: DownloadRemoval, ticket: u64) {
+    let item: Option<ToSave> = match r.after {
+        .Song(id) => if a.places.lookup(id) is .Some(i) { .Some(ToSave.Song(i)) } else { .None },
+        .Album(id) => .Some(ToSave.Album(id.clone())),
+        .List(id) => .Some(ToSave.List(id.clone())),
+        _ => .None
+    }
+    let mix: Option<u64> = if r.keys.len() == 1 && r.keys[0].starts_with("mix:") { try { .Some(std.num.parse_u64(r.keys[0][4..r.keys[0].len()])?) } catch { std.Overflow { .. } | std.Malformed { .. } => .None } } else { .None }
+    if r.after is .Playlist(id) && a.list_at(id).is_some() { a.delete_list(id) }
+    else if item is .Some(x) && a.is_saved(x) { a.save(x) }
+    else { a.say(.Some(Undo { says: "Download removed", takes: true, until: a.clock + UNDO_NS })) }
+    if std.mem.replace<Option<Undo>>(mut a.undo, .None) is .Some(u) {
+        u.download = ticket
+        u.download_mix = mix
+        a.undo = .Some(move u)
+    }
+}
+
 /// Downloading marks what is downloaded saved: no download stands on what is not. True when something was saved.
 fn App.mark_saved(mut a: App, key: str, name: str, songs: [bloodbeat.sources.Song]) -> bool {
     let held = false
@@ -314,7 +391,7 @@ fn App.reconcile_saved(mut a: App) {
 }
 
 fn download_verb(act: Act) -> str {
-    match act { .Download => "add", .CancelDownload => "cancel", .DeleteDownload => "delete", _ => "retry" }
+    match act { .Download => "add", .CancelDownload => "cancel", _ => "retry" }
 }
 
 fn App.download_input(mut a: App, id: u64, control: Option<Act>) {
@@ -326,7 +403,9 @@ fn App.download_input(mut a: App, id: u64, control: Option<Act>) {
         if control is .Some(act) {
             if j.main_op() != .Some(act) && !(act == .DeleteDownload && j.removable()) { return }
             if list || a.download_key(a.top_place()) == j.key {
-                a.download_request(DownloadRequest { op: download_verb(act), key: j.key.clone() })
+                let key = j.key.clone()
+                if act == .DeleteDownload { a.download_asked(key) }
+                else { a.download_request(DownloadRequest { op: download_verb(act), key: move key }) }
             }
         } else if list {
             let key = j.key.clone()
@@ -351,6 +430,7 @@ fn App.download_action(mut a: App, act: Act) {
     }
     let key = if song == GONE { a.download_key(p.place) } else { "song:${a.tracks[song].id}" }
     if key.is_empty() { return }
+    if act == .DeleteDownload { return a.download_asked(key) }
     let request = DownloadRequest { op: download_verb(act), key: key.clone() }
     if act == .Download {
         if song == GONE && p.loading_download { return }
@@ -371,7 +451,7 @@ fn App.download_action(mut a: App, act: Act) {
     }
     if act == .Download {
         // A card of what the saved music was cannot be taken back over a download begun since.
-        a.forget({ u => u.saved is .Some(_) || u.lists is .Some(_) })
+        a.forget({ u => u.saved is .Some(_) || u.lists is .Some(_) || u.download != 0 })
         a.save_downloaded(request.key, request.name, request.songs.view_of())
     }
     a.shut()

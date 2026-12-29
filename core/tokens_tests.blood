@@ -9,6 +9,7 @@ test "the signs' stroke and places are one place and say what they mean" {
 
 test "the measures keep their word: one padding, sheets that end with it, a row tall as its cover" {
     assert GAP == SIDES && SHEET_END == GAP && TYPED == KEY + 2.0 * GAP
+    assert THUMB_INSET == 20.0 && PLAYER_EDGE + (PLAYER_BTN - PLAYER_ICON) / 2.0 == THUMB_INSET
     assert SHEET_TOP == 2.0 + SHEET_HEAD + 2.0
     assert LROW == LCOVER + ROW - COVER && FILTERS == BOX + 2.0 * GAP
 }

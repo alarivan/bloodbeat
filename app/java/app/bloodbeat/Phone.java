@@ -54,12 +54,19 @@ final class Phone {
     }
 
     private static void replaceView(BloodView next) {
+        BloodView before = view;
         synchronized (lyrics) {
             view = next;
             for (var asked : lyrics.values()) asked.cancel(false);
             lyrics.clear();
         }
+        if (before != null && before != next) {
+            Context context = app;
+            Kept.thread.execute(() -> Downloads.of(context).screenGone(before));
+        }
     }
+
+    static boolean shows(BloodView screen) { return screen != null && view == screen; }
 
     static boolean screenless() {
         return view == null;
@@ -167,7 +174,8 @@ final class Phone {
 
     static void download(byte[] request) {
         Context context = app;
-        Kept.thread.execute(() -> Downloads.of(context).request(request));
+        BloodView screen = view;
+        Kept.thread.execute(() -> Downloads.of(context).request(request, screen));
     }
 
     static void find(long n, byte[] question, boolean words) {

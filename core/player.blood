@@ -206,8 +206,8 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
     let saves = a.saves_playing()
     let lead = (SMALL_ART + GAP) * small
     let buttons: f32 = if saves is .Some(_) { 2.0 * PLAYER_BTN } else { PLAYER_BTN }
-    let wide = std.num.max<f32>(a.player_width() - SIDES - lead - buttons, 0.0)
-    v.row("names", ui.Box { h: .Fixed(NAMES), align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0) }) { mut v =>
+    let wide = std.num.max<f32>(a.player_width() - SIDES - PLAYER_EDGE - lead - buttons, 0.0)
+    v.row("names", ui.Box { h: .Fixed(NAMES), align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, PLAYER_EDGE, 0.0) }) { mut v =>
         for part in 0..4 {
             match a.nth(part, 4) {
                 0 => if small > 0.0 {
@@ -239,16 +239,14 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
                         }
                     }
                 }
-                // The last of them stands at the screen's edge.
                 2 => {
                     let sign: Sign = if cast { .Bin } else { .AddTo }
                     let size: f32 = if cast { ICON_ROW + 2.0 } else { PLAYER_ICON }
-                    let nudge = if saves is .Some(_) { 0.0 } else { edge_nudge(sign, size, PLAYER_BTN, !a.kept.left) }
-                    nudged(mut v, "keep", sign, PLAYER_BTN, PLAYER_BTN, size, WHITE, nudge, if cast { .EraseNow } else { .Keep }, if cast { "Delete ${t.title}" } else { "Add to list" }, look)
+                    sign_button(mut v, "keep", sign, PLAYER_BTN, PLAYER_BTN, size, WHITE, if cast { .EraseNow } else { .Keep }, if cast { "Delete ${t.title}" } else { "Add to list" }, look)
                 }
                 _ => if saves is .Some(saved) {
                     let sign: Sign = if saved { .Saved } else { .Plus }
-                    nudged(mut v, "save", sign, PLAYER_BTN, PLAYER_BTN, PLAYER_ICON, WHITE, edge_nudge(sign, PLAYER_ICON, PLAYER_BTN, !a.kept.left), .SavePlaying, if saved { "Saved" } else { "Save" }, look)
+                    sign_button(mut v, "save", sign, PLAYER_BTN, PLAYER_BTN, PLAYER_ICON, WHITE, .SavePlaying, if saved { "Saved" } else { "Save" }, look)
                 }
             }
         }
@@ -302,10 +300,12 @@ fn next_row(a: App, mut v: ui.View<Msg>, open: f32, look: Look) {
     fold_row(a, mut v, "Up next", .Queue, says, open, true, .Queue, look)
 }
 
-/// The switch reaches to the edge; its ink is inset on both sides.
-fn App.lyrics_thumb(a: App) -> ui.Rect {
-    let wide = SW_W + 2.0 * SIDES
-    ui.Rect.new(if a.kept.left { 0.0 } else { a.width - wide }, 0.0, wide, LYRICS_ROW)
+/// The switch's target reaches the edge; its bed keeps the thumb inset.
+fn App.lyrics_thumb(a: App) -> (ui.Rect, f32) {
+    let wide = SW_W + SIDES + THUMB_INSET
+    let left = a.kept.left
+    let x = if left { 0.0 } else { a.width - wide }
+    (ui.Rect.new(x, 0.0, wide, LYRICS_ROW), x + if left { THUMB_INSET } else { SIDES })
 }
 
 /// A row of the player that opens; its arrow points where it will go. `open`: how far it is.
@@ -314,21 +314,23 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
     let tall = if lyrics { LYRICS_ROW } else { FOLD_ROW }
     let mark = tall - 2.0
     let toggle = lyrics && !a.kept.all_lyrics
-    let thumb = if toggle { a.lyrics_thumb() } else { ui.Rect.zero() }
+    let (thumb, switch_x) = if toggle { a.lyrics_thumb() } else { (ui.Rect.zero(), 0.0f32) }
+    let edge = THUMB_INSET - ink_in(.Down) * ICON_ROW / 24.0
+    let end = if toggle { thumb.w } else { edge }
     let enabled = lyrics && a.words_on()
     let shown = if lyrics { a.top_place() is .Words } else { a.unfold.to.queue > 0.0 }
     let ground = v.style(ui.Style { bg: fill(look.ink.fold) })
     let color = if on || toggle { WHITE } else { look.ink.faint }
     v.stack(name, ui.Box { h: .Fixed(tall) }) { mut v =>
         v.rect("bed", ui.Box { h: .Fixed(if open > 0.0 { tall } else { mark }), style: ground })
-        v.row("mark", ui.Box { h: .Fixed(mark), gap: PAD + 2.0, align: .Center, pad: a.sided(SIDES, 0.0, if toggle { thumb.w } else { SIDES }, 0.0), style: press_mark(mut v) }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(mark), gap: PAD + 2.0, align: .Center, pad: a.sided(SIDES, 0.0, end, 0.0), style: press_mark(mut v) }) { mut v =>
             // In the left hand the arrow leads the row.
             if a.kept.left { if on { arrow_in(mut v, open, ICON_ROW, WHITE) } else { v.spacer("arrow", .Fixed(ICON_ROW), .Fixed(1.0)) } }
             sign_in(mut v, sign, ICON_ROW, color)
             let font = ui.Font.sized(T_NAME, ui.FACE_SEMIBOLD)
             let word = v.measure_text(name, font) + 1.0
             line(mut v, "name", name, word, L_NAME, color, T_NAME, ui.FACE_SEMIBOLD)
-            let room = std.num.max<f32>(a.width - SIDES - (if toggle { thumb.w } else { SIDES }) - 2.0 * ICON_ROW - 3.0 * (PAD + 2.0) - word, 0.0)
+            let room = std.num.max<f32>(a.width - SIDES - end - 2.0 * ICON_ROW - 3.0 * (PAD + 2.0) - word, 0.0)
             if msg == .Queue && a.order.is_some() { room = std.num.max<f32>(room - shuffled_mark(mut v, look) - PAD - 2.0, 0.0) }
             line(mut v, "says", says, room, L_NAME, look.ink.soft, T_NAME, ui.FACE_REGULAR)
             v.spacer("between", .Fill, .Fixed(1.0))
@@ -336,7 +338,7 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
         }
         v.decorative()
         if toggle {
-            v.row("thumb", ui.Box { h: .Fixed(mark), align: .Center, pad: ui.Insets { left: thumb.x + SIDES, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.row("thumb", ui.Box { h: .Fixed(mark), align: .Center, pad: ui.Insets { left: switch_x, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 setting_switch(mut v, enabled, look)
             }
             v.decorative()
@@ -420,22 +422,18 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
             // On a very narrow screen the buttons stand closer.
             let timer = 88.0
             let ends = if one { 3.0 * PLAYER_BTN + timer } else { 0.0 }
-            let w = std.num.min<f32>((a.player_width() - PLAY_W - ends) / 4.0, 60.0)
-            // What is at an end is seen `GAP` from the screen's edge.
-            let (close, shuffle, repeat) = (
-                edge_nudge(.Down, PLAYER_ICON, PLAYER_BTN, a.kept.left),
-                if one { 0.0 } else { edge_nudge(.Shuffle, PLAYER_ICON, w, a.kept.left) },
-                if one { 0.0 } else { edge_nudge(.Repeat, PLAYER_ICON, w, !a.kept.left) },
-            )
-            v.row("keys", ui.Box { h: .Fixed(h), align: .Center, justify: .SpaceBetween }) { mut v =>
+            let room = a.player_width() - 2.0 * PLAYER_EDGE
+            let w = std.num.min<f32>((room - PLAY_W - ends) / 4.0, 60.0)
+            let pad = ui.Insets.xy(PLAYER_EDGE, 0.0)
+            v.row("keys", ui.Box { h: .Fixed(h), align: .Center, justify: .SpaceBetween, pad }) { mut v =>
                 // The ends change sides with the hand; previous and next are ways, and keep theirs.
                 let order: Vec<u64> = if a.kept.left { [8u64, 7, 6, 5, 2, 3, 4, 1, 0] } else { [0u64, 1, 2, 3, 4, 5, 6, 7, 8] }
                 for slot in order {
                     match slot {
-                        0 => if one { nudged(mut v, "close", .Down, PLAYER_BTN, h, PLAYER_ICON, WHITE, close, .Close, "Close the player", look) }
+                        0 => if one { sign_button(mut v, "close", .Down, PLAYER_BTN, h, PLAYER_ICON, WHITE, .Close, "Close the player", look) }
                         1 => if cast { v.spacer("shuffle", .Fixed(w), .Fixed(1.0)) } else {
                             let on = a.order is .Some(_)
-                            switched(mut v, "shuffle", .Shuffle, on, w, h, shuffle, .Do(.Mix), if on { "Shuffle, on" } else { "Shuffle, off" }, look)
+                            switched(mut v, "shuffle", .Shuffle, on, w, h, .Do(.Mix), if on { "Shuffle, on" } else { "Shuffle, off" }, look)
                         }
                         2 => sign_button(mut v, "previous", .Previous, w, h, PLAYER_ICON, WHITE, .Previous, "Previous", look)
                         3 => {
@@ -449,7 +447,7 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
                                 .All => (.Repeat, "Repeat, all")
                                 .One => (.RepeatOne, "Repeat, one")
                             }
-                            switched(mut v, "repeat", sign, a.repeat != .Off, w, h, repeat, .Do(.Repeat), name, look)
+                            switched(mut v, "repeat", sign, a.repeat != .Off, w, h, .Do(.Repeat), name, look)
                         }
                         6 => if one { sign_button(mut v, "speakers", .Speaker, PLAYER_BTN, h, ICON_ROW + 2.0, WHITE, .Speaker, "Speakers", look) }
                         7 => if one { sleep_button(a, mut v, timer, h, look) }
@@ -458,11 +456,11 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
                 }
             }
             if one { return }
-            v.row("last", ui.Box { h: .Fixed(LAST_ROW), align: .Center, justify: .SpaceBetween }) { mut v =>
-                let speakers = std.num.clamp<f32>(a.player_width() - 2.0 * PLAYER_BTN - timer, PLAYER_BTN, 120.0)
+            v.row("last", ui.Box { h: .Fixed(LAST_ROW), align: .Center, justify: .SpaceBetween, pad }) { mut v =>
+                let speakers = std.num.clamp<f32>(room - 2.0 * PLAYER_BTN - timer, PLAYER_BTN, 120.0)
                 for k in 0..4 {
                     match a.nth(k, 4) {
-                        0 => nudged(mut v, "close", .Down, PLAYER_BTN, PLAYER_BTN, PLAYER_ICON, WHITE, close, .Close, "Close the player", look)
+                        0 => sign_button(mut v, "close", .Down, PLAYER_BTN, LAST_ROW, PLAYER_ICON, WHITE, .Close, "Close the player", look)
                         1 => if speakers < 80.0 {
                             sign_button(mut v, "speakers", .Speaker, speakers, LAST_ROW, ICON_ROW, WHITE, .Speaker, "Speakers", look)
                         } else {
@@ -533,6 +531,13 @@ fn App.scroll_sleep(mut a: App, dy: f32) -> bool {
     moved
 }
 
+fn speaker_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
+    sheet_head(a, mut v, "Speakers", "", "", look) { mut v => sign_in(mut v, .Speaker, CARD_ICON, look.ink.soft) }
+    sheet_row(mut v, a.kept.left, "output", "Choose audio output", "", a.width, .ChooseOutput, false, look) { mut v =>
+        sign_in(mut v, .Speaker, ICON_ROW, WHITE)
+    }
+}
+
 fn sleep_sheet(a: App, mut v: ui.View<Msg>, list: ui.VList, look: Look) {
     let status = match a.sleep { .Off => "Counts while paused", .End => SLEEP_END_LABEL, .Timed(ms) => sleep_left(ms) }
     sheet_head(a, mut v, "Sleep timer", status, "", look) { mut v => sign_in(mut v, .Clock, CARD_ICON, look.ink.soft) }
@@ -556,17 +561,17 @@ fn more_button(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
     let .Some(i) = a.playing else { return }
     // An episode's bin stands beside its name, and a song may lead nowhere.
     if a.leads(i).is_empty() { return v.spacer("more", .Fixed(PLAYER_BTN), .Fixed(1.0)) }
-    nudged(mut v, "more", .Dots, PLAYER_BTN, h, ICON_ROW, WHITE, edge_nudge(.Dots, ICON_ROW, PLAYER_BTN, !a.kept.left), .Fold, "Options for ${a.tracks.view_of()[i].title}", look)
+    sign_button(mut v, "more", .Dots, PLAYER_BTN, h, ICON_ROW, WHITE, .Fold, "Options for ${a.tracks.view_of()[i].title}", look)
 }
 
 /// A button of the player that is on or off; on, it stays white with a line in the colour of what plays under it.
-fn switched(mut v: ui.View<Msg>, key: str, sign: Sign, on: bool, w: f32, h: f32, nudge: f32, msg: Msg, name: str, look: Look) {
+fn switched(mut v: ui.View<Msg>, key: str, sign: Sign, on: bool, w: f32, h: f32, msg: Msg, name: str, look: Look) {
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         if on {
             let lit = v.style(ui.Style { bg: fill(look.ink.lit) })
-            v.col("on", ui.Box { pad: ui.Insets { left: (w - 18.0) / 2.0 + nudge, top: h / 2.0 + PLAYER_ICON / 2.0 + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(18.0), h: .Fixed(3.0), style: lit }) }
+            v.col("on", ui.Box { pad: ui.Insets { left: (w - ICON_ROW) / 2.0, top: h / 2.0 + PLAYER_ICON / 2.0 + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(ICON_ROW), h: .Fixed(3.0), style: lit }) }
         }
-        nudged(mut v, "button", sign, w, h, PLAYER_ICON, WHITE, nudge, msg, name, look)
+        sign_button(mut v, "button", sign, w, h, PLAYER_ICON, WHITE, msg, name, look)
         if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
     }
 }
@@ -668,9 +673,8 @@ fn video_player(a: App, mut v: ui.View<Msg>, look: Look) {
                             nudged(mut v, "play", if a.paused { .Play } else { .Pause }, PLAY_W, LOW_KEYS, PLAY_H - 12.0, WHITE, 0.0, .Pause, if a.paused { "Play" } else { "Pause" }, look, true)
                             nudged(mut v, "next", .Next, PLAYER_BTN, LOW_KEYS, PLAYER_ICON, next, 0.0, .Next, "Next", look, true)
                         }
-                        v.row("exit", ui.Box { h: .Fixed(LOW_KEYS), justify: a.near() }) { mut v =>
-                            let nudge = edge_nudge(.Down, PLAYER_ICON, PLAYER_BTN, a.kept.left)
-                            nudged(mut v, "close", .Down, PLAYER_BTN, LOW_KEYS, PLAYER_ICON, WHITE, nudge, .Close, "Close the player", look, true)
+                        v.row("exit", ui.Box { h: .Fixed(LOW_KEYS), justify: a.near(), pad: ui.Insets.xy(PLAYER_EDGE, 0.0) }) { mut v =>
+                            nudged(mut v, "close", .Down, PLAYER_BTN, LOW_KEYS, PLAYER_ICON, WHITE, 0.0, .Close, "Close the player", look, true)
                         }
                     }
                 }

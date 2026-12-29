@@ -47,7 +47,7 @@ pub enum Msg {
     /// One of Recent, by its place in what is written down: a tap on its row, and its cross.
     Recent(u64)
     Unrecent(u64)
-    /// More, or the three dots in the player: what it opens, and shuts again.
+    /// More where a page has extra actions, or the three dots in the player.
     Fold
     /// The arrow by what plays: the places go away, or come back.
     Away
@@ -96,8 +96,8 @@ pub enum Msg {
     Erase(u64)
     /// The bin of the episode that plays.
     EraseNow
-    /// Where the sound comes out: Android's own choice of speakers.
     Speaker
+    ChooseOutput
     SleepMenu
     Sleep(SleepTimer)
     /// A video episode heard only, or watched again.
@@ -255,12 +255,14 @@ struct Naming {
     songs: Vec<u64>
 }
 
-/// What taking something out of the saved music asks about first: its download.
+/// A removal that asks about downloaded audio before it goes.
 enum Asking {
     /// The saved thing to take out.
     Saved(ToSave)
     /// The playlist to delete.
     Playlist(u64)
+    /// The download to remove without unsaving its item.
+    Download(str)
 }
 
 /// The last thing done: what it says, and what was before.
@@ -281,6 +283,9 @@ struct Undo {
     queue: Option<Before> = .None
     /// The episode on its way to be deleted.
     erased: Option<str> = .None
+    /// The phone's batch of removed downloads, if any.
+    download: u64 = 0
+    download_mix: Option<u64> = .None
     /// What was taken off Home.
     home: Option<Late> = .None
     /// Of a song that would not play: it, and another way to it that the card offers.
@@ -424,6 +429,7 @@ pub struct App {
     ended: bool = false
     sleep: SleepTimer = .Off
     sleep_menu: Option<ui.VList> = .None
+    speaker_menu: bool = false
     /// Counts the queues that took another's place: what `App.queue_matches` found no longer holds then. Songs put into
     /// the queue or taken out show in its length.
     renewed: u64 = 1
@@ -507,6 +513,8 @@ pub struct App {
     asking: Option<Asking> = .None
     /// Downloads whose deletion is part of taking something out of the saved music: their going says nothing more.
     taking: Set<str> = Set.new()
+    removing_downloads: Map<u64, DownloadRemoval> = Map.new()
+    last_download_removal: u64 = 0
     /// The playlist whose row said a song is already there; the next press adds it.
     warned: Option<u64> = .None
     naming: Option<Naming> = .None
@@ -578,9 +586,9 @@ pub fn App.fit(mut a: App, width: f32, height: f32, top: f32, bottom: f32) {
     a.top = top
     a.bottom = bottom
     if width <= height { a.video_controls = false }
-    if a.sleep_menu is .Some(_) {
-        if a.landscape_video() { a.shut_now() } else { a.layout_sleep() }
-    }
+    if (a.speaker_menu || a.sleep_menu.is_some()) && a.landscape_video() {
+        a.shut_now()
+    } else if a.sleep_menu.is_some() { a.layout_sleep() }
     // The keyboard covers the page; it need not move.
     if a.naming is .Some(_) && !first { return }
     a.lay()
@@ -591,7 +599,7 @@ pub fn App.fit(mut a: App, width: f32, height: f32, top: f32, bottom: f32) {
 }
 
 /// Whether going back stays in the app.
-pub fn App.deep(a: App) -> bool { a.pages.len() > 1 || a.open() || a.part is .Lists | .Albums | .Artists | .Podcasts }
+pub fn App.deep(a: App) -> bool { a.pages.len() > 1 || a.open() || a.active_part(a.top_place()) != .All }
 
 /// The field a name is typed in.
 pub fn field_id() -> ui.Id { ui.key("page").child("naming").child("name") }
@@ -1174,6 +1182,7 @@ fn App.say(mut a: App, move undo: Option<Undo>) {
         // The phone times each file's deletion from when it was asked: asked again, none is deleted while the card stands.
         for u in a.under { if u.erased is .Some(id) { a.wishes.push(.Erase(id.clone())) } }
     } else {
+        a.commit_downloads()
         a.under.clear()
     }
     a.undo = move undo
@@ -1189,8 +1198,10 @@ fn App.say(mut a: App, move undo: Option<Undo>) {
 
 /// What can no longer be taken back leaves the card; what else is on it stays.
 fn App.forget(mut a: App, gone: (Undo) -> bool) {
+    for u in a.under { if u.download != 0 && gone(u) { a.wishes.push(download_ticket("commit", u.download)) } }
     a.under.retain({ u => !gone(u) })
     if a.undo is .Some(u) && gone(u) {
+        if u.download != 0 { a.wishes.push(download_ticket("commit", u.download)) }
         let until = u.until
         a.undo = try {
             let next = a.under.pop()?
@@ -1315,7 +1326,6 @@ fn App.act(mut a: App, act: Act) {
         .New => a.begin([])
         .Album => a.to_album()
         .From(k) => a.play_from(k)
-        .Downloads => if a.top_place() is .Downloads { a.shut() } else { a.go(.Downloads) }
         .Download | .CancelDownload | .DeleteDownload | .RetryDownload | .DownloadGroup => a.download_action(act)
         // The menu stays, so that a second tap undoes the first.
         .FoldAll | .OpenAll | .Reopen | .FoldPicture | .OpenPicture => a.fold_all()
@@ -1430,16 +1440,15 @@ fn App.act(mut a: App, act: Act) {
     }
 }
 
-/// Delete the playlist `id`, and with it a download it has.
+/// Delete the playlist after confirming and staging any audio it has.
 fn App.delete_list(mut a: App, id: u64) {
     let .Some(at) = a.list_at(id) else { return }
-    if a.job_at.contains("mix:$id") { let _ = a.taking.insert("mix:$id"); a.download_request(DownloadRequest { op: "delete", key: "mix:$id" }) }
+    let here = a.top_place() == Place.List(id)
     // Its page is laid for the last time while there is a list to lay it from.
     a.rolled()
     a.took("Deleted ${a.kept.lists[at].name}", "Playlist deleted", .Some(a.kept.lists.clone()))
     a.kept.lists = [l.clone() for l in a.kept.lists if l.id != id]
-    a.shut_now()
-    a.leave()
+    if here { a.shut_now(); a.leave() }
     a.wishes.push(.Keep)
     a.lay()
 }
@@ -1449,13 +1458,12 @@ fn App.take_out(mut a: App) {
     let .Some(ask) = std.mem.replace<Option<Asking>>(mut a.asking, .None) else { return }
     a.shut_now()
     match ask {
-        .Saved(item) => {
-            for key in a.audio_keys(item) {
-                if a.job_at.contains(key) { let _ = a.taking.insert(key.clone()); a.download_request(DownloadRequest { op: "delete", key: key.clone() }) }
-            }
-            a.save(item)
+        .Saved(item) => a.unsave_download(item)
+        .Playlist(id) => {
+            let key = "mix:$id"
+            if a.job_at.contains(key) { a.remove_downloads([key], .Playlist(id)) } else { a.delete_list(id) }
         }
-        .Playlist(id) => a.delete_list(id)
+        .Download(key) => if a.job_at.contains(key) { a.remove_downloads([key.clone()], .None) }
     }
 }
 
@@ -1511,8 +1519,10 @@ fn App.named(mut a: App) {
         a.kept.lists = [Playlist { id, name: name.clone(), songs: [], added: a.today }]
         for l in before { a.kept.lists.push(l.clone()) }
         if n.songs.is_empty() {
-            // An older way back would take the new playlist with it.
-            a.forget({ u => u.lists is .Some(_) })
+            // An older playlist snapshot would take the new one with it. Nor can a deleted playlist's
+            // detached download be restored without its playlist.
+            let lists = [l.id for l in a.kept.lists]
+            a.forget({ u => u.lists.is_some() || (u.download_mix is .Some(id) && !lists.contains(id)) })
             a.go(.List(id))
         } else {
             a.add_to(0, n.songs)
@@ -1539,6 +1549,7 @@ fn App.take_back(mut a: App) {
 }
 
 fn App.reverse(mut a: App, u: Undo) {
+    if u.download != 0 { a.wishes.push(download_ticket("restore", u.download)) }
     if u.lists is .Some(lists) {
         // What is held or picked from may not be there afterwards.
         a.shut_now()
@@ -1665,10 +1676,17 @@ impl ui.App<Msg> for App {
                     _ => a.picking = .Some(move p)
                 }
             }
-            .Fold => if a.open() { a.shut() } else if !(of_song(a.top_place()) && a.sheet_acts().is_empty()) { a.moved_on(); a.fold.go(1.0, a.clock) }
+            .Fold => {
+                let player = of_song(a.top_place())
+                if a.open() { a.shut() }
+                else if (player && !a.sheet_acts().is_empty()) || (!player && a.has_more()) {
+                    a.shut_now()
+                    a.rise()
+                }
+            }
             .Away => { a.shut(); a.put_away(a.nav.to > 0.5) }
             .Shut => if a.open() { a.shut() }
-            .Part(part) => a.turn_to(if a.top_place() is .Library && a.part == part && part != .Songs { .All } else { part })
+            .Part(part) => a.turn_to(if a.active_part(a.top_place()) == part { .All } else { part })
             .Sort => if a.open() { a.shut() } else { a.moved_on(); a.sorting = true; a.fold.go(1.0, a.clock) }
             .Sorted(order) => { a.kept.order = order; a.wishes.push(.Keep); a.shut(); a.see_played(); a.lay(); a.to_top() }
             .Covers(covers) => { a.kept.covers = covers; a.wishes.push(.Keep); a.shut(); a.lay(); a.to_top() }
@@ -1711,8 +1729,17 @@ impl ui.App<Msg> for App {
                 a.picking = .Some(a.picks([i]))
                 a.rise()
             }
-            .Speaker => a.wishes.push(.Speaker)
+            .Speaker => if a.open() { a.shut() } else if a.playing.is_some() && !a.landscape_video() {
+                a.shut_now()
+                a.speaker_menu = true
+                a.rise()
+            }
+            .ChooseOutput => if a.open() && a.speaker_menu {
+                a.shut_now()
+                a.wishes.push(.Speaker)
+            }
             .SleepMenu => if a.open() { a.shut() } else if a.playing.is_some() && !a.landscape_video() {
+                a.shut_now()
                 a.layout_sleep()
                 a.rise()
             }

@@ -26,9 +26,9 @@ fn ink_in(sign: Sign) -> f32 {
 }
 
 /// How far `sign`, `size` a side, is moved from the middle of a box `w` wide at the screen's edge so that its ink stands
-/// `GAP` from that edge: toward the right edge if `right`, else toward the left.
+/// `THUMB_INSET` from that edge. The position mirrors with the hand.
 fn edge_nudge(sign: Sign, size: f32, w: f32, right: bool) -> f32 {
-    let n = (w - size) / 2.0 + ink_in(sign) * size / 24.0 - GAP
+    let n = (w - size) / 2.0 + ink_in(sign) * size / 24.0 - THUMB_INSET
     if right { n } else { 0.0 - n }
 }
 

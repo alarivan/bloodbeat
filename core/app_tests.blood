@@ -74,7 +74,7 @@ test "Library without music says so, with a button for a folder and one for a ne
     a.fit(412.0, 900.0, 40.0, 20.0)
     a.folder_is("", false)
     does(mut a, .Part(.All))
-    assert a.pages.len() == 1 && a.pages[0].rows == [Row.DownloadLink, Row.Says, Row.Press, Row.Make] && a.wanted().is_empty() && !a.deep()
+    assert a.pages.len() == 1 && a.pages[0].rows == [Row.Says, Row.Press, Row.Make] && a.wanted().is_empty() && !a.deep()
 }
 
 test "only the rows near the view are laid out, and the ends of the list stop it" {
@@ -111,7 +111,9 @@ test "the player moving on moves the foot, and a song no longer there leaves no 
     let _ = a.now(Now { id: "gone", at: 0, ms: 0, length: 0, on: false, last: true })
     assert a.playing is .None && a.part_done() == 0.0 && a.pages[a.pages.len() - 1].place is .Artist(_)
     does(mut a, .Back)
-    assert !a.deep() && a.pages[0].place is .Library
+    assert a.deep() && a.pages[0].place is .Library && a.part == .Songs
+    does(mut a, .Back)
+    assert !a.deep() && a.part == .All
 }
 
 test "a song never shows more time than it has, and an unknown length cannot be sought" {
@@ -474,7 +476,7 @@ test "a page gone into has its own row, a place has none, and the menu repeats n
     assert a.acts().is_empty() && a.here() == [Act.Shuffle]
     open_list(mut a, 0)
     assert a.acts() == [Act.Back, .Shuffle, .Play] && a.here() == [Act.Delete, .Rename, .ExportM3u, .Order, .After, .FoldAll]
-    assert a.full() == 3.0 * MENU + 2.0 * MENU_WORD
+    assert a.full() == 2.0 * MENU + MENU_WORD
     does(mut a, .Part(.Albums))
     assert a.here().is_empty()
     does(mut a, .Tile(tile_of(a, .Album(0))))
@@ -492,15 +494,17 @@ test "the bottom row shows where one is" {
     does(mut a, .Tile(tile_of(a, .Artist(0))))
     assert a.spot() == .Some(.Library)
     does(mut a, .Part(.Songs))
-    assert a.spot() == .Some(.Songs)
+    assert a.spot() == .Some(.Library) && a.titled(a.pages[0]) == "Tracks"
+    does(mut a, .Fold)
+    assert a.open() && a.spot() == .Some(.Library)
     does(mut a, .Part(.Podcasts))
     assert a.spot() == .Some(.Library)
     does(mut a, .Do(.Search))
     assert a.spot() == .Some(.Search)
     does(mut a, .Do(.Settings))
-    assert a.spot() is .None
-    does(mut a, .Fold)
-    assert a.spot() == .Some(.More)
+    assert a.spot() == .Some(.Settings)
+    does(mut a, .Back)
+    assert a.spot() == .Some(.Search)
 }
 
 test "the card's Add to list puts what plays into a playlist, from the page it is on" {

@@ -52,8 +52,10 @@ fn card_row(a: App, mut v: ui.View<Msg>, r: u64, c: Card, look: Look) {
     let above = (row - L_NAME - L_SUB) / 2.0
     let below = row - above - L_NAME
     let signs: f32 = if c.kind { if c.phone || c.download.is_some() { 2.0 * (T_SUB + 4.0) } else { T_SUB + 4.0 } } else if c.phone || c.download.is_some() { T_SUB + 4.0 } else { 0.0 }
-    // The inset of the podcasts' directories stays at the left in either hand; only the cover changes sides.
-    let place = ui.Box { h: .Fixed(row), gap: GAP, align: .Center, justify: a.near(), pad: ui.Insets { left: SIDES + c.inset, top: 0.0, right: 0.0, bottom: 0.0 }, style: look.row }
+    let edges = if c.end == .None { ui.Insets.xy(SIDES, 0.0) } else { a.sided(SIDES, 0.0, 0.0, 0.0) }
+    // Ordinary edges mirror; the directory's depth is always measured from the left.
+    let pad = ui.Insets { left: edges.left + c.inset, ..edges }
+    let place = ui.Box { h: .Fixed(row), gap: GAP, align: .Center, justify: a.near(), pad, style: look.row }
     v.row_ix(r, place) { mut v =>
         v.on_click(c.tap)
         for k in 0..3 {

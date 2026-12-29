@@ -45,6 +45,9 @@ test "More is pulled up from the corner it stands in" {
         assert a.zone(y) == .Some(.More)
         a.x = if left { a.width - 30.0 } else { 30.0 }
         assert a.zone(y) == .Some(.Places)
+        does(mut a, .Part(.All))
+        a.x = if left { 30.0 } else { a.width - 30.0 }
+        assert a.zone(y) == .Some(.Places)
     }
 }
 

@@ -7,9 +7,11 @@ import android.media.MediaFormat;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.AtomicFile;
 
+import org.bloodlang.ui.BloodView;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -28,8 +30,10 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,7 +51,8 @@ final class Downloads {
     private final ExecutorService control = Executors.newSingleThreadExecutor();
     private final ExecutorService transfer = Executors.newSingleThreadExecutor();
     private final Map<String, Job> jobs = new LinkedHashMap<>();
-    private volatile Map<String, File> copies = Map.of();
+    private final Map<Long, Removal> removals = new HashMap<>();
+    private Map<String, File> copies = Map.of();
     private volatile boolean wifi = true;
     private DownloadService service;
     private int startId;
@@ -62,6 +67,7 @@ final class Downloads {
         final Map<String, String> inline = new HashMap<>();
         final int missing;
         String fault, at;
+        long removed;
 
         Job(JSONObject json, boolean fresh) throws JSONException {
             key = json.getString("key");
@@ -90,6 +96,8 @@ final class Downloads {
                     .put("missing", missing).put("fault", fault).put("at", at);
         }
     }
+
+    private record Removal(List<Job> jobs, Map<String, File> files, BloodView screen) {}
 
     static synchronized Downloads of(Context context) {
         if (store == null) store = new Downloads(context.getApplicationContext());
@@ -128,7 +136,13 @@ final class Downloads {
         error = "Could not read downloads. The files were left unchanged.";
     }
 
-    static File copy(Context app, String id) { return of(app).copies.get(id); }
+    static ParcelFileDescriptor openCopy(Context app, String id) throws FileNotFoundException {
+        Downloads store = of(app);
+        synchronized (store) {
+            File file = store.copies.get(id);
+            return file == null ? null : ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        }
+    }
 
     private File file(String id) {
         try {
@@ -145,9 +159,9 @@ final class Downloads {
         }
     }
 
-    private void reindex() {
+    private synchronized void reindex() {
         Map<String, File> all = new HashMap<>();
-        for (Job job : jobs.values()) for (String id : job.songs.keySet()) {
+        for (Job job : jobs.values()) if (job.removed == 0) for (String id : job.songs.keySet()) {
             if (all.containsKey(id)) continue;
             File file = file(id);
             if (file.length() > 0) all.put(id, file);
@@ -159,7 +173,7 @@ final class Downloads {
         if (unreadable) return false;
         try {
             JSONArray all = new JSONArray();
-            for (Job job : jobs.values()) all.put(job.json());
+            for (Job job : jobs.values()) if (job.removed == 0) all.put(job.json());
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
             Kept.replace(index.getBaseFile(), Talks.bytes(new JSONObject().put("wifi", wifi).put("jobs", all)));
             error = "";
@@ -177,12 +191,24 @@ final class Downloads {
         });
     }
 
-    void request(byte[] packet) {
+    void screenGone(BloodView screen) {
         control.execute(() -> {
+            String before = error;
+            for (long ticket : List.copyOf(removals.keySet())) {
+                if (removals.get(ticket).screen == screen) commit(ticket);
+            }
+            if (!before.equals(error)) tell();
+        });
+    }
+
+    void request(byte[] packet, BloodView screen) {
+        control.execute(() -> {
+            long removal = 0;
+            String commandError = "";
             try {
                 JSONObject json = new JSONObject(new String(packet, StandardCharsets.UTF_8));
                 String key = json.optString("key");
-                Job job = jobs.get(key);
+                Job job = active(key);
                 switch (json.getString("op")) {
                     case "wifi" -> {
                         wifi = !wifi;
@@ -190,8 +216,14 @@ final class Downloads {
                     }
                     case "add" -> {
                         if (job != null) break;
-                        jobs.put(key, new Job(json, true));
-                        if (!save()) jobs.remove(key);
+                        Job fresh = new Job(json, true);
+                        Job held = jobs.put(key, fresh);
+                        if (!save()) {
+                            if (held != null) jobs.put(key, held); else jobs.remove(key);
+                            break;
+                        }
+                        reindex();
+                        if (held != null) replaceHeld(held);
                     }
                     case "update" -> {
                         if (job == null) break;
@@ -208,7 +240,17 @@ final class Downloads {
                         jobs.put(key, updated);
                         if (save()) release(before); else jobs.put(key, job);
                     }
-                    case "sources" -> pausePending("paused");
+                    case "sources" -> {
+                        pausePending("paused");
+                        for (Removal held : removals.values()) for (Job removed : held.jobs) {
+                            if (!removed.fault.isEmpty() || removed.missing != 0) continue;
+                            for (String id : removed.songs.keySet()) {
+                                if (held.files.containsKey(id) || copies.containsKey(id)) continue;
+                                removed.fault = "paused";
+                                break;
+                            }
+                        }
+                    }
                     case "retry", "cancel" -> {
                         if (job == null) break;
                         boolean cancel = json.getString("op").equals("cancel");
@@ -225,14 +267,90 @@ final class Downloads {
                         if (!save()) { jobs.put(key, job); break; }
                         release(before);
                     }
+                    case "remove" -> {
+                        removal = json.getLong("ticket");
+                        commandError = remove(removal, json.getJSONArray("keys"), screen);
+                    }
+                    case "restore" -> commandError = restore(json.getLong("ticket"));
+                    case "commit" -> {
+                        String before = error;
+                        commit(json.getLong("ticket"));
+                        if (!before.equals(error)) tell();
+                        return;
+                    }
                     default -> throw new JSONException("Unknown download command");
                 }
             } catch (JSONException e) {
-                error = "Could not read the download request.";
+                commandError = "Could not read the download request.";
             }
             if (service == null && next() != null) DownloadService.begin(app);
-            pump();
+            pump(removal, commandError);
         });
+    }
+
+    private Job active(String key) {
+        Job job = jobs.get(key);
+        return job == null || job.removed != 0 ? null : job;
+    }
+
+    private String remove(long ticket, JSONArray keys, BloodView screen) throws JSONException {
+        List<Job> taken = new ArrayList<>(keys.length());
+        for (int i = 0; i < keys.length(); i++) {
+            Job job = active(keys.getString(i));
+            if (job == null) return "Could not remove downloads. The selection changed.";
+            taken.add(job);
+        }
+        for (Job job : taken) job.removed = ticket;
+        // Only active jobs go in the index. A restart never restores a removed job.
+        if (!save()) {
+            for (Job job : taken) job.removed = 0;
+            return "";
+        }
+        Map<String, File> files = new HashMap<>();
+        for (Job job : taken) for (String id : job.songs.keySet()) {
+            File file = copies.get(id);
+            if (file != null) files.put(id, file);
+        }
+        removals.put(ticket, new Removal(taken, files, screen));
+        reindex();
+        if (!Phone.shows(screen)) commit(ticket);
+        return "";
+    }
+
+    private String restore(long ticket) {
+        Removal removal = removals.get(ticket);
+        if (removal == null) return "Could not restore the download. Its Undo has expired.";
+        for (Job job : removal.jobs) job.removed = 0;
+        if (!save()) {
+            for (Job job : removal.jobs) job.removed = ticket;
+            return "Could not restore the download. Check free space.";
+        }
+        removals.remove(ticket);
+        reindex();
+        return "";
+    }
+
+    private void replaceHeld(Job replaced) {
+        Removal removal = removals.get(replaced.removed);
+        removal.jobs.remove(replaced);
+        if (removal.jobs.isEmpty()) {
+            commit(replaced.removed);
+            return;
+        }
+        files: for (String id : replaced.songs.keySet()) {
+            File file = removal.files.get(id);
+            if (file == null) continue;
+            for (Job job : removal.jobs) if (job.songs.containsKey(id)) continue files;
+            removal.files.remove(id);
+            free(id, file);
+        }
+    }
+
+    private void commit(long ticket) {
+        Removal removal = removals.remove(ticket);
+        if (removal == null) return;
+        for (Job job : removal.jobs) jobs.remove(job.key, job);
+        for (var file : removal.files.entrySet()) free(file.getKey(), file.getValue());
     }
 
     private static boolean sameOrder(Job first, Job next) {
@@ -244,12 +362,13 @@ final class Downloads {
 
     private void release(Map<String, File> before) {
         reindex();
-        for (var entry : before.entrySet()) {
-            File file = entry.getValue();
-            if (!copies.containsKey(entry.getKey()) && !file.delete() && file.exists()) {
-                error = "Could not free all the download space. Restart Bloodbeat to try again.";
-            }
-        }
+        for (var entry : before.entrySet()) free(entry.getKey(), entry.getValue());
+    }
+
+    private synchronized void free(String id, File file) {
+        if (copies.containsKey(id)) return;
+        for (Removal removal : removals.values()) if (removal.files.containsKey(id)) return;
+        if (!file.delete() && file.exists()) error = "Could not free all the download space. Restart Bloodbeat to try again.";
     }
 
     void attach(DownloadService owner, int id) {
@@ -274,7 +393,7 @@ final class Downloads {
 
     private void pausePending(String fault) {
         boolean changed = false;
-        for (Job job : jobs.values()) if (pending(job)) {
+        for (Job job : jobs.values()) if (job.removed == 0 && pending(job)) {
             job.fault = fault;
             changed = true;
         }
@@ -296,13 +415,15 @@ final class Downloads {
     private boolean pending(Job job) { return job.fault.isEmpty() && job.missing == 0 && !unfinished(job).isEmpty(); }
 
     private Job next() {
-        for (Job job : jobs.values()) if (pending(job)) return job;
+        for (Job job : jobs.values()) if (job.removed == 0 && pending(job)) return job;
         return null;
     }
 
-    private void pump() {
+    private void pump() { pump(0, ""); }
+
+    private void pump(long removal, String commandError) {
         String wait = waiting();
-        if (running != null && (service == null || !wait.isEmpty() || jobs.get(running.job.key) != running.job || !running.job.fault.isEmpty())) {
+        if (running != null && (service == null || !wait.isEmpty() || active(running.job.key) != running.job || !running.job.fault.isEmpty())) {
             running.cancel();
         }
         Job job = next();
@@ -316,14 +437,17 @@ final class Downloads {
                 transfer.execute(running);
             }
         }
-        tell();
+        tell(removal, commandError);
     }
 
-    private void tell() {
+    private void tell() { tell(0, ""); }
+
+    private void tell(long removal, String commandError) {
         try {
             String wait = waiting();
             JSONArray all = new JSONArray();
             for (Job job : jobs.values()) {
+                if (job.removed != 0) continue;
                 int done = 0;
                 long size = 0;
                 for (String id : job.songs.keySet()) {
@@ -339,7 +463,8 @@ final class Downloads {
                         .put("at", active ? running.id : job.at));
             }
             Phone.tell(Phone.DOWNLOADS, Talks.bytes(new JSONObject().put("jobs", all).put("wifi", wifi)
-                    .put("copies", new JSONArray(copies.keySet())).put("error", error)));
+                    .put("copies", new JSONArray(copies.keySet())).put("error", commandError.isEmpty() ? error : commandError)
+                    .put("removal", removal)));
             progress();
             if (service != null) service.progress(running != null && !running.cancelled ? running.job.name : "", wait);
         } catch (JSONException e) {
@@ -358,7 +483,7 @@ final class Downloads {
     }
 
     private void finished(Work work, File part, String fault) {
-        if (!work.cancelled && jobs.get(work.job.key) == work.job) {
+        if (!work.cancelled && active(work.job.key) == work.job) {
             if (fault.isEmpty()) {
                 try {
                     Files.move(part.toPath(), file(work.id).toPath(), StandardCopyOption.ATOMIC_MOVE);

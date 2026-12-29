@@ -13,7 +13,7 @@ A calm music player for Android, held in one hand. No account and no ads.
 - Everything to press is within the thumb's reach. The places at the bottom slide away and come back
 - The colours are those of the cover that plays; an album's, artist's or playlist's page takes the colours of its own picture
 - Plays on with the screen off, with the lock screen's controls
-- Nothing asks "are you sure": what was done can be undone
+- Most removals can be undone. Removing downloaded audio asks first and can still be undone
 
 What the app knows, decides and draws is written in [Blood](https://blood-lang.org) (`core/`, and `sources/` for where music comes from). A thin layer of Java (`app/`) plays it on Android. How each page is meant is in [design/PAGES.md](design/PAGES.md).
 

@@ -7,7 +7,7 @@ const SOURCE: f32 = 110.0
 
 /// The places on the bottom row.
 @derive(Copy, Eq)
-enum Spot { Home, Search, Library, Songs, More }
+enum Spot { Home, Search, Library, Settings }
 
 fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look, lit: u32) {
     let place = p.place
@@ -24,7 +24,7 @@ fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look, lit: u32) {
                 if a.aside(place) { return }
                 if a.artist_page(place) { pieces_row(a, mut v, p, look) }
                 if acted(place) { acts_row(a, mut v, p, look, lit) }
-                if a.filtered(place) { filters_row(a, mut v, look) }
+                if a.filtered(place) { filter_rows(a, mut v, place, false, look) }
                 if a.playing is .Some(_) { card(a, mut v, look) }
                 if out > 0.0 { menu(a, mut v, out, look) }
                 if a.nav.at > 0.0 { nav(a, mut v, look) }
@@ -58,13 +58,15 @@ fn blocks(mut v: ui.View<Msg>) {
 fn App.act_keys(a: App, p: Page) -> (Vec<Act>, Vec<f32>) {
     let acts = a.acts_of(p)
     let n = acts.len()
-    let one = (a.width - DENSE * n.saturating_sub(1).to_f32()) / if acts.contains(Act.Play) { n.to_f32() + 0.4 } else { 4.0 }
+    let play = acts.contains(Act.Play)
+    let one = (a.width - DENSE * n.saturating_sub(1).to_f32()) / if play { n.to_f32() + 0.4 } else { 4.0 }
+    let extra = if play && acts.contains(Act.Back) { THUMB_INSET - SIDES } else { 0.0 }
     let out: Vec<Act> = []
     let wide: Vec<f32> = []
     for k in 0..n {
         let act = acts[a.nth(k, n)]
         out.push(act)
-        wide.push(if act == .Play { one * 1.4 } else { one })
+        wide.push(match act { .Play => one * 1.4 - extra, .Back => one + extra, _ => one })
     }
     (move out, move wide)
 }
@@ -202,31 +204,25 @@ fn reached(a: App, mut v: ui.View<Msg>, whole: f32, h: f32, look: Look) {
     lit_line(mut v, if a.waits && at == 0.0 { std.num.min<f32>(48.0, whole) } else { at }, h, false, look.ink.lit)
 }
 
-/// The menu behind More, as much of it as is out: where else to go, and what this page can do that is not already above.
+/// The menu behind More holds only what this page can do that is not already above.
 fn menu(a: App, mut v: ui.View<Msg>, out: f32, look: Look) {
     let here = a.here()
+    let rows = menu_rows(here.len())
     let ground = v.style(ui.Style { bg: fill(look.ink.menu), clip_children: true })
     v.stack("menu", ui.Box { h: .Fixed(out), style: ground }) { mut v =>
-        v.col("all", ui.Box { h: .Fixed(a.full()) }) { mut v =>
-            menu_word(mut v, "Go to", look)
-            v.row("go", ui.Box { h: .Fixed(MENU), justify: a.far(), pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
-                let w = (a.width - 8.0) / 5.0
-                for k in 0..2 {
-                    if a.nth(k, 2) == 0 { labelled(mut v, "Downloads", .Download, w, a.top_place() is .Downloads, .Do(.Downloads), look) }
-                    else { labelled(mut v, "Settings", .Settings, w, a.top_place() is .Settings, .Do(.Settings), look) }
-                }
-            }
-            if !here.is_empty() {
-                menu_word(mut v, "Actions", look)
-                let w = (a.width - 8.0) / MENU_COLUMNS.to_f32()
-                for row in 0..menu_rows(here.len()) {
-                    let first = row * MENU_COLUMNS
-                    let count = std.num.min<u64>(here.len() - first, MENU_COLUMNS)
-                    v.row_ix(row, ui.Box { h: .Fixed(MENU), justify: a.far(), pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
-                        for k in 0..count {
-                            let act = here[first + a.nth(k, count)]
-                            let (name, sign) = said(act)
-                            labelled(mut v, name, sign, w, false, .Do(act), look)
+        v.col("all", ui.Box { h: .Fixed(MENU_WORD + rows.to_f32() * MENU) }) { mut v =>
+            menu_word(mut v, "Actions", look)
+            let w = (a.width - 8.0) / MENU_COLUMNS.to_f32()
+            for row in 0..rows {
+                let first = row * MENU_COLUMNS
+                let count = std.num.min<u64>(here.len() - first, MENU_COLUMNS)
+                v.row_ix(row, ui.Box { h: .Fixed(MENU), justify: a.far(), pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+                    for k in 0..count {
+                        let act = here[first + a.nth(k, count)]
+                        let (name, sign) = said(act)
+                        v.stack(name, ui.Box { w: .Fixed(w), h: .Fixed(MENU) }) { mut v =>
+                            under_sign(mut v, name, sign, NAV_ICON, MENU, WHITE, false)
+                            v.button_box("press", name, .Fill, .Fixed(MENU), look.press, .Do(act))
                         }
                     }
                 }
@@ -240,15 +236,6 @@ fn menu_word(mut v: ui.View<Msg>, word: str, look: Look) {
     v.col(word, ui.Box { h: .Fixed(MENU_WORD), pad: ui.Insets { left: SIDES, top: 4.0, right: SIDES, bottom: 0.0 } }) { mut v => v.text_box("word", word, .Fill, .Fixed(L_SUB), style) }
 }
 
-/// A sign over its word, `w` wide or as wide as there is room.
-fn labelled(mut v: ui.View<Msg>, name: str, sign: Sign, w: f32, here: bool, msg: Msg, look: Look) {
-    v.stack(name, ui.Box { w: if w > 0.0 { .Fixed(w) } else { .Fill }, h: .Fixed(MENU) }) { mut v =>
-        under_sign(mut v, name, sign, NAV_ICON, MENU, WHITE, here)
-        v.button_box("press", name, .Fill, .Fixed(MENU), look.press, msg)
-        if here { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
-    }
-}
-
 fn under_sign(mut v: ui.View<Msg>, name: str, sign: Sign, size: f32, h: f32, rgb: u32, solid: bool) {
     v.col("mark", ui.Box { gap: 1.0, align: .Center, pad: ui.Insets { left: 0.0, top: (h - size - 1.0 - L_SUB) / 2.0, right: 0.0, bottom: 0.0 }, style: press_mark(mut v) }) { mut v =>
         sign_as(mut v, sign, size, rgb, solid)
@@ -260,13 +247,12 @@ fn under_sign(mut v: ui.View<Msg>, name: str, sign: Sign, size: f32, h: f32, rgb
 
 /// Where one is: a page that is not a place of its own belongs to the place it was opened from.
 fn App.spot(a: App) -> Option<Spot> {
-    if a.open() && !a.sheeted() { return .Some(.More) }
     for i in 0..a.pages.len() {
         match a.pages[a.pages.len() - 1 - i].place {
             .Home => return .Some(.Home)
             .Search => return .Some(.Search)
-            .Settings => return .None
-            .Library => return .Some(if a.part == .Songs { .Songs } else { .Library })
+            .Settings => return .Some(.Settings)
+            .Library | .Downloads => return .Some(.Library)
             _ => {}
         }
     }
@@ -278,16 +264,26 @@ fn nav(a: App, mut v: ui.View<Msg>, look: Look) {
     let at = a.spot()
     let shown = v.style(ui.Style { opacity: a.nav.at, clip_children: true })
     v.row("places", ui.Box { h: .Fixed(NAV * a.nav.at), style: shown }) { mut v =>
-        let spots = [Spot.Home, .Search, .Library, .Songs, .More]
-        for k in 0..5 {
-            let spot = spots[a.nth(k, 5)]
+        let spots = [Spot.Home, .Search, .Library, .Settings]
+        let count = spots.len() + if a.has_more() { 1 } else { 0 }
+        for k in 0..count {
+            let n = a.nth(k, count)
+            if n == spots.len() {
+                let open = a.open() && !a.sheeted()
+                let (name, sign): (str, Sign) = if open { ("Close", .Wipe) } else { ("More", .Menu) }
+                v.stack("more", ui.Box { h: .Fixed(NAV) }) { mut v =>
+                    under_sign(mut v, name, sign, NAV_ICON, NAV, WHITE, false)
+                    v.button_box("press", name, .Fill, .Fixed(NAV), look.press, .Fold)
+                }
+                continue
+            }
+            let spot = spots[n]
             let on = at == .Some(spot)
             let (name, sign, msg): (str, Sign, Msg) = match spot {
                 .Home => ("Home", .Home, .Home)
                 .Search => ("Search", .Search, .Do(.Search))
                 .Library => ("Library", .Library, .Part(.All))
-                .Songs => ("Songs", .Song, .Part(.Songs))
-                .More => if on { ("Close", .Wipe, .Fold) } else { ("More", .Menu, .Fold) }
+                .Settings => ("Settings", .Settings, .Do(.Settings))
             }
             v.stack(name, ui.Box { h: .Fixed(NAV) }) { mut v =>
                 under_sign(mut v, name, sign, NAV_ICON, NAV, WHITE, on)
@@ -379,7 +375,7 @@ fn lit_line(mut v: ui.View<Msg>, width: f32, h: f32, breathes: bool, rgb: u32) {
 }
 
 fn Part.name(p: Part) -> str {
-    match p { .All => "Library", .Lists => "Playlists", .Albums => "Albums", .Artists => "Artists", .Songs => "Songs", .Podcasts => "Podcasts" }
+    match p { .All => "Library", .Lists => "Playlists", .Albums => "Albums", .Artists => "Artists", .Songs => "Tracks", .Podcasts => "Podcasts", .Downloads => "Downloads" }
 }
 
 fn said(act: Act) -> (str, Sign) {
@@ -413,7 +409,6 @@ fn said(act: Act) -> (str, Sign) {
         .OpenPicture => ("Open photo", .OpenUp)
         .Order => ("Order", .Order)
         .From(_) => ("Play from", .Play)
-        .Downloads => ("Downloads", .Download)
         .Download => ("Download", .Download)
         .CancelDownload => ("Cancel download", .Wipe)
         .DeleteDownload => ("Delete download", .Bin)

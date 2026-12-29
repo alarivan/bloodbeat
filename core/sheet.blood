@@ -3,11 +3,11 @@
 namespace bloodbeat.core
 
 /// Whether what is open, or would open, is a sheet and not the menu behind More.
-fn App.sheeted(a: App) -> bool { a.sleep_menu is .Some(_) || a.sorting || a.chosen is .Some(_) || a.held is .Some(_) || a.picking is .Some(_) || a.naming is .Some(_) || a.asking is .Some(_) || of_song(a.top_place()) }
+fn App.sheeted(a: App) -> bool { a.speaker_menu || a.sleep_menu is .Some(_) || a.sorting || a.chosen is .Some(_) || a.held is .Some(_) || a.picking is .Some(_) || a.naming is .Some(_) || a.asking is .Some(_) || of_song(a.top_place()) }
 
 /// Its height, down to the screen's edge, or to the keyboard's.
 fn App.sheet_height(a: App) -> f32 {
-    let rows: f32 = if a.sleep_menu is .Some(_) { a.sleep_room() } else if a.naming is .Some(_) { TYPED } else if a.sorting { ITEM * (if a.in_pairs(SORT_ROWS) { SORT_ROWS / 2 } else { SORT_ROWS }).to_f32() } else if a.picking is .Some(p) { a.picks_room(p) } else if a.asking is .Some(_) { ITEM * 2.0 } else {
+    let rows: f32 = if a.speaker_menu { ITEM } else if a.sleep_menu is .Some(_) { a.sleep_room() } else if a.naming is .Some(_) { TYPED } else if a.sorting { ITEM * (if a.in_pairs(SORT_ROWS) { SORT_ROWS / 2 } else { SORT_ROWS }).to_f32() } else if a.picking is .Some(p) { a.picks_room(p) } else if a.asking is .Some(_) { ITEM * 2.0 } else {
         let n = if a.chosen is .Some(_) { CARD_ACTS } else { a.sheet_acts().len() }
         ITEM * (if a.in_pairs(n) { (n + 1) / 2 } else { n }).to_f32()
     }
@@ -133,7 +133,7 @@ fn sheet(a: App, mut v: ui.View<Msg>, look: Look) {
         v.stack("ground", ui.Box { h: .Fixed(out), style: ground }) { mut v =>
             blocks(mut v)
             v.col("all", ui.Box { h: .Fixed(all), pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                if a.sleep_menu is .Some(list) { sleep_sheet(a, mut v, list, look) } else if a.naming is .Some(n) { naming(a, mut v, n, look) } else if a.sorting { sort_sheet(a, mut v, look) } else if a.picking is .Some(p) { picking(a, mut v, p, look) } else if a.chosen is .Some(x) { card_sheet(a, mut v, x, look) } else if a.asking is .Some(ask) { ask_sheet(a, mut v, ask, look) } else { song_sheet(a, mut v, look) }
+                if a.speaker_menu { speaker_sheet(a, mut v, look) } else if a.sleep_menu is .Some(list) { sleep_sheet(a, mut v, list, look) } else if a.naming is .Some(n) { naming(a, mut v, n, look) } else if a.sorting { sort_sheet(a, mut v, look) } else if a.picking is .Some(p) { picking(a, mut v, p, look) } else if a.chosen is .Some(x) { card_sheet(a, mut v, x, look) } else if a.asking is .Some(ask) { ask_sheet(a, mut v, ask, look) } else { song_sheet(a, mut v, look) }
             }
         }
     }
@@ -142,8 +142,9 @@ fn sheet(a: App, mut v: ui.View<Msg>, look: Look) {
 /// What it is about, and a way to shut it. `mark` is as large as the cover of what plays.
 @inline
 fn sheet_head(a: App, mut v: ui.View<Msg>, title: str, by: str, from: str, look: Look, mark: |mut ui.View<Msg>| -> ()) {
-    let wide = std.num.max<f32>(a.width - SIDES - CARD_COVER - 2.0 * GAP - END_KEY, 0.0)
-    v.row("head", ui.Box { h: .Fixed(SHEET_HEAD), gap: GAP, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, 0.0, 0.0) }) { mut v =>
+    let inset = THUMB_INSET - SIDES
+    let wide = std.num.max<f32>(a.width - THUMB_INSET - CARD_COVER - 2.0 * GAP - END_KEY, 0.0)
+    v.row("head", ui.Box { h: .Fixed(SHEET_HEAD), gap: GAP, align: .Center, justify: a.near(), pad: a.sided(SIDES, 0.0, inset, 0.0) }) { mut v =>
         for k in 0..3 {
             match a.nth(k, 3) {
                 0 => v.col("mark", ui.Box { w: .Fixed(CARD_COVER), h: .Fixed(CARD_COVER), align: .Center, justify: .Center }) { mut v => mark(mut v) }
@@ -152,7 +153,10 @@ fn sheet_head(a: App, mut v: ui.View<Msg>, title: str, by: str, from: str, look:
                     if !by.is_empty() { line(mut v, "by", by, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                     if !from.is_empty() { line(mut v, "from", from, wide, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
                 }
-                _ => nudged(mut v, "close", .Wipe, END_KEY, KEY, ICON_ROW, WHITE, edge_nudge(.Wipe, ICON_ROW, END_KEY, !a.kept.left), .Shut, "Close", look)
+                _ => {
+                    let nudge = edge_nudge(.Wipe, ICON_ROW, END_KEY, !a.kept.left) + if a.kept.left { -inset } else { inset }
+                    nudged(mut v, "close", .Wipe, END_KEY, END_KEY, ICON_ROW, WHITE, nudge, .Shut, "Close", look)
+                }
             }
         }
     }
@@ -195,7 +199,7 @@ fn song_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
     }
     let acts = a.sheet_acts()
     let across: u64 = if a.in_pairs(acts.len()) { 2 } else { 1 }
-    let wide = std.num.max<f32>((a.width - 2.0 * SIDES - GAP * (across - 1).to_f32()) / across.to_f32(), 0.0)
+    let wide = a.side(across)
     for r in 0..(acts.len() + across - 1) / across {
         v.row_ix(r, ui.Box { h: .Fixed(ITEM), gap: GAP, justify: a.near(), pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             let from = r * across
@@ -214,7 +218,7 @@ fn card_sheet(a: App, mut v: ui.View<Msg>, x: Late, look: Look) {
     let under = if at is .Some(k) { a.thing_under(p, p.tiles[k], false).0 } else { "" }
     sheet_head(a, mut v, x.name, under, "", look) { mut v => if at is .Some(k) { thing_art(a, mut v, p, p.tiles[k], .Row, CARD_COVER, look) } }
     let across: u64 = if a.in_pairs(CARD_ACTS) { 2 } else { 1 }
-    let wide = std.num.max<f32>((a.width - 2.0 * SIDES - GAP * (across - 1).to_f32()) / across.to_f32(), 0.0)
+    let wide = a.side(across)
     for r in 0..(CARD_ACTS + across - 1) / across {
         v.row_ix(r, ui.Box { h: .Fixed(ITEM), gap: GAP, justify: a.near(), pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
             let from = r * across
@@ -237,6 +241,13 @@ fn card_sheet(a: App, mut v: ui.View<Msg>, x: Late, look: Look) {
 /// Taking something out of the saved music asks about its download first: no audio stays behind for what is not saved.
 fn ask_sheet(a: App, mut v: ui.View<Msg>, ask: Asking, look: Look) {
     let (name, mark, keys): (str, Sign, Vec<str>) = match ask {
+        .Download(key) => {
+            if a.job_at.lookup(key) is .Some(k) {
+                let job = a.offline.jobs.view_of()[k]
+                let (_, sign) = job.kind()
+                (job.name.clone(), sign, [key.clone()])
+            } else { ("Download", .Download, []) }
+        }
         .Saved(item) => match item {
             .Song(i) => (a.tracks[i].title.clone(), .Song, a.audio_keys(item))
             .Album(id) => (if a.shelves.get_view(id) is .Some(s) { s.name.clone() } else { "Album" }, .Disc, a.audio_keys(item))
@@ -249,10 +260,10 @@ fn ask_sheet(a: App, mut v: ui.View<Msg>, ask: Asking, look: Look) {
     let by = "Downloaded"
     for key in keys.view_of() { if a.job_at.lookup(key.clone()) is .Some(k) { by = a.download_words(a.offline.jobs.view_of()[k]).0; break } }
     sheet_head(a, mut v, name, by, "", look) { mut v => sign_in(mut v, mark, CARD_ICON, look.ink.soft) }
+    let download = ask is .Download(_)
     v.col("asks", ui.Box { h: .Fixed(2.0 * ITEM) }) { mut v =>
-        // A row with words under it reserves a cover; the sign is drawn that large to fill it.
-        sheet_row(mut v, a.kept.left, "take", "Take out", "Its download is deleted too", a.width, .Do(.TakeOut), false, look) { mut v => sign_in(mut v, .Bin, CARD_ICON, WHITE) }
-        sheet_row(mut v, a.kept.left, "keep", "Keep saved", "Nothing is deleted", a.width, .Do(.Back), false, look) { mut v => sign_in(mut v, .Saved, CARD_ICON, WHITE) }
+        sheet_row(mut v, a.kept.left, "take", if download { "Remove download" } else { "Take out" }, if download { "It stays saved" } else { "Its download is removed too" }, a.width, .Do(.TakeOut), false, look) { mut v => sign_in(mut v, .Bin, CARD_ICON, WHITE) }
+        sheet_row(mut v, a.kept.left, "keep", if download { "Keep download" } else { "Keep saved" }, "Nothing is removed", a.width, .Do(.Back), false, look) { mut v => sign_in(mut v, .Saved, CARD_ICON, WHITE) }
     }
 }
 fn sheet_act(a: App, mut v: ui.View<Msg>, act: Act, song: u64, wide: f32, look: Look) {

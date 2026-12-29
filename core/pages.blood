@@ -7,7 +7,9 @@ pub enum Place {
     Home, Library, Album(str), Artist(str), List(u64), Player, Queue, Words, Search, Settings
     /// The songs saved from elsewhere.
     Saved
-    Downloads, OfflineGroup(str)
+    /// Library's Downloads filter. The route name is kept for older saved screens.
+    Downloads
+    OfflineGroup(str)
     /// An album, artist or playlist at a source, by its id: a `Shelf`.
     Far(str)
     /// A directory of the podcasts, by its id, gone to from an episode; the chosen folder's page is the Library's.
@@ -15,7 +17,12 @@ pub enum Place {
 }
 
 @derive(Copy, Eq, std.Json)
-pub enum Part { All, Lists, Albums, Artists, Songs, Podcasts }
+pub enum Part {
+    All, Lists, Albums, Artists
+    /// Tracks, called Songs in saved screens.
+    Songs
+    Podcasts, Downloads
+}
 
 @derive(Copy, Eq)
 enum Row {
@@ -56,7 +63,6 @@ enum Row {
     Press
     Set(Setting)
     BackupNote
-    DownloadLink
     DownloadSection(DownloadSection)
     DownloadItem(u64)
     DownloadStatus
@@ -399,7 +405,6 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Word => if p.place is .Search { WORD } else { SECT }
         .More(_) | .Longer(_) => KEY
         .Order => ROW
-        .DownloadLink => KEY
         .DownloadSection(_) => T_PART + 4.0 + GAP / 2.0
         .DownloadItem(_) => DOWNLOAD_ROW
         .DownloadStatus => if a.job_at.lookup(a.download_key(p.place)) is .Some(k) {
@@ -415,7 +420,7 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
     }
 }
 
-/// The width of one of `across` tiles.
+/// One tile or sheet cell's width after the two margins and the gaps between cells.
 fn App.side(a: App, across: u64) -> f32 {
     let n = across.to_f32()
     std.num.max<f32>((a.width - 2.0 * SIDES - GAP * (n - 1.0)) / n, 0.0)
@@ -452,14 +457,10 @@ fn App.head_tall(a: App, place: Place) -> f32 {
 /// How far the picture in a page's head is open, 0 to 1.
 fn App.head_open(a: App, place: Place) -> f32 { a.openness(a.head_id(place), true) }
 
-/// Where the bed of Library's Downloads link sits in its row, so that one padding is seen above it and below it: a
-/// list's cover holds half the row over itself, a tile's none.
-fn App.link_bed(a: App) -> f32 { if a.kept.covers { 4.0 } else { 10.0 } }
-
 /// Where a page's rows begin. Most go under the status bar.
 fn App.above(a: App, place: Place) -> f32 {
     // Library's list has no name over it that would keep it from under the clock.
-    if a.filtered(place) && a.part != .Podcasts { return a.top }
+    if place is .Library && !(a.part is .Podcasts | .Songs) { return a.top }
     match place { .Player => a.top, .Queue | .Words => a.top + a.over_open(place), _ => 0.0 }
 }
 
@@ -468,7 +469,7 @@ fn App.foot_height(a: App, place: Place) -> f32 {
     if of_song(place) { return a.controls() + if place is .Words && a.height >= LOW { FOLD_ROW } else { 0.0 } }
     let field: f32 = if place is .Search { FIELD } else { 0.0 }
     if a.aside(place) { return FOOT_TOP + field }
-    let acts: f32 = if a.filtered(place) { FILTERS } else if !acted(place) { 0.0 } else if a.artist_page(place) { PIECES + ACTS } else { ACTS }
+    let acts: f32 = if a.filtered(place) { a.filter_height() } else if !acted(place) { 0.0 } else if a.artist_page(place) { PIECES + ACTS } else { ACTS }
     let card: f32 = if a.playing is .Some(_) { CARD } else { 0.0 }
     // With the places away what plays keeps clear of the edge, where a slide would be Android's.
     let edge = std.num.max<f32>(KEEP - a.bottom, 0.0) * (1.0 - a.nav.at)
@@ -479,7 +480,7 @@ fn App.foot_height(a: App, place: Place) -> f32 {
 fn App.aside(a: App, place: Place) -> bool { place is .Search && a.bottom >= 96.0 }
 
 /// Whether the page has a row of its own over what plays: every page that was gone into.
-fn acted(place: Place) -> bool { place is .Album(_) | .Artist(_) | .List(_) | .Far(_) | .Cast(_) | .Saved | .Downloads | .OfflineGroup(_) }
+fn acted(place: Place) -> bool { place is .Album(_) | .Artist(_) | .List(_) | .Far(_) | .Cast(_) | .Saved | .OfflineGroup(_) }
 
 /// How far what is pressed on the foot reaches up over the page, which stands clear of it.
 fn App.reach(a: App, place: Place) -> f32 {
@@ -523,6 +524,7 @@ fn App.lay(mut a: App) {
     if std.mem.replace<Option<Page>>(mut a.picking, .None) is .Some(q) {
         a.picking = .Some(if q.artists.is_empty() { a.picks(q.songs.clone()) } else { a.choice(q.artists.clone()) })
     }
+    a.close_empty_menu()
 }
 
 fn App.restore_position(a: App, mut old: Page, mut fresh: Page, reset: bool) {
@@ -598,6 +600,7 @@ fn App.repage(mut a: App, place: Place, reset: bool) {
             }
         }
     }
+    a.close_empty_menu()
 }
 
 fn App.go(mut a: App, place: Place) {
@@ -640,8 +643,7 @@ fn App.pops(mut a: App) {
 
 fn App.leave(mut a: App) {
     if a.pages.len() == 1 {
-        // What Library leads to leads back to it.
-        if a.part is .Lists | .Albums | .Artists | .Podcasts { a.turn_to(.All) }
+        if a.active_part(a.top_place()) != .All { a.turn_to(.All) }
         return
     }
     a.shut_now()
@@ -715,7 +717,7 @@ fn App.reroom(mut a: App, foot: bool) {
 }
 
 /// Opens a part of the library from its start.
-fn App.turn_to(mut a: App, part: Part) { a.restart(part, .Library) }
+fn App.turn_to(mut a: App, part: Part) { a.restart(part, if part == .Downloads { .Downloads } else { .Library }) }
 
 /// Opens Home from its start.
 fn App.turn_home(mut a: App) { a.restart(.All, .Home) }

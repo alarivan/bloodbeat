@@ -164,6 +164,7 @@ test "a slide down and then up leaves the places where they were" {
     // From More too, with nothing playing and so no other way to bring them back.
     let b = holding(made(1, 5))?
     b.fit(412.0, 900.0, 40.0, 24.0)
+    does(mut b, .Part(.Songs))
     b.x = 360.0
     assert b.down(850.0) && b.moved(870.0) && b.moved(750.0) && b.up()
     later(mut b, 400)
@@ -297,6 +298,7 @@ test "a slide up beside More, or from under Android's bar, opens no menu, and on
 test "with nothing playing More opens by a slide too" {
     let a = holding(made(1, 5))?
     a.fit(412.0, 900.0, 40.0, 24.0)
+    does(mut a, .Part(.Songs))
     a.x = 360.0
     assert a.down(850.0) && a.moved(750.0) && a.up()
     later(mut a, 400)

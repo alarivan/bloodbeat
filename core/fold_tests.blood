@@ -310,7 +310,7 @@ test "a slide down shuts the menu before the places go, and a sheet too" {
     let a = sounding()?
     does(mut a, .Fold)
     later(mut a, 320)
-    assert a.out() == a.full() && a.full() == 2.0 * (MENU + MENU_WORD)
+    assert a.out() == a.full() && a.full() == MENU + MENU_WORD
     flick(mut a, 800.0, 40.0, 300, 0)
     assert !a.open() && a.nav.at == 1.0
     options(mut a, 0)
@@ -404,7 +404,7 @@ test "a touch Android takes away changes nothing" {
     // Up from the edge, for going home.
     assert a.down(860.0) && a.moved(790.0) && a.nav.at > 0.5 && a.taken()
     later(mut a, 400)
-    assert a.nav.at == 0.0 && a.room(.Library) == 900.0 - 24.0 - FOOT_TOP - CARD && a.pages.len() == 1
+    assert a.nav.at == 0.0 && a.room(.Library) == 900.0 - 24.0 - FOOT_TOP - CARD - a.filter_height() && a.pages.len() == 1
     does(mut a, .Open)
     later(mut a, 400)
     // What the player asked for meanwhile is not the touch's doing.
