@@ -1324,8 +1324,11 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
 }
 
 fn App.act(mut a: App, act: Act) {
-    // What was held stays up while its sheet slides away.
-    if a.open() && a.chosen is .Some(x) { return a.chosen_act(x.of.clone(), x.shelf.clone(), act) }
+    // What was held stays up while its sheet slides away; pressed then, it does nothing more.
+    if a.chosen is .Some(x) {
+        if a.open() { a.chosen_act(x.of.clone(), x.shelf.clone(), act) }
+        return
+    }
     match act {
         .Back => if a.open() { a.shut() } else { a.leave() }
         .Play => {

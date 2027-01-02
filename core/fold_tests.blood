@@ -479,6 +479,10 @@ test "a held thing's sheet stays while it slides away" {
     later(mut a, 400)
     does(mut a, .Do(.After))
     assert a.sheeted()
+    // Pressed again on the way down, it does not act on the page.
+    let queue = a.queue.clone()
+    does(mut a, .Do(.Play))
+    assert a.queue == queue
     later(mut a, 400)
     assert !a.sheeted()
 }
