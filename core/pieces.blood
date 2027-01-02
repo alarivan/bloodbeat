@@ -70,6 +70,24 @@ fn second_line(mut v: ui.View<Msg>, sign: Sign, mark: Option<Sign>, says: str, w
     }
 }
 
+/// What a second line is of, where it stands outside a row: its signs, and the kind a screen reader says.
+struct Kind {
+    sign: Sign
+    mark: Option<Sign> = .None
+    says: str
+}
+
+/// A second line behind its signs, or the words alone where they are of no kind.
+fn under_line(mut v: ui.View<Msg>, kind: Option<Kind>, says: str, wide: f32, look: Look) {
+    let .Some(k) = kind else { return line(mut v, "under", says, wide, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) }
+    v.stack("under", ui.Box { w: .Fixed(wide), h: .Fixed(L_SUB) }) { mut v =>
+        // The kind, said since a sign says nothing to a screen reader.
+        let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, ui.FACE_REGULAR), clip_children: true })
+        v.text_box("said", k.says, .Fixed(ICON_INLINE), .Fixed(ICON_INLINE), unseen)
+        second_line(mut v, k.sign, k.mark, says, wide, look.ink.soft)
+    }
+}
+
 /// The line in the colour of what plays under a sign or a word that is on or chosen: in the middle of a box `tall` high,
 /// `below` under its middle.
 fn on_line(mut v: ui.View<Msg>, tall: f32, wide: f32, below: f32, look: Look) {

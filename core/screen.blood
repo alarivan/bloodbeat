@@ -508,12 +508,12 @@ fn setting_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, setting: Setting, l
 /// A sign or a picture in its column, and the words after it: a row of Settings and of a sheet. All their words begin where
 /// those of a list's rows do.
 @inline
-fn signed_words(mut v: ui.View<Msg>, wide: f32, says: str, under: str, rgb: u32, look: Look, mark: |mut ui.View<Msg>| -> ()) {
+fn signed_words(mut v: ui.View<Msg>, wide: f32, says: str, under: str, rgb: u32, look: Look, kind: Option<Kind> = .None, mark: |mut ui.View<Msg>| -> ()) {
     v.row("signed", ui.Box { w: .Fixed(COVER + GAP + wide), h: .Fill, gap: GAP, align: .Center }) { mut v =>
         v.col("sign", ui.Box { w: .Fixed(COVER), h: .Fill, align: .Center, justify: .Center }) { mut v => mark(mut v) }
         v.col("words", ui.Box { w: .Fixed(wide) }) { mut v =>
             line(mut v, "says", says, wide, L_NAME, rgb, T_NAME, ui.FACE_REGULAR)
-            if !under.is_empty() { line(mut v, "under", under, wide, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) }
+            if !under.is_empty() { under_line(mut v, kind, under, wide, look) }
         }
     }
 }

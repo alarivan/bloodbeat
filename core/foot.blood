@@ -217,7 +217,9 @@ fn menu(a: App, mut v: ui.View<Msg>, out: f32, look: Look) {
                         let act = here[first + a.nth(k, count)]
                         let (name, sign) = said(act)
                         v.stack(name, ui.Box { w: .Fixed(w), h: .Fixed(MENU) }) { mut v =>
-                            under_sign(mut v, name, sign, NAV_ICON, MENU, WHITE, false)
+                            // A menu's column holds one short word; a screen reader hears it whole.
+                            let word: str = match act { .DeleteDownload => "Remove", .CancelDownload => "Cancel", _ => name.clone() }
+                            under_sign(mut v, word, sign, NAV_ICON, MENU, WHITE, false)
                             v.button_box("press", name, .Fill, .Fixed(MENU), look.press, .Do(act))
                         }
                     }
