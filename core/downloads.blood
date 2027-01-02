@@ -595,8 +595,12 @@ fn download_progress_line(a: App, mut v: ui.View<Msg>, j: DownloadJob, w: f32, h
     }
 }
 
+/// What a control of a download is drawn under: two of one name beside each other would be one to the toolkit, and a press
+/// on the second would do what the first does.
+fn control_key(act: Act) -> str { said(act).0 }
+
 fn download_button(mut v: ui.View<Msg>, id: u64, name: str, act: Act, title: str, w: f32, look: Look) {
-    let key = download_verb(act)
+    let key = control_key(act)
     let main = act == .RetryDownload
     let bed = v.style(ui.Style { bg: fill(if main { look.ink.key } else { look.ink.up }), radius: CORNER })
     let word = ink(mut v, WHITE, T_SUB, ui.FACE_SEMIBOLD, .Center)

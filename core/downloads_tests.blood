@@ -230,6 +230,18 @@ test "downloads controls keep their targets through reorder and expire when jobs
     assert a.top_place() == .OfflineGroup("mix:2")
 }
 
+test "the controls of a download have names of their own, so that Remove does not do what stands beside it" {
+    for state in ["failed", "paused", "queued", "done"] {
+        let job = DownloadJob { key: "mix:1", name: "Tones", state: state.clone() }
+        let controls: Vec<Act> = []
+        if job.main_op() is .Some(act) { controls.push(act) }
+        if job.removable() { controls.push(.DeleteDownload) }
+        let names: Set<str> = Set.new()
+        for act in controls { assert names.insert(control_key(act)) }
+        assert names.len() == if state == "done" { 1 } else { 2 }
+    }
+}
+
 test "downloads explain transfer failures without exposing endpoints and mark the affected song" {
     let a = App.new()
     let id = "youtube:fixture001"
