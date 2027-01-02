@@ -141,5 +141,6 @@ test "a folded playlist without an artist line does not lend its fold target to 
     does(mut a, .Picture)
     later(mut a, 400)
     let p = a.pages.view_of()[top(a)]
-    assert p.rows[1] is .Sect(_) && p.talls[1] == KEY
+    // The heading is low, and what is pressed of it reaches up: the folded head leaves room for that under its arrow.
+    assert p.rows[1] is .Sect(_) && p.talls[1] == SECT && a.tall(p, .Head) >= KEY + KEY - SECT
 }

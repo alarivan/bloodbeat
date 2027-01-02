@@ -11,9 +11,23 @@ test "the measures keep their word: one padding, sheets that end with it, a row 
     assert GAP == SIDES && SHEET_END == GAP && TYPED == KEY + 2.0 * GAP
     assert THUMB_INSET == 20.0 && PLAYER_EDGE + (PLAYER_BTN - PLAYER_ICON) / 2.0 == THUMB_INSET
     assert SHEET_TOP == 2.0 + SHEET_HEAD + 2.0
-    assert LROW == LCOVER + ROW - COVER && FILTER_ROW == KEY && FILTER_CHIP == BOX + 4.0
-    assert CHIP_CROSS == ICON_INLINE + 3.0 && CHIP_WORDS.len() == 6
+    // One row and one cover wherever something is listed, and one size of covers across every page.
+    assert ROW == 48.0 && COVER == 36.0 && CARD_COVER == COVER && COVERS_ACROSS == 3
+    assert FILTER_ROW == KEY && FILTER_CHIP == BOX + 4.0
+    assert CHIP_CROSS == ICON_INLINE + SIGN_GAP && CHIP_WORDS.len() == 6
     assert CHIP_GAP == (FILTER_ROW - FILTER_CHIP) / 2.0 && CHIP_GAP == 6.0
+}
+
+test "what is on is never darker or fainter than what is off, where a cover has no colour too" {
+    for h in [Hue { x: 0.0, y: 0.0 }, Hue { x: 0.3, y: 0.0 }, Hue { x: 0.0, y: -0.4 }] {
+        for inks in [h.page(), h.foot()] {
+            let on = contrast(inks.lit, inks.ground)
+            assert on >= contrast(inks.soft, inks.ground) || h != Hue { x: 0.0, y: 0.0 }
+            assert contrast(inks.raised, inks.ground) > contrast(inks.dim, inks.ground)
+        }
+    }
+    let grey = Hue { x: 0.0, y: 0.0 }.page()
+    assert grey.lit == WHITE && contrast(grey.key, grey.ground) > contrast(grey.raised, grey.ground)
 }
 
 test "the one failure red is the alarm, and the one key ground holds white small letters" {

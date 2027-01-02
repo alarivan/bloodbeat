@@ -1,0 +1,162 @@
+/// The pieces every page is put together from: a picture, the second line of a row, a button, a chip, the line under what
+/// is on, a heading, a cover with its words. A page never draws one of these by hand.
+namespace bloodbeat.core
+
+/// A thing's picture: one cover or four, a circle for an artist, and the sign of its kind where there is none.
+@derive(Eq)
+struct Art {
+    covers: Vec<str> = []
+    sign: Sign
+    round: bool = false
+    /// The saved songs: a tick on the filled ground.
+    tick: bool = false
+}
+
+/// One cover, with the sign of what it is for while there is none.
+fn art_of(cover: str, sign: Sign) -> Art { Art { covers: if cover.is_empty() { [] } else { [cover.clone()] }, sign, round: sign == .Person } }
+
+/// In which size its covers are fetched where it is shown as `size`: the four of a playlist are small ones.
+fn Art.size(x: Art, size: Size) -> Size {
+    if x.covers.len() == 4 { if size is .Large { Size.Tile } else { Size.Row } } else if x.round && size is .Tile { Size.Round } else { size }
+}
+
+fn Art.shows(x: Art, size: Size, mut out: Vec<str>) { for cover in x.covers { shows(mut out, x.size(size), cover) } }
+
+/// A picture, `side` a side, with the bars over it while what it stands for plays.
+fn art(a: App, mut v: ui.View<Msg>, x: Art, size: Size, side: f32, lit: bool, look: Look) {
+    let cut = if x.round { v.style(ui.Style { corners: .Circle, clip_children: true, bg: fill(look.ink.up) }) }
+        else if x.tick { v.style(ui.Style { bg: fill(look.ink.key), radius: CORNER }) } else { look.square }
+    v.stack("art", ui.Box { w: .Fixed(side), h: .Fixed(side) }) { mut v =>
+        v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: cut }) { mut v =>
+            if x.tick {
+                v.col("tick", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => sign_in(mut v, .Tick, side * PLACE_SHARE, WHITE) }
+            } else if x.covers.len() == 4 {
+                let half = side / 2.0
+                v.col("quilt", ui.Box {}) { mut v =>
+                    for y in 0..2 {
+                        v.row_ix(y, ui.Box { h: .Fixed(half) }) { mut v =>
+                            for k in 0..2 { v.col_ix(k, ui.Box { w: .Fixed(half) }) { mut v => shot(a, mut v, x.size(size), x.covers[2 * y + k], x.sign, half, look) } }
+                        }
+                    }
+                }
+            } else { shot(a, mut v, x.size(size), if x.covers.is_empty() { "" } else { x.covers[0] }, x.sign, side, look) }
+        }
+        if lit {
+            let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.6))), radius: if x.round { side / 2.0 } else { CORNER } })
+            v.col("plays", ui.Box { h: .Fill, align: .Center, justify: .Center, style: dark }) { mut v => sound_bars(a, mut v, look.ink.lit) }
+            v.decorative()
+        }
+    }
+}
+
+/// A cover, or the sign of what it is for while there is none.
+fn shot(a: App, mut v: ui.View<Msg>, size: Size, cover: str, sign: Sign, side: f32, look: Look) {
+    if !cover.is_empty() && a.covers.get_view(picture(size, cover)) is .Some(image) { return v.image("picture", ui.Size { w: side, h: side }, image) }
+    let ground = v.style(ui.Style { bg: fill(look.ink.up) })
+    v.col("picture", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: ground }) { mut v =>
+        sign_in(mut v, sign, std.num.min<f32>(side * PLACE_SHARE, 96.0), look.ink.soft)
+    }
+}
+
+/// The room of the signs before a second line: that of the kind, and another for what is on the phone or on its way there.
+fn signs_wide(mark: Option<Sign>) -> f32 { (ICON_INLINE + SIGN_GAP) * if mark.is_some() { 2.0 } else { 1.0 } }
+
+/// A second line: the sign of the kind, that of the phone or the download, and the words, `wide` in all.
+fn second_line(mut v: ui.View<Msg>, sign: Sign, mark: Option<Sign>, says: str, wide: f32, rgb: u32) {
+    v.row("second", ui.Box { h: .Fixed(L_SUB), gap: SIGN_GAP, align: .Center }) { mut v =>
+        sign_in(mut v, sign, ICON_INLINE, rgb)
+        if mark is .Some(m) { sign_in(mut v, m, ICON_INLINE, if m == .Failed { ALARM } else { rgb }) }
+        line(mut v, "text", says, std.num.max<f32>(wide - signs_wide(mark), 0.0), L_SUB, rgb, T_SMALL, ui.FACE_REGULAR)
+    }
+}
+
+/// The line in the colour of what plays under a sign or a word that is on or chosen: in the middle of a box `tall` high,
+/// `below` under its middle.
+fn on_line(mut v: ui.View<Msg>, tall: f32, wide: f32, below: f32, look: Look) {
+    let lit = v.style(ui.Style { bg: fill(look.ink.lit), radius: 2.0 })
+    v.col("on", ui.Box { h: .Fixed(tall), align: .Center, pad: ui.Insets { left: 0.0, top: tall / 2.0 + below, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(wide), h: .Fixed(ON_LINE), style: lit }) }
+}
+
+/// A button: its words on a ground, `BOX` high and as wide as they are; beside a field as high as that.
+struct Key {
+    says: str
+    msg: Msg
+    sign: Option<Sign> = .None
+    /// What a screen reader says, where that is more than its words.
+    spoken: str = ""
+    /// As pressed, and as seen.
+    tall: f32 = KEY
+    seen: f32 = BOX
+    /// The first thing to do, on the strong ground.
+    filled: bool = false
+    on: bool = false
+}
+
+fn Key.wide(k: Key, mut v: ui.View<Msg>) -> f32 {
+    v.measure_text(k.says, ui.Font.sized(T_SMALL, ui.FACE_SEMIBOLD)) + 1.0 + (if k.sign.is_some() { ICON_BTN + PAD } else { 0.0 }) + 2.0 * GAP
+}
+
+fn button(mut v: ui.View<Msg>, key: str, k: Key, look: Look) {
+    let wide = k.wide(mut v)
+    let bed = v.style(ui.Style { bg: fill(if k.filled { look.ink.key } else { look.ink.raised }), radius: CORNER })
+    v.stack(key, ui.Box { w: .Fixed(wide), h: .Fixed(k.tall) }) { mut v =>
+        v.col("seen", ui.Box { h: .Fixed(k.tall), justify: .Center, style: press_mark(mut v) }) { mut v =>
+            v.row("mark", ui.Box { h: .Fixed(k.seen), gap: PAD, align: .Center, justify: .Center, style: bed }) { mut v =>
+                if k.sign is .Some(sign) { sign_in(mut v, sign, ICON_BTN, WHITE) }
+                let word = ink(mut v, WHITE, T_SMALL, ui.FACE_SEMIBOLD, .Left)
+                v.text_box("says", k.says, .Hug, .Fixed(L_SUB), word)
+            }
+        }
+        v.decorative()
+        if k.on { on_line(mut v, k.tall, wide - 2.0 * GAP, L_SUB / 2.0, look) }
+        v.button_box("press", if k.spoken.is_empty() { k.says } else { k.spoken }, .Fixed(wide), .Fixed(k.tall), look.press, k.msg)
+        if k.on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
+    }
+}
+
+/// One of several to choose from: a word on its ground, a line under the chosen one. `cross`: pressed again it lets go.
+priv fn chip(mut v: ui.View<Msg>, says: str, w: f32, on: bool, cross: bool, look: Look) {
+    let bed = v.style(ui.Style { bg: fill(look.ink.raised), radius: CORNER })
+    let word = std.num.min<f32>(v.measure_text(says, ui.Font.sized(T_SMALL, ui.FACE_SEMIBOLD)) + 1.0, w)
+    v.row(says, ui.Box { w: .Fixed(w), h: .Fixed(FILTER_CHIP), gap: SIGN_GAP, align: .Center, justify: .Center, style: bed }) { mut v =>
+        if on && cross { sign_in(mut v, .Wipe, ICON_INLINE, WHITE) }
+        v.stack("word", ui.Box { w: .Fixed(word), h: .Fixed(FILTER_CHIP) }) { mut v =>
+            let white = ink(mut v, WHITE, T_SMALL, ui.FACE_SEMIBOLD, .Center)
+            v.col("mark", ui.Box { h: .Fixed(FILTER_CHIP), justify: .Center }) { mut v => v.text_box("says", says, .Fixed(word), .Fixed(L_SUB), white) }
+            if on { on_line(mut v, FILTER_CHIP, word, L_SUB / 2.0, look) }
+        }
+    }
+    v.decorative()
+}
+
+/// A heading that does not fold: the same letters at the same place as one that does.
+fn heading(a: App, mut v: ui.View<Msg>, r: u64, h: f32, says: str, look: Look) {
+    v.col_ix(r, ui.Box { h: .Fixed(h), justify: .End, pad: ui.Insets.xy(SIDES, 0.0), style: look.row }) { mut v =>
+        v.row("line", ui.Box { h: .Fixed(SECT), align: .Center }) { mut v =>
+            line(mut v, "name", says, std.num.max<f32>(a.width - 2.0 * SIDES, 0.0), T_PART + 6.0, WHITE, T_PART, ui.FACE_BOLD)
+        }
+    }
+}
+
+/// A cover with its words: the name, and under it the second line of a row.
+fn tile(a: App, mut v: ui.View<Msg>, p: Page, k: u64, side: f32, tall: f32, look: Look) {
+    let t = p.tiles[k]
+    if t == .Gap { return v.col_ix(k, ui.Box { w: .Fixed(side) }) { _v => } }
+    let x = a.thing(p, t)
+    v.stack_ix(k, ui.Box { w: .Fixed(side), h: .Fixed(tall) }) { mut v =>
+        v.col("all", ui.Box { w: .Fixed(side), h: .Fixed(tall), style: look.row }) { mut v =>
+            v.on_click(.Tile(k))
+            art(a, mut v, x.art, .Tile, side, a.tile_plays(p, t), look)
+            v.spacer("between", .Fill, .Fixed(NAME - L_SUB))
+            line(mut v, "name", x.name, side, L_SUB, WHITE, T_SMALL, ui.FACE_REGULAR)
+            second_line(mut v, x.sign, if x.phone { .Some(.Phone) } else { .None }, x.says, side, look.ink.soft)
+        }
+        if x.who {
+            // What is pressed of the artist reaches up over the name and down into the gap.
+            v.col("who", ui.Box { pad: ui.Insets { left: 0.0, top: side + NAME - WHOSE_UP, right: 0.0, bottom: 0.0 } }) { mut v =>
+                let wide = std.num.min<f32>(who_width(mut v, x.says, T_SMALL, 4096.0) + signs_wide(if x.phone { .Some(.Phone) } else { .None }), std.num.max<f32>(side, 48.0))
+                v.button_box("press", "Artist, ${x.says}", .Fixed(wide), .Fixed(WHOSE_UP + WHOSE + GAP), look.press, .Who(.Tile(k)))
+            }
+        }
+    }
+}

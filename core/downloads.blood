@@ -1,8 +1,6 @@
 /// What is available without a network, separately from the library and the streaming cache.
 namespace bloodbeat.core
 
-const DOWNLOAD_ROW: f32 = 72.0
-
 @derive(Copy, Eq)
 enum DownloadSection { Active, Attention, Downloaded }
 
@@ -176,11 +174,20 @@ fn DownloadJob.kind(j: DownloadJob) -> (str, Sign) {
     else { ("Playlist", .Lists) }
 }
 
-fn App.download_cover(a: App, j: DownloadJob) -> view str from { a } {
-    for song in j.songs.view_of() {
-        if a.places.lookup(song.id) is .Some(i) && !a.tracks[i].cover.is_empty() { return a.tracks[i].cover }
+/// Its own picture: that of the playlist, the album or the song, as everywhere; else the first cover known of its songs.
+fn App.download_art(a: App, j: DownloadJob) -> Art {
+    let (_, sign) = j.kind()
+    let key = j.key
+    if key.starts_with("mix:") {
+        let id = std.num.parse_u64(key[4..key.len()]) ?? 0
+        if a.list_at(id) is .Some(at) { return Art { covers: a.list_covers(at), sign } }
     }
-    ""
+    if key.starts_with("list:") { for x in a.kept.far_lists.view_of() { if x.id == key[5..key.len()] && !x.cover.is_empty() { return art_of(x.cover, sign) } } }
+    if key.starts_with("album:") { for x in a.kept.albums.view_of() { if x.id == key[6..key.len()] && !x.cover.is_empty() { return art_of(x.cover, sign) } } }
+    for song in j.songs.view_of() {
+        if a.places.lookup(song.id) is .Some(i) && !a.tracks[i].cover.is_empty() { return art_of(a.tracks[i].cover, sign) }
+    }
+    art_of("", sign)
 }
 
 /// A notification opens Library's Downloads filter, even before the saved screen can be restored.
@@ -192,7 +199,6 @@ pub fn App.open_downloads(mut a: App) {
 }
 
 fn App.download_rows(a: App, mut p: Page) {
-    p.rows.push(.Title)
     if !a.offline.error.is_empty() || a.offline.jobs.is_empty() {
         p.says = if a.offline.error.is_empty() { "Download music to listen offline" } else { a.offline.error.clone() }
         p.rows.push(.Says)
@@ -224,11 +230,6 @@ fn App.download_key(a: App, place: Place) -> str {
 
 fn App.download_line(a: App, mut p: Page) {
     if a.job_at.contains(a.download_key(p.place)) { p.rows.push(.DownloadStatus) }
-}
-
-/// A detail head already leaves half a gap below its facts; the short title keeps only TITLE_LOW.
-fn download_status_top(place: Place) -> f32 {
-    if place is .OfflineGroup(_) { GAP - TITLE_LOW } else { GAP / 2.0 }
 }
 
 fn App.download_filter(a: App, mut p: Page) {
@@ -540,15 +541,7 @@ fn DownloadJob.shows_under(j: DownloadJob) -> bool {
 
 fn DownloadJob.status_height(j: DownloadJob) -> f32 {
     let words = L_NAME + (if j.shows_under() { L_SUB } else { 0.0 }) + (if j.shows_saved() { L_SUB } else { 0.0 })
-    let mark = if j.retryable() { BOX } else { ICON_ROW }
-    2.0 * GAP + std.num.max<f32>(words, mark)
-}
-
-/// The progress rule reaches the edge; other rows already have room below their centred text and its last baseline.
-fn DownloadJob.item_under(j: DownloadJob) -> f32 {
-    if j.working() { return 0.0 }
-    let words = L_NAME + L_SUB * if j.shows_under() { 3.0 } else { 2.0 }
-    (DOWNLOAD_ROW - words) / 2.0 + PAD / 2.0
+    2.0 * GAP + std.num.max<f32>(words, if j.retryable() { BOX } else { ICON_ROW })
 }
 
 fn DownloadJob.saved_words(j: DownloadJob) -> str {
@@ -588,117 +581,69 @@ fn App.download_fraction(a: App, j: DownloadJob) -> f32 {
     std.num.min<f32>((j.done.to_f32() + part) / j.total.to_f32(), 1.0)
 }
 
-fn download_progress_line(a: App, mut v: ui.View<Msg>, j: DownloadJob, w: f32, h: f32, look: Look) {
-    let part = a.download_fraction(j)
-    if part > 0.0 {
-        v.col("progress", ui.Box { h: .Fixed(h), justify: .End }) { mut v => lit_line(mut v, w * part, 2.0, false, look.ink.lit) }
+/// What can be done with a download in its row: try again or cancel, and remove. Each stands under its own words.
+fn App.download_keys(a: App, k: u64, name: str) -> Vec<Key> {
+    let j = a.offline.jobs.view_of()[k]
+    let id = a.job_ids[k]
+    let keys: Vec<Key> = []
+    if j.main_op() is .Some(act) {
+        let says = if act == .CancelDownload { "Cancel" } else { said(act).0 }
+        keys.push(Key { says, spoken: "$says: $name", msg: .DownloadControl { id, act }, tall: ROW, filled: act == .RetryDownload })
     }
+    if j.removable() { keys.push(Key { says: "Remove", spoken: "Remove download: $name", msg: .DownloadControl { id, act: .DeleteDownload }, tall: ROW }) }
+    keys
 }
 
-/// What a control of a download is drawn under: two of one name beside each other would be one to the toolkit, and a press
-/// on the second would do what the first does.
-fn control_key(act: Act) -> str { said(act).0 }
-
-fn download_button(mut v: ui.View<Msg>, id: u64, name: str, act: Act, title: str, w: f32, look: Look) {
-    let key = control_key(act)
-    let main = act == .RetryDownload
-    let bed = v.style(ui.Style { bg: fill(if main { look.ink.key } else { look.ink.up }), radius: CORNER })
-    let word = ink(mut v, WHITE, T_SUB, ui.FACE_SEMIBOLD, .Center)
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(ROW) }) { mut v =>
-        v.col("center", ui.Box { h: .Fill, justify: .Center, style: press_mark(mut v) }) { mut v =>
-            v.col("key", ui.Box { h: .Fixed(BOX), justify: .Center, style: bed }) { mut v =>
-                v.text_box("word", title, .Fill, .Fixed(L_SUB), word)
-            }
-        }
-        v.decorative()
-        v.button_box("press", "$title: $name", .Fill, .Fixed(ROW), look.press, .DownloadControl { id, act })
-    }
+/// How it stands in one line: what is wrong or still to come, and how much of it is here.
+fn App.download_line_words(a: App, j: DownloadJob) -> str {
+    let (state, under, _) = a.download_words(j)
+    let parts: Vec<str> = [state]
+    if !under.is_empty() { parts.push(under) }
+    let saved = j.saved_words()
+    if !saved.is_empty() { parts.push(saved) }
+    std.text.join(parts, " · ")
 }
 
+/// A download, as the row everything has: its second line says how it stands, a line at its foot how far it is.
+fn download_row(a: App, mut v: ui.View<Msg>, r: u64, k: u64, look: Look) {
+    let j = a.offline.jobs.view_of()[k]
+    let (kind, sign) = j.kind()
+    let (_, _, mark) = a.download_words(j)
+    card_row(a, mut v, r, Card {
+        art: a.download_art(j), name: j.name.clone(), sign, kind, under: a.download_line_words(j), mark: .Some(mark)
+        rail: if j.working() { a.download_fraction(j) } else { -1.0 }, tap: .Some(.DownloadItem(a.job_ids[k])), end: .Download(k)
+    }, look)
+}
+
+/// How a download stands, on the page of what is downloaded: all of it, on a ground of its own.
 fn download_status(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: Look) {
     let j = a.offline.jobs.view_of()[k]
     let (name, under, sign) = a.download_words(j)
     let saved = j.saved_words()
-    let retry = j.retryable()
-    let columns: u64 = if retry { 3 } else { 2 }
-    let retry_w = 80.0
-    let w = std.num.max<f32>(a.width - 2.0 * SIDES, 0.0)
-    let lead = GAP - ink_in(sign) * ICON_ROW / 24.0
-    let room = std.num.max<f32>(w - ICON_ROW - lead - 2.0 * GAP - if retry { retry_w + GAP } else { 0.0 }, 0.0)
     let h = j.status_height()
-    let top = download_status_top(p.place)
-    let bed = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, 0.09)), radius: CORNER, clip_children: true })
-    v.col_ix(r, ui.Box { h: .Fixed(p.talls[r]), pad: ui.Insets { left: SIDES, top, right: SIDES, bottom: p.talls[r] - top - h } }) { mut v =>
+    let again = Key { says: said(.RetryDownload).0, spoken: "${said(.RetryDownload).0}: ${j.name}", msg: .DownloadControl { id: a.job_ids[k], act: .RetryDownload }, tall: ROW, filled: true }
+    let columns: u64 = if j.retryable() { 3 } else { 2 }
+    let w = std.num.max<f32>(a.width - 2.0 * SIDES, 0.0)
+    let edge = THUMB_INSET - SIDES
+    let room = std.num.max<f32>(w - COVER - GAP - if columns == 3 { GAP + again.wide(mut v) + edge } else { GAP }, 0.0)
+    let bed = v.style(ui.Style { bg: fill(look.ink.raised), radius: CORNER, clip_children: true })
+    v.col_ix(r, ui.Box { h: .Fixed(p.talls[r]), pad: ui.Insets { left: SIDES, top: OVER_ART, right: SIDES, bottom: std.num.max<f32>(p.talls[r] - OVER_ART - h, 0.0) } }) { mut v =>
         v.stack_at("status", a.job_ids[k], ui.Box { w: .Fixed(w), h: .Fixed(h), style: bed }) { mut v =>
-            v.row("words", ui.Box { h: .Fixed(h), align: .Center, gap: GAP, pad: a.sided(lead, 0.0, GAP, 0.0) }) { mut v =>
+            v.row("words", ui.Box { h: .Fixed(h), align: .Center, gap: GAP, pad: a.sided(0.0, 0.0, if columns == 3 { edge } else { GAP }, 0.0) }) { mut v =>
                 for i in 0..columns {
                     match a.nth(i, columns) {
-                        0 => sign_in(mut v, sign, ICON_ROW, if sign == .Failed { ALARM } else { look.ink.soft })
+                        0 => v.col("sign", ui.Box { w: .Fixed(COVER), align: .Center }) { mut v => sign_in(mut v, sign, ICON_ROW, if sign == .Failed { ALARM } else { look.ink.soft }) }
                         1 => v.col("copy", ui.Box { w: .Fixed(room) }) { mut v =>
-                            line(mut v, "title", name, room, L_NAME, WHITE, T_NAME, ui.FACE_MEDIUM)
-                            if !under.is_empty() { line(mut v, "under", under, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
-                            if !saved.is_empty() { line(mut v, "saved", saved, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
+                            line(mut v, "title", name, room, L_NAME, WHITE, T_NAME, ui.FACE_REGULAR)
+                            if !under.is_empty() { line(mut v, "under", under, room, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) }
+                            if !saved.is_empty() { line(mut v, "saved", saved, room, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) }
                         }
-                        _ => download_button(mut v, a.job_ids[k], j.name, .RetryDownload, "Try again", retry_w, look)
+                        _ => button(mut v, "again", again, look)
                     }
                 }
             }
-            download_progress_line(a, mut v, j, w, h, look)
-        }
-    }
-}
-
-fn download_item(a: App, mut v: ui.View<Msg>, k: u64, h: f32, look: Look) {
-    let j = a.offline.jobs.view_of()[k]
-    let id = a.job_ids[k]
-    let (state, under, sign) = a.download_words(j)
-    let (kind, mark) = j.kind()
-    let saved = j.saved_words()
-    let about = if saved.is_empty() { kind } else { "$kind · $saved" }
-    let cover = a.download_cover(j)
-    let main = j.main_op()
-    let columns: u64 = if main.is_some() && j.removable() { 3 } else { 2 }
-    let key_w = 60.0
-    let body = std.num.max<f32>(a.width - 2.0 * SIDES - (columns - 1).to_f32() * (key_w + GAP), 0.0)
-    let room = std.num.max<f32>(body - COVER - GAP, 0.0)
-    v.row_at("download", id, ui.Box { h: .Fixed(h), gap: GAP, align: .Center, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: h - DOWNLOAD_ROW } }) { mut v =>
-        for i in 0..columns {
-            match a.nth(i, columns) {
-                0 => v.stack("body", ui.Box { w: .Fixed(body), h: .Fixed(DOWNLOAD_ROW) }) { mut v =>
-                    v.row("details", ui.Box { h: .Fixed(DOWNLOAD_ROW), gap: GAP, align: .Center }) { mut v =>
-                        for n in 0..2 {
-                            if a.nth(n, 2) == 0 {
-                                if cover.is_empty() { blank(mut v, mark, COVER, look) }
-                                else { framed(a, mut v, "cover", .Row, cover, COVER, look.square, look) }
-                            } else {
-                                v.col("copy", ui.Box { w: .Fixed(room) }) { mut v =>
-                                    line(mut v, "name", j.name, room, L_NAME, WHITE, T_NAME, ui.FACE_MEDIUM)
-                                    // With a cover, the kind sign stands before the kind, as in every other row.
-                                    v.row("kind", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
-                                        let said = if cover.is_empty() { 0.0 } else { ICON_INLINE + 4.0 }
-                                        if !cover.is_empty() { sign_in(mut v, mark, ICON_INLINE, look.ink.soft) }
-                                        line(mut v, "text", about, std.num.max<f32>(room - said, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
-                                    }
-                                    // Failure stays readable: the bang carries the red, the words keep the soft ink.
-                                    if sign == .Failed {
-                                        v.row("state", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
-                                            sign_in(mut v, .Failed, ICON_INLINE, ALARM)
-                                            line(mut v, "text", state, std.num.max<f32>(room - ICON_INLINE - 4.0, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
-                                        }
-                                    } else { line(mut v, "state", state, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
-                                    if !under.is_empty() { line(mut v, "under", under, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
-                                }
-                            }
-                        }
-                    }
-                    v.decorative()
-                    v.button_box("press", "${j.name}, $about, $state${if under.is_empty() { "" } else { ", $under" }}", .Fill, .Fixed(DOWNLOAD_ROW), look.press, .DownloadItem(id))
-                    download_progress_line(a, mut v, j, body, DOWNLOAD_ROW, look)
-                }
-                n => if n == 1 && main is .Some(act) {
-                    download_button(mut v, id, j.name, act, if act == .CancelDownload { "Cancel" } else { "Retry" }, key_w, look)
-                } else { download_button(mut v, id, j.name, .DeleteDownload, "Remove", key_w, look) }
-            }
+            let part = a.download_fraction(j)
+            if part > 0.0 { v.col("progress", ui.Box { h: .Fixed(h), justify: .End }) { mut v => lit_line(mut v, w * part, 2.0, false, look.ink.lit) } }
         }
     }
 }

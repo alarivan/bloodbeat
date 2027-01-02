@@ -1,10 +1,7 @@
 package app.bloodbeat;
 
 import android.content.Context;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.AtomicFile;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -34,7 +31,7 @@ final class Kept {
     static final ExecutorService thread = Executors.newSingleThreadExecutor();
     private static final byte[] EMPTY = new byte[0];
     private static final String NO_SOURCES = "{}";
-    private static final String UNREADABLE = "The library could not be read. Its file was left unchanged.";
+    private static final String UNREADABLE = "Library not read\nIts file was left unchanged";
     private static byte[] current;
     private static String stored = NO_SOURCES, lastNotice;
     private static boolean legacy, unreadable;
@@ -92,7 +89,7 @@ final class Kept {
                 try {
                     save(app, parts);
                 } catch (IOException | GeneralSecurityException | ProviderException | SecurityException e) {
-                    notice(app, "Could not secure the source settings. The original library was kept; try restarting Bloodbeat.");
+                    notice(app, "Settings not secured\nLibrary kept; restart Bloodbeat");
                 }
             } else {
                 readSources(app);
@@ -120,7 +117,7 @@ final class Kept {
         } catch (NoSuchFileException e) {
             // No source settings have been kept yet.
         } catch (IOException | GeneralSecurityException | ProviderException | SecurityException e) {
-            notice(app, "Could not open the saved source settings. Restart Bloodbeat or re-enter the TorBox key and addon addresses in Settings.");
+            notice(app, "Sources not opened\nRestart, or enter them again");
         }
     }
 
@@ -141,9 +138,9 @@ final class Kept {
             current = savedSources ? json : parts.joined(stored);
             addons(app, current);
             if (savedSources) lastNotice = null;
-            else notice(app, "The library was saved, but the source settings were not. Try re-entering them after restarting Bloodbeat.");
+            else notice(app, "Sources not saved\nRestart and enter them again");
         } catch (IOException | GeneralSecurityException | ProviderException | SecurityException e) {
-            notice(app, "Could not save the library or source settings. Try again after restarting Bloodbeat.");
+            notice(app, "Library not saved\nRestart Bloodbeat and try again");
         }
     }
 
@@ -207,7 +204,7 @@ final class Kept {
     private static void notice(Context app, String message) {
         if (message.equals(lastNotice)) return;
         lastNotice = message;
-        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(app, message, Toast.LENGTH_LONG).show());
+        Phone.say(app, "!" + message);
     }
 
     /** Same-directory rename, with an observable failure before the original is touched. */

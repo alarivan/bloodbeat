@@ -1,13 +1,11 @@
 package app.bloodbeat;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
-import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -21,7 +19,7 @@ final class BackupFiles {
     private static final int LIMIT = 16 * 1024 * 1024, M3U_LIMIT = 2 * 1024 * 1024;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService documents = Executors.newSingleThreadExecutor();
-    private static final String UNCHANGED = "Nothing was changed.";
+    private static final String UNCHANGED = "Nothing was changed";
 
     private BackupFiles() {}
 
@@ -29,13 +27,13 @@ final class BackupFiles {
         Kept.thread.execute(() -> {
             byte[] data = Kept.backup(app);
             if (data == null) {
-                notice(app, "Could not prepare a backup without private source details, or the library could not be read.");
+                notice(app, "!No backup made\nThe library could not be prepared");
             } else if (data.length > LIMIT) {
-                notice(app, "This library is too large for a backup file (16 MiB limit).");
+                notice(app, "!Library too large\nA backup holds 16 MiB");
             } else {
                 documents.execute(() -> {
-                    if (!write(app, target, data)) notice(app, "Could not write the backup. Choose another location and try again.");
-                    else notice(app, "Backup exported. Audio is not included.");
+                    if (!write(app, target, data)) notice(app, "!Backup not written\nTry another place");
+                    else notice(app, "Backup exported\nAudio is not in it");
                 });
             }
         });
@@ -48,29 +46,21 @@ final class BackupFiles {
             try {
                 data = read(app, source, LIMIT);
                 if (data == null) {
-                    notice(app, "The backup is too large (16 MiB limit). " + UNCHANGED);
+                    notice(app, "!Backup over 16 MiB\n" + UNCHANGED);
                     return;
                 }
             } catch (IOException | SecurityException | IllegalArgumentException e) {
-                notice(app, "Could not read the backup file. " + UNCHANGED);
+                notice(app, "!Backup not read\n" + UNCHANGED);
                 return;
             }
             byte[] summary = Talks.backup(data, false);
             if (summary == null) {
-                notice(app, "Invalid or unsupported Bloodbeat backup. " + UNCHANGED);
+                notice(app, "!Not a Bloodbeat backup\n" + UNCHANGED);
                 return;
             }
             MAIN.post(() -> {
                 if (screen.isFinishing() || screen.isDestroyed()) return;
-                new AlertDialog.Builder(screen)
-                        .setTitle("Replace library and settings?")
-                        .setMessage(new String(summary, StandardCharsets.UTF_8)
-                                + "\n\nThis replaces playlists, saved items, history and backed-up settings."
-                                + " Keys, addon addresses and folder permissions already on this phone stay as they are."
-                                + "\n\nDownloads and their saved items on this phone stay. On another device, download the audio again.")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Restore backup", (dialog, button) -> Phone.confirmBackup(screen, data))
-                        .show();
+                Phone.askBackup(screen, data, summary);
             });
         });
     }
@@ -78,9 +68,9 @@ final class BackupFiles {
     static void exportM3u(Context app, Uri target, long playlist) {
         Kept.thread.execute(() -> {
             byte[] data = Kept.m3u(app, playlist);
-            if (data == null) notice(app, "Could not export this playlist without private source details, or it exceeds 2 MiB or 10,000 tracks.");
+            if (data == null) notice(app, "!Playlist not exported\nOr over 10,000 songs or 2 MiB");
             else documents.execute(() -> notice(app, write(app, target, data)
-                    ? "Playlist exported." : "Could not write the playlist. Choose another location and try again."));
+                    ? "Playlist exported" : "!Playlist not written\nTry another place"));
         });
     }
 
@@ -89,7 +79,7 @@ final class BackupFiles {
             try {
                 byte[] file = read(app, source, M3U_LIMIT);
                 if (file == null) {
-                    notice(app, "The playlist is too large (2 MiB limit). " + UNCHANGED);
+                    notice(app, "!Playlist over 2 MiB\n" + UNCHANGED);
                     return;
                 }
                 String name = "";
@@ -105,7 +95,7 @@ final class BackupFiles {
                 byte[] data = wire.toByteArray();
                 MAIN.post(() -> Phone.importM3u(data));
             } catch (IOException | SecurityException | IllegalArgumentException e) {
-                notice(app, "Could not read the playlist file. " + UNCHANGED);
+                notice(app, "!Playlist not read\n" + UNCHANGED);
             }
         });
     }
@@ -157,14 +147,14 @@ final class BackupFiles {
     }
 
     static void invalidM3u(Context app) {
-        notice(app, "Invalid UTF-8 M3U playlist, or the library is not ready. " + UNCHANGED);
+        notice(app, "!Not a UTF-8 M3U playlist\n" + UNCHANGED);
     }
 
     static void restored(Context app, boolean saved) {
-        notice(app, saved ? "Backup restored." : "Could not save the restored library. " + UNCHANGED);
+        notice(app, saved ? "Backup restored" : "!Restore not saved\n" + UNCHANGED);
     }
 
     static void notice(Context app, String message) {
-        MAIN.post(() -> Toast.makeText(app, message, Toast.LENGTH_LONG).show());
+        Phone.say(app, message);
     }
 }

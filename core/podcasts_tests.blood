@@ -69,11 +69,11 @@ fn status_of(a: App, id: str) -> str {
 test "directories come first, numbers by their worth, and each counts all below it" {
     let a = casting("")?
     assert listed(a) == ["Other/1", "Show/4", "Loose"]
-    open_row(mut a, 2)
+    open_row(mut a, 1)
     assert listed(a) == ["Other/1", "Show/4", "season 9/1", "Season 10/1", "Ep 9", "Ep 10", "Loose"]
     // The same name in another directory is another file.
-    open_row(mut a, 2)
     open_row(mut a, 1)
+    open_row(mut a, 0)
     assert listed(a) == ["Other/1", "Ep 9", "Show/4", "Loose"] && a.tracks[a.pages[0].songs[0]].id == "cast:Other/Ep 9"
 }
 
@@ -83,8 +83,8 @@ test "three deep opens in its place, each further in, and a directory that goes 
     open_row(mut a, 1)
     assert listed(a) == ["Deep/1", "x"] && a.tracks[a.pages[a.pages.len() - 1].songs[0]].artist == "Deep"
     does(mut a, .Back)
+    open_row(mut a, 1)
     open_row(mut a, 2)
-    open_row(mut a, 3)
     // What was opened is so wherever it stands.
     assert listed(a).slice(0, 5) == ["Other/1", "Show/4", "season 9/1", "Deep/1", "x"] && [s.deep for s in a.pages[0].sects] == [0, 0, 1, 2, 1]
     hears_of(mut a, Podcasts { folder: "Talks" })?
@@ -119,9 +119,9 @@ test "a directory that only became empty stays, during the Undo and after it, an
     hears_of(mut a, casts)?
     later(mut a, 10_500)
     assert listed(a) == ["Other/0", "Show/4", "Loose"]
-    open_row(mut a, 1)
+    open_row(mut a, 0)
     assert listed(a) == ["Other/0", "No episodes here", "Show/4", "Loose"]
-    open_row(mut a, 1)
+    open_row(mut a, 0)
     assert listed(a) == ["Other/0", "Show/4", "Loose"]
 }
 
@@ -129,7 +129,7 @@ test "empty directories alone are shown, one in another too" {
     let a = casting("")?
     hears_of(mut a, Podcasts { folder: "Talks", dirs: [dir("A", "A", ""), dir("B", "B", "A")] })?
     assert listed(a) == ["A/0"]
-    open_row(mut a, 1)
+    open_row(mut a, 0)
     assert listed(a) == ["A/0", "B/0"]
 }
 
@@ -391,7 +391,7 @@ test "holding a folder of Library plays the one last heard part of, else the fir
     let p = a.pages.view_of()[0]
     let k: u64 = 0
     for r in p.rows { if r is .Item(x) && p.tiles[x] is .Dir(_) { k = x } }
-    a.play_tile(k)
+    play_held_tile(mut a, k)
     assert a.queue == ["cast:Talks/b.mp3"]
     // What a later build wrote does not stop an older reading of the fields it knows.
     let b = App.new()
@@ -404,6 +404,6 @@ test "holding a folder that has only folders plays an episode from below" {
     let p = a.pages.view_of()[0]
     let k: u64 = 0
     for r in p.rows { if r is .Item(x) && p.tiles[x] is .Dir(_) { k = x } }
-    a.play_tile(k)
+    play_held_tile(mut a, k)
     assert a.queue == ["cast:Show/S1/a.mp3"]
 }

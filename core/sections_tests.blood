@@ -63,9 +63,11 @@ test "the saved songs stand first, and holding a row of Library plays it" {
     let row: u64 = 0
     let p = a.pages.view_of()[0]
     for r in 0..p.rows.len() { if p.rows[r] is .Item(k) && a.thing_name(p, p.tiles[k]) == "Record 1" { row = r } }
-    let _ = a.down(row_top(a, row) + LROW / 2.0)
+    let _ = a.down(row_top(a, row) + ROW / 2.0)
     later(mut a, 600)
     let _ = a.up()
+    // Its sheet.
+    does(mut a, .Do(.Play))
     assert a.queue == ["phone:2", "phone:3"] && a.pages.len() == 1
 }
 
@@ -204,7 +206,7 @@ test "an artist waits with the places of what comes, and without a connection ha
     assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums, .Singles, .Similar] && a.pages[1].says == "Fetching the rest…"
     assert holds_row(a, { r => r == Row.Wait })
     does(mut a, .Piece(.Singles))
-    assert a.pages[1].rows[1] == Row.Squares(3)
+    assert a.pages[1].rows[2] == Row.Squares(3)
     fails(mut a, asked(a, "deezer", "works"), "offline")
     assert a.pages[1].pieces == [Piece.Yours] && a.pages[1].piece == .Yours && a.pages[1].says == "Only what is on this phone"
     assert a.pages[1].songs == [0, 1, 2] && a.pages[1].rows.contains(Row.Press) && a.says(a.pages[1]) == "The rest of this artist could not be fetched."
@@ -421,7 +423,7 @@ test "who is like one's own artist is asked by the id his works were found under
     // The rest is there already; only these are still coming.
     assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums, .Similar] && a.pages[1].songs.len() == 1
     does(mut a, .Piece(.Similar))
-    assert a.pages[1].rows[1] == Row.Squares(3)
+    assert a.pages[1].rows[2] == Row.Squares(3)
     answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "deezer:6404", name: "Justice" }] })
     assert a.pages[1].piece == .Similar && a.pages[1].tiles[0] == .FarArtist(0) && a.pages[1].artists[0].name == "Justice"
     does(mut a, .Tile(0))
@@ -445,7 +447,7 @@ test "when nobody is like him the part is not there; when that could not be aske
     does(mut b, .Piece(.Similar))
     assert b.pages[1].rows.contains(Row.Press) && b.says(b.pages[1]) == "Similar artists could not be fetched."
     does(mut b, .Ask)
-    assert asked(b, "deezer", "alike") != std.u64.MAX && b.pages[1].rows[1] == Row.Squares(3) && asked(b, "deezer", "works") == std.u64.MAX
+    assert asked(b, "deezer", "alike") != std.u64.MAX && b.pages[1].rows[2] == Row.Squares(3) && asked(b, "deezer", "works") == std.u64.MAX
 }
 
 test "without the one sure match nobody is asked who is like him" {

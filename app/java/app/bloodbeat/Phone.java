@@ -6,6 +6,7 @@ import android.os.Looper;
 import android.graphics.drawable.Drawable;
 import android.view.HapticFeedbackConstants;
 import android.widget.EditText;
+import android.widget.Toast;
 
 import org.bloodlang.ui.BloodView;
 import org.json.JSONObject;
@@ -21,11 +22,12 @@ final class Phone {
     /** What Blood is told, as in {@code exports.blood}. */
     static final int COVER = 1, MUSIC = 2, NOW = 3, KEPT = 4, FOUND = 5, SILENT = 6, QUEUED = 7, FOLDER = 8, PODCASTS = 9,
             REFUSED = 10, KEYBOARD = 11, TODAY = 12, DOWNLOADS = 13, DOWNLOAD_PROGRESS = 14, OPEN_DOWNLOADS = 15,
-            RESTORE = 16, IMPORT_M3U = 17;
+            RESTORE = 16, IMPORT_M3U = 17, ASK_RESTORE = 18, SAY = 19;
     /** What it asks. */
     private static final int TOGGLE = 1, NEXT = 2, PREVIOUS = 3, SEEK = 4, ASK = 5, THUD = 6, ASIDE = 7, JUMP = 8, REPEAT = 9,
             AWAKE = 10, TINT = 11, SPEAKER = 12, ASK_PODCASTS = 13, VIDEO = 14, ASKED = 15, WAIT = 16, STOP_LYRICS = 17;
-    private static final int FULLSCREEN = 18, SLEEP_TIMER = 19, BACKUP_PICKER = 20, RESTORE_FAILED = 21, M3U_PICKER = 22, M3U_FAILED = 23;
+    private static final int FULLSCREEN = 18, SLEEP_TIMER = 19, BACKUP_PICKER = 20, RESTORE_FAILED = 21, M3U_PICKER = 22, M3U_FAILED = 23,
+            RESTORE_ANSWER = 24;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final ConcurrentHashMap<Long, CompletableFuture<JSONObject>> lyrics = new ConcurrentHashMap<>();
     private static volatile BloodView view;
@@ -82,9 +84,30 @@ final class Phone {
         if (to != null) to.postEvent(what, data);
     }
 
-    static void confirmBackup(MainActivity activity, byte[] data) {
+    /** The backup the app is asking about, until its sheet is answered. */
+    private static byte[] asked;
+
+    static void askBackup(MainActivity activity, byte[] data, byte[] summary) {
         BloodView to = view;
-        if (screen != activity || to == null || !to.postEvent(RESTORE, data)) BackupFiles.restored(app, false);
+        asked = data;
+        if (screen != activity || to == null || !to.postEvent(ASK_RESTORE, summary)) BackupFiles.restored(app, false);
+    }
+
+    private static void answerBackup(boolean take) {
+        byte[] data = asked;
+        asked = null;
+        if (!take || data == null) return;
+        BloodView to = view;
+        if (to == null || !to.postEvent(RESTORE, data)) BackupFiles.restored(app, false);
+    }
+
+    /** A message, a failure beginning with {@code !}: on the app's own card, or by Android where no screen is there. */
+    static void say(Context context, String message) {
+        main.post(() -> {
+            BloodView to = view;
+            if (to == null || !to.postEvent(SAY, message.getBytes(StandardCharsets.UTF_8)))
+                Toast.makeText(context, message.startsWith("!") ? message.substring(1) : message, Toast.LENGTH_LONG).show();
+        });
     }
 
     static void importM3u(byte[] data) {
@@ -239,6 +262,7 @@ final class Phone {
             else if (what == RESTORE_FAILED) BackupFiles.restored(app, false);
             else if (what == M3U_PICKER && screen != null) screen.askM3u(value);
             else if (what == M3U_FAILED) BackupFiles.invalidM3u(app);
+            else if (what == RESTORE_ANSWER) answerBackup(value != 0);
         });
     }
 }

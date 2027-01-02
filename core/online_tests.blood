@@ -343,7 +343,7 @@ test "an artist at a source shows one part at a time: fifty songs, albums, singl
     assert a.acts() == [Act.Back, .Save, .Shuffle, .Play] && a.here() == [Act.AddTo, .After, .FoldPicture]
     for (piece, tile) in [(Piece.Albums, Tile.FarAlbum(0)), (.Singles, .FarAlbum(1)), (.Similar, .FarArtist(0))] {
         does(mut a, .Piece(piece))
-        assert under_head(a).len() == 1 && a.pages[top(a)].tiles[0] == tile
+        assert under_head(a) == [Row.Over(6), .Tiles { at: 0, across: 3 }] && a.pages[top(a)].tiles[0] == tile
         // Play is for the popular songs wherever one looks.
         assert a.pages[top(a)].songs.len() == 50
     }
@@ -596,7 +596,7 @@ test "name-only artist lookup defers to phone files or a supplied artist id with
 test "name-only artist held for playback uses an addon with YouTube off" {
     let a = holding([])?
     settled(mut a, false, "", [Source { addon: artist_addon("arch") }])
-    a.play_late(Late { kind: "artist", id: "", name: "Sade" })
+    a.chosen_act(Late { kind: "artist", id: "", name: "Sade" }, .None, .Play)
     let n = artist_search(a, "arch")
     assert n != std.u64.MAX && a.fetching() && asked(a, "youtube", "search") == std.u64.MAX
     answer(mut a, n, bloodbeat.sources.Found { artists: [bloodbeat.sources.Artist { id: "eclipse:arch:s", name: "Sade" }] })
@@ -703,7 +703,7 @@ test "an album he has one song of shows it all in order, his own in its place, a
     assert a.questions.get_view(n) is .Some(q) && q.song is .Some(s) && s.record == "Homogenic" && s.artist == "Björk" && s.id == "" && q.text == ""
     answer(mut a, n, bloodbeat.sources.Found { songs: [listing(10, "Hunter", "Björk"), listing(11, "Joga", "Björk"), listing(12, "Bachelorette", "Björk")] })
     assert on_page(a, 1) == ["deezer:10", "phone:1", "deezer:12"] && !a.pages[1].rows.contains(Row.Wait)
-    assert a.album_line(a.pages[1], 0) == "Album · 3 songs · 9 min" && marks_phones(a, a.pages[1])
+    assert a.album_line(a.pages[1], 0) == "Album · 3 songs · 9 min" && a.phone_mark("phone:1") == .Some(.Phone)
     does(mut a, .Song(0))
     assert a.queue == ["deezer:10", "phone:1", "deezer:12"]
     assert sources_of(a, "deezer:10")? == ["youtube"]
@@ -759,7 +759,7 @@ test "an artist's page has the top songs, his own apart, and the records he has 
     assert on_page(a, 1) == ["phone:1"] && under_head(a)[1] == Row.Word && a.pages[1].tiles[0] == .Album(0)
     does(mut a, .Piece(.Albums))
     let p = a.pages[1]
-    assert p.tiles.contains(Tile.Album(0)) && p.tiles.len() == 2
+    assert p.tiles.contains(Tile.Album(0)) && p.tiles.len() == 3
     assert [p.albums[k].title.clone() for k in 0..p.albums.len() if p.tiles.contains(Tile.FarAlbum(k))] == ["Post"]
     // A record he has not opens whole at the catalogue it was found in.
     let post: u64 = 0
@@ -920,7 +920,7 @@ test "with nothing on that can play them, a catalogue's songs, records and artis
     // It still begins with Popular.
     assert a.pages[1].pieces == [Piece.Yours, .Popular, .Albums] && a.pages[1].piece == .Popular && on_page(a, 1) == ["phone:1"]
     does(mut a, .Piece(.Albums))
-    assert a.pages[1].tiles == [Tile.Album(0), .Gap]
+    assert a.pages[1].tiles == [Tile.Album(0), .Gap, .Gap]
     does(mut a, .Piece(.Popular))
     does(mut a, .Do(.Play))
     assert a.queue == ["phone:1"]
@@ -928,7 +928,7 @@ test "with nothing on that can play them, a catalogue's songs, records and artis
     a.kept.addons = [Source { addon: finder("names") }]
     a.repage(.Artist("Björk"), false)
     does(mut a, .Piece(.Albums))
-    assert a.pages[1].tiles.len() == 2 && a.pages[1].albums.len() == 2
+    assert a.pages[1].tiles.len() == 3 && a.pages[1].albums.len() == 2
     does(mut a, .Piece(.Popular))
     assert on_page(a, 1) == ["deezer:10", "phone:1"]
 }

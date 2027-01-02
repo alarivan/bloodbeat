@@ -8,13 +8,10 @@ const T_TITLE: f32 = 24.0
 const T_ARTIST: f32 = 30.0
 const T_HEAD: f32 = 22.0
 const T_PART: f32 = 16.0
-/// A row (song, sheet, setting, what plays), its second line, and counts, facts and buttons.
+/// A row's name, in one weight wherever a row stands.
 const T_NAME: f32 = 14.0
-const T_SUB: f32 = 12.0
+/// All small letters: second lines, counts, facts, times, buttons, names under covers, the places' words.
 const T_SMALL: f32 = 12.0
-/// A name under a cover, and the places' words.
-const T_CARD: f32 = 12.0
-const T_WORD: f32 = 12.0
 /// The player's song and artist, a sheet's heading, the fields.
 const T_SONG: f32 = 20.0
 const T_BY: f32 = 14.0
@@ -49,36 +46,41 @@ const CORNER: f32 = 5.0
 // Rows and covers.
 const ROW: f32 = 48.0
 const COVER: f32 = 36.0
-/// The row a part opens with, and the covers at its end while it is folded. With what its neighbours hold over and under
-/// theirs, `GAP` is seen on both sides of its name; what is pressed of it reaches out of the row.
+/// A heading's own line. With what its neighbours hold over and under theirs, `GAP` is seen on both sides of its name.
+/// Where it does not stand right under a page's name its row is `KEY` high, as it is pressed, and the line at its end:
+/// `GAP` is under every heading, whatever stands over it.
 const SECT: f32 = 2.0 * GAP
-/// A directory's, within another part, and how far in what is within begins.
-const SECT_IN: f32 = 44.0
+/// Each step further into a directory.
 const IN: f32 = 10.0
+/// The small covers at a folded part's end, and between two.
 const PEEK: f32 = 16.0
+const PEEK_GAP: f32 = 3.0
 /// A row of a sheet and of Settings.
 const ITEM: f32 = 44.0
-/// A cover that goes sideways, the gap between two, and what stands under it: its name, and its artist as pressed.
-const WIDE: f32 = 96.0
+/// Covers across, on every page and in the rows that go sideways.
+const COVERS_ACROSS: u64 = 3
+/// What stands under a cover: its name, and its artist as pressed.
 const NAME: f32 = 21.0
 const WHOSE: f32 = 16.0
 /// How far what is pressed of that artist reaches up over the name; with the gap below it is 32 high.
 const WHOSE_UP: f32 = 8.0
+/// Over a cover that follows a heading or a head, as a row holds it over its own.
+const OVER_ART: f32 = GAP / 2.0
 /// Over and under a sideways row's covers.
-const RAIL: f32 = 2.0 + NAME + WHOSE + GAP
-/// Covers across in Library.
-const ACROSS_LIBRARY: u64 = 4
+const RAIL: f32 = OVER_ART + NAME + WHOSE + GAP
 /// The picture in a head: a cover's side, and an artist's photo.
 const HEAD_ART: f32 = 160.0
 const ARTIST_PHOTO: f32 = 190.0
+/// Under a head's last line: with what the line and the next row hold, `GAP` is seen.
+const HEAD_LOW: f32 = 2.0
 /// The arrow beside a head's names, and the small picture there while it is folded.
 const SMALL_ART: f32 = 44.0
 /// What can be pressed at a row's end: the dots, a cross, a handle.
 const END_KEY: f32 = 48.0
 const GRIP: f32 = 48.0
+/// An artist's name in a row, as pressed.
+const WHO_TALL: f32 = 32.0
 
-/// Recent's small word over its rows.
-const WORD: f32 = 28.0
 /// A cross at the thumb's edge, and the room it keeps.
 const CROSS_REACH: f32 = END_KEY
 
@@ -93,13 +95,23 @@ const STROKE: f32 = 2.1
 /// A sign beside a line of small letters, and one in a field.
 const ICON_INLINE: f32 = 12.0
 const ICON_FIELD: f32 = 20.0
+/// Between a small sign and the small words after it. In a button it is `PAD`, in a row `GAP`.
+const SIGN_GAP: f32 = 4.0
+/// The line under what is on: its height, and how far it stands under the sign or the word.
+const ON_LINE: f32 = 3.0
+const ON_GAP: f32 = 4.0
+/// The share of white in a ground that is a little lighter than what it lies on: buttons, chips, fields, cards, switches
+/// that are off. The cards under Earlier have half of it.
+const LIGHT: f32 = 0.08
 
 // The foot, from its top.
 const FOOT_TOP: f32 = 0.0
+/// How far in from its bed what is typed begins.
+const FIELD_IN: f32 = GAP
 /// The search's field, and it with what stands over and under it.
 const FIELD_BOX: f32 = 44.0
 const FIELD: f32 = FIELD_BOX + 2.0 * GAP
-const CARD_COVER: f32 = 40.0
+const CARD_COVER: f32 = COVER
 /// What plays: its cover with the padding round it, and under that the line of how far the song is.
 const CARD_BODY: f32 = CARD_COVER + 2.0 * GAP
 const CARD: f32 = CARD_BODY + 3.0
@@ -113,13 +125,14 @@ const MENU_HIDES: f32 = 0.82
 /// A row of buttons, all of it pressed: the outline of Play, the tallest there, with the padding over and under it.
 const ACTS: f32 = 39.0 + 2.0 * GAP
 /// The parts of an artist, and the actions under them.
-const PIECES: f32 = BOX + GAP
+const PIECES: f32 = FILTER_CHIP + GAP
 const PIECES_UP: f32 = 12.0
 const PIECES_TOP: f32 = GAP
 
 // The player.
 const COVER_MIN: f32 = 48.0
 const COVER_MOST: f32 = 300.0
+/// The song, its artist and where its sound is from; what stands under them keeps `GAP` away.
 const NAMES: f32 = 62.0
 const FOLD_ROW: f32 = 44.0
 const LYRICS_ROW: f32 = 48.0
@@ -128,11 +141,13 @@ const SEEK: f32 = 44.0
 const KEYS: f32 = 58.0
 const LOW_KEYS: f32 = 48.0
 const LAST_ROW: f32 = 48.0
-const SOUND_KEY: f32 = 140.0
 const PLAYER_BTN: f32 = 48.0
 const PLAYER_ICON: f32 = 24.0
 /// Center the sign in its key; move the key in rather than the sign.
 const PLAYER_EDGE: f32 = THUMB_INSET - (PLAYER_BTN - PLAYER_ICON) / 2.0
+/// The sleep timer's button with its longest words, and the most Speakers takes.
+const SLEEP_KEY: f32 = 92.0
+const SPEAKERS_KEY: f32 = 120.0
 const PLAY_W: f32 = 64.0
 const PLAY_H: f32 = 48.0
 
@@ -142,10 +157,8 @@ const SHEET_HEAD: f32 = 60.0
 const SHEET_TOP: f32 = 2.0 + SHEET_HEAD + 2.0
 const SHEET_END: f32 = GAP
 const TYPED: f32 = KEY + 2.0 * GAP
-const DONE: f32 = 72.0
-/// The menu behind More: a row of it, and the word over a row.
+/// A row of the menu behind More.
 const MENU: f32 = 48.0
-const MENU_WORD: f32 = 20.0
 
 // The card of Undo.
 const CARD_SAYS: f32 = 48.0
@@ -158,9 +171,7 @@ const MARK: f32 = 18.0
 const SW_W: f32 = 40.0
 const SW_H: f32 = 22.0
 
-// Library as one list, and Home's grid.
-const LCOVER: f32 = 48.0
-const LROW: f32 = LCOVER + ROW - COVER
+// Home's grid and Library's filters.
 /// A card of Home's grid, two across; its cover is as high.
 const CARD_H: f32 = 44.0
 /// How far what is pressed of it reaches over it and under it: 48 high.
@@ -169,7 +180,7 @@ const CARD_REACH: f32 = 2.0
 /// active word's chip also holds the cross that takes the part out, so every row keeps room for one.
 const FILTER_CHIP: f32 = BOX + 4.0
 const CHIP_PAD: f32 = 8.0
-const CHIP_CROSS: f32 = ICON_INLINE + 3.0
+const CHIP_CROSS: f32 = ICON_INLINE + SIGN_GAP
 /// The room each part's word is given when the rows are cut, in the parts' order, a little over what its letters take
 /// in the app's one font; what is drawn hugs the word, this only says which row it lands on.
 const CHIP_WORDS: [f32; 6] = [48.0, 44.5, 39.0, 53.5, 39.5, 65.0]

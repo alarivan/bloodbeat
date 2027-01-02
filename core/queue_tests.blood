@@ -375,6 +375,8 @@ test "the player's parts fit what there is of the screen" {
     }
 }
 
+fn has_dots(a: App, i: u64) -> bool { a.song_end(a.pages[1], i) is .Song { dots: true, .. } }
+
 test "the player's dots are there only for a song that leads somewhere" {
     let songs = made(1, 2)
     songs[1].artist = ""
@@ -388,10 +390,10 @@ test "the player's dots are there only for a song that leads somewhere" {
     assert !a.open()
     // Nor beside it in the queue, where the next one has them, and another song that plays.
     let b = playing(2, 0)?
-    assert b.dotted(b.pages[1], 0) && b.dotted(b.pages[1], 1)
+    assert has_dots(b, 0) && has_dots(b, 1)
     b.tracks[b.pages[1].songs[0]].artist = ""
     b.tracks[b.pages[1].songs[0]].album = ""
-    assert !b.dotted(b.pages[1], 0) && b.dotted(b.pages[1], 1)
+    assert !has_dots(b, 0) && has_dots(b, 1)
     assert a.leads(a.places.lookup("phone:0") ?? GONE) == [Act.Artist, .Album]
 }
 

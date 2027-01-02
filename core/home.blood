@@ -392,7 +392,7 @@ fn App.catalog_part(a: App, mut p: Page, key: str, row: bloodbeat.sources.eclips
     p.catalogs.push(key.clone())
     let id = "home:$key"
     let failed = !c.came && !c.trouble.is_empty()
-    let part = Sect { id, name: row.name.clone(), many: if failed { "not reached" } else { addon.clone() }, open: false, wide: WIDE }
+    let part = Sect { id, name: row.name.clone(), many: if failed { "not reached" } else { addon.clone() }, open: false, wide: a.side(COVERS_ACROSS) }
     if c.came && row.kind != "track" {
         let tiles: Vec<Tile> = []
         for x in c.albums { tiles.push(.FarAlbum(p.albums.len())); p.albums.push(x.clone()) }
@@ -414,7 +414,7 @@ fn App.catalog_part(a: App, mut p: Page, key: str, row: bloodbeat.sources.eclips
             p.rows.push(.Unreached(k))
             p.rows.push(.Again(k))
         } else if !c.came {
-            if row.kind == "track" { for _n in 0..3 { p.rows.push(.Wait) } } else { p.rows.push(.Squares(3)) }
+            if row.kind == "track" { for _n in 0..3 { p.rows.push(.Wait) } } else { p.rows.push(.Over(OVER_ART.to_u64())); p.rows.push(.Squares(COVERS_ACROSS)) }
         } else {
             let n = std.num.min<u64>(c.shown, songs.len())
             for x in from..from + n { p.rows.push(.Song(x)) }
@@ -437,7 +437,7 @@ fn App.longer_says(a: App, p: Page, k: u64) -> str {
     if rest == 0 { "Show more" } else { "Show ${std.num.min<u64>(MORE, rest)} more" }
 }
 
-/// Which of the tiles of Home or Library is under the finger: of a sideways row by its cover or its name.
+/// Which of the page's tiles is under the finger: of a sideways row by its cover or its name.
 fn App.tile_at(a: App, y: f32) -> Option<u64> {
     let .Some(r) = a.row_at(y) else { return .None }
     let p = a.pages.view_of()[a.pages.len() - 1]
@@ -469,7 +469,7 @@ fn App.tile_at(a: App, y: f32) -> Option<u64> {
     let top = a.above(p.place) + a.page_gap(p) - ui.engine.points(p.list.offset())
     for k in 0..r { top += p.talls[k] }
     // Under an album its artist is a target of its own.
-    if y >= top + 2.0 + s.wide + NAME - WHOSE_UP { return .None }
+    if y >= top + OVER_ART + s.wide + NAME - WHOSE_UP { return .None }
     let x = a.x - SIDES + s.along
     if x < 0.0 { return .None }
     let step = s.wide + GAP
@@ -477,39 +477,107 @@ fn App.tile_at(a: App, y: f32) -> Option<u64> {
     if k >= s.count || x - k.to_f32() * step > s.wide { .None } else { .Some(s.from + k) }
 }
 
-/// A held tile of Home is played at once; what has to be fetched first is played when it comes.
-fn App.play_tile(mut a: App, k: u64) {
-    let n = a.pages.len() - 1
-    if k >= a.pages[n].tiles.len() { return }
-    a.unawait()
-    let key = a.tile_key(a.pages[n], a.pages[n].tiles[k])
-    a.holds = key
-    match a.pages[n].tiles[k] {
-        .List(x) => {
-            let l = a.kept.lists.view_of()[x]
-            let songs = [a.find(e) for e in l.songs]
-            let name = l.name.clone()
-            let from = Late { kind: "mix", id: "${l.id}", name: l.name.clone() }
-            a.play_held(move songs, name, .Some(move from))
+/// What stands at `k` of the page's tiles, for its sheet; none for what cannot be held.
+fn App.tile_chosen(a: App, k: u64) -> Option<Chosen> {
+    let p = a.pages.view_of()[a.pages.len() - 1]
+    if k >= p.tiles.len() { return .None }
+    let t = p.tiles[k]
+    // What is known of it here, for when it is saved without having been opened.
+    let shelf: Option<Shelf> = match t { .FarAlbum(x) => .Some(album_shelf(p.albums[x])), .FarArtist(x) => .Some(artist_shelf(p.artists[x])), .FarList(x) => .Some(list_shelf(p.lists[x])), _ => .None }
+    let of: Late = match t {
+        .Gap | .New => return .None
+        .Saved => Late { kind: "saved", id: "", name: "Saved songs" }
+        .Episode(x) => Late { kind: "episode", id: a.casts.episodes[x].id.clone(), name: a.casts.episodes[x].title.clone() }
+        // With its cover, for what is remembered of it once it plays.
+        .FarAlbum(x) => Late { kind: "album", id: p.albums[x].id.clone(), name: p.albums[x].title.clone(), by: p.albums[x].artist.clone(), cover: p.albums[x].cover.clone() }
+        .FarArtist(x) => Late { kind: "artist", id: p.artists[x].id.clone(), name: p.artists[x].name.clone(), cover: p.artists[x].cover.clone() }
+        .FarList(x) => Late { kind: "list", id: p.lists[x].id.clone(), name: p.lists[x].name.clone(), by: p.lists[x].by.clone(), cover: p.lists[x].cover.clone() }
+        // A folder in another has no sheet of its own.
+        _ => if a.tile_late(p, t) is .Some(x) { x } else { return .None }
+    }
+    let x = a.chosen_of(move of, a.thing(p, t), a.is_card(k))
+    x.shelf = move shelf
+    .Some(x)
+}
+
+/// What a finger holds opens its sheet. None where that is gone meanwhile.
+fn App.choose(mut a: App, move x: Option<Chosen>) {
+    if x is .None { return }
+    a.moved_on()
+    a.chosen = move x
+    a.fold.go(1.0, a.clock)
+}
+
+/// A thing with what can be done with it: taken off Home, saved, added to a list, played next, shuffled, played.
+fn App.chosen_of(a: App, move of: Late, move thing: Thing, card: bool) -> Chosen {
+    let acts: Vec<Act> = []
+    if card { acts.push(.Remove) }
+    if of.kind == "episode" { acts.push(.Delete) }
+    let whole = of.kind != "episode" && !of.id.starts_with("cast:")
+    if whole {
+        if late_target(of) is .Some(item) { acts.push(if a.is_saved(item) { .Saved } else { .Save }) }
+        acts.push(.AddTo)
+        acts.push(.After)
+        acts.push(.Shuffle)
+    }
+    acts.push(.Play)
+    Chosen { of: move of, thing: move thing, acts: move acts }
+}
+
+/// What saving a thing at a source saves.
+fn late_target(x: Late) -> Option<ToSave> {
+    if !online_id(x.id) { return .None }
+    match x.kind { "album" => .Some(ToSave.Album(x.id.clone())), "artist" => .Some(ToSave.Artist(x.id.clone())), "list" => .Some(ToSave.List(x.id.clone())), _ => .None }
+}
+
+/// What the sheet of a held thing does with it.
+fn App.chosen_act(mut a: App, x: Late, move shelf: Option<Shelf>, act: Act) {
+    match act {
+        .Remove => {
+            a.shut_now()
+            a.set_off(x, true)
+            return a.say(.Some(Undo { says: "Removed ${x.name} from Home", short: "Removed", takes: true, home: .Some(x.clone()), until: a.clock + UNDO_NS }))
         }
-        .Album(x) => a.play_album(x)
-        .Artist(x) => {
-            let name = a.artists[x].name.clone()
-            a.play_artist(bloodbeat.sources.Artist { id: "", name })
+        .Delete => { a.shut_now(); return a.erase(x.id) }
+        .Save | .Saved => {
+            let .Some(item) = late_target(x) else { return }
+            if !a.shelves.contains(x.id) { a.shelves.insert(x.id.clone(), shelf ?? Shelf { id: x.id.clone(), kind: x.kind.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }) }
+            a.shut_now()
+            return a.save_asked(item)
         }
-        .Saved => {
-            let songs = a.saved_once.clone()
-            a.play_held(move songs, "Saved songs", .None)
-        }
-        .Dir(x) => a.play_dir(x)
-        .Episode(x) => {
-            let .Some(i) = a.places.lookup(a.casts.episodes[x].id) else { return }
-            a.play_held([i], a.casts.episodes[x].title.clone(), .None)
-        }
-        .FarAlbum(x) => { let y = a.pages[n].albums[x].clone(); a.play_found_album(y) }
-        .FarList(x) => { let s = list_shelf(a.pages[n].lists[x]); a.play_shelf(move s) }
-        .FarArtist(x) => { let who = a.pages[n].artists[x].clone(); a.play_artist(who) }
         _ => {}
+    }
+    a.shut()
+    a.then = act
+    let searched = a.top_place() is .Search
+    a.play_thing(x, shelf is .Some(_))
+    if searched && act is .Play | .Shuffle { a.to_recent(x.clone()); a.settles = a.clock + SETTLE_NS }
+}
+
+/// Fetches the songs of a thing where they are not here, and does with them what `App.then` says. `found`: it stood there as
+/// what a source or the saved have of it, not as one's own.
+fn App.play_thing(mut a: App, x: Late, found: bool) {
+    a.unawait()
+    a.holds = if x.kind == "artist" { "artist:${x.name}" } else { x.id.clone() }
+    match x.kind {
+        "mix" => {
+            for i in 0..a.casts.dirs.len() { if x.id == "cast:${a.casts.dirs[i].id}" { return a.play_dir(i) } }
+            for l in a.kept.lists.view_of() {
+                if "${l.id}" != x.id { continue }
+                let songs = [a.find(e) for e in l.songs]
+                return a.play_held(move songs, x.name, .Some(x.clone()))
+            }
+            a.play_held([], x.name, .None)
+        }
+        "saved" => { let songs = a.saved_once.clone(); a.play_held(move songs, x.name, .None) }
+        "episode" => { let song = a.places.lookup(x.id) ?? GONE; a.play_held([song], x.name, .None) }
+        "album" => {
+            // Of a record of which songs are here, as its page has it: the whole of it, where that is known by now.
+            if !found { for i in 0..a.albums.len() { if a.albums[i].id == x.id { return a.play_album(i) } } }
+            a.play_found_album(bloodbeat.sources.Album { id: x.id.clone(), title: x.name.clone(), artist: x.by.clone(), cover: x.cover.clone() })
+        }
+        "artist" => a.play_artist(bloodbeat.sources.Artist { id: x.id.clone(), name: x.name.clone(), cover: x.cover.clone() })
+        _ => a.play_shelf(list_shelf(bloodbeat.sources.List { id: x.id.clone(), name: x.name.clone(), by: x.by.clone(), cover: x.cover.clone() }))
     }
 }
 
@@ -549,7 +617,7 @@ fn App.play_artist(mut a: App, x: bloodbeat.sources.Artist) {
     else if !x.id.is_empty() { a.play_shelf(artist_shelf(x)) }
     else {
         a.sought = a.ask_named(x.name)
-        if a.sought.is_empty() { a.failed("Could not play ${x.name}") }
+        if a.sought.is_empty() { a.play_held([], x.name, .None) }
     }
 }
 
@@ -576,31 +644,9 @@ fn App.lies_in(a: App, at: str, dir: str) -> bool {
 /// Whether the tile at `k` of the page on top is a card of Home's grid.
 fn App.is_card(a: App, k: u64) -> bool {
     let p = a.pages.view_of()[a.pages.len() - 1]
+    if !(p.place is .Home) { return false }
     for r in p.rows { if r is .Cards(at) && k >= at && k < at + 2 { return true } }
     false
-}
-
-/// Where the card of what `x` stands for is among the tiles of the page on top.
-fn App.card_at(a: App, x: Late) -> Option<u64> {
-    let p = a.pages.view_of()[a.pages.len() - 1]
-    for k in 0..p.tiles.len() {
-        if a.tile_late(p, p.tiles[k]) is .Some(y) && one_tile(x, y) && a.is_card(k) { return .Some(k) }
-    }
-    .None
-}
-
-/// What the sheet of a held card does with it.
-fn App.card_act(mut a: App, x: Late, act: Act) {
-    if act == .Remove {
-        a.shut_now()
-        a.set_off(x, true)
-        a.say(.Some(Undo { says: "Removed ${x.name} from Home", short: "Removed", takes: true, home: .Some(x.clone()), until: a.clock + UNDO_NS }))
-        return
-    }
-    let at = a.card_at(x)
-    a.shut()
-    a.shuffles = act == .Shuffle
-    if at is .Some(k) { a.play_tile(k) }
 }
 
 /// Takes what `x` stands for off Home, or puts it back: in what is written down and in what Home shows now.
@@ -654,15 +700,24 @@ fn App.shelf_came(mut a: App, id: str) {
     a.play_held(move songs, name, move from)
 }
 
-/// Plays what was held; where there is nothing to play, that is said, and what plays goes on.
+/// The songs of what was chosen are here: they play, play next or go into a list. Where there are none that is said, and
+/// what plays goes on.
 fn App.play_held(mut a: App, move songs: Vec<u64>, name: str, move from: Option<Late>) {
+    let then = std.mem.replace<Act>(mut a.then, .Play)
     songs.retain({ i => i != GONE })
-    if songs.is_empty() { return a.failed("Could not play $name") }
+    if songs.is_empty() { return a.failed(if then is .Play | .Shuffle { "Could not play $name" } else { "Could not fetch $name" }) }
+    if then == .After { return a.goes_next(songs) }
+    if then == .AddTo {
+        // Another sheet he has opened meanwhile, or a name he types, is not taken away.
+        if a.open() || a.naming is .Some(_) { return a.failed("$name is here now\nAdd it to a list again") }
+        a.rise()
+        a.picking = .Some(a.picks(move songs))
+        return
+    }
     // The queue changes under the player: what is carried or has its sheet open there is let go of first. A playlist
     // being picked or named for songs already has them, and stays.
     if of_song(a.top_place()) && a.picking.is_none() && a.naming.is_none() { a.shut_now() }
-    if std.mem.replace<bool>(mut a.shuffles, false) { a.start_mixed(move songs) } else { a.start(songs, 0) }
+    if then == .Shuffle { a.start_mixed(move songs) } else { a.start(songs, 0) }
     a.begun = move from
     a.repage(.Queue, false)
 }
-

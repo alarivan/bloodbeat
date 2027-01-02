@@ -169,7 +169,7 @@ fn word_in(mut v: ui.View<Msg>, name: str, w: f32, size: f32, face: u8, rgb: u32
 fn plain_key(a: App, mut v: ui.View<Msg>, w: f32, end: i64, act: Act) {
     let (name, sign) = said(act)
     let s = a.posed(act)
-    let gap = PAD - 1.0
+    let gap = PAD
     let wide = v.measure_text(name, ui.Font.sized(T_SMALL * s, ui.FACE_MEDIUM)) + 1.0
     let inset = std.num.clamp<f32>(w - ICON_BTN * s - gap - wide, 0.0, THUMB_INSET)
     let pad = ui.Insets { left: if end < 0 { std.num.min<f32>(inset, THUMB_INSET - ink_in(sign) * ICON_BTN * s / 24.0) } else { 0.0 }, top: 0.0, right: if end > 0 { inset } else { 0.0 }, bottom: 0.0 }
@@ -193,17 +193,14 @@ fn shuffle_key(a: App, mut v: ui.View<Msg>, w: f32, rgb: u32, look: Look) {
     let size = ICON_BTN * s
     v.stack("Shuffle", ui.Box { w: .Fixed(w), h: .Fixed(ACTS) }) { mut v =>
         let word = v.measure_text("Shuffle", ui.Font.sized(T_SMALL * s, face)) + 1.0
-        v.row("mark", ui.Box { h: .Fixed(ACTS), gap: PAD - 1.0, align: .Center, justify: .Center }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(ACTS), gap: PAD, align: .Center, justify: .Center }) { mut v =>
             v.canvas("turned", ui.Size { w: size, h: size }) { mut c, _time => shuffle_sign(mut c, size / 24.0, turn, sign_rgb) }
             word_in(mut v, "Shuffle", word, T_SMALL * s, face, rgb)
         }
         let line = bezier(0.0, 0.0, 0.58, 1.0, a.part(since, 220))
         let part = if on { line } else if since is .Some(_) { 1.0 - line } else { 0.0 }
-        let long = (ICON_BTN + PAD - 1.0 + word) * part
-        if long > 0.5 {
-            let style = v.style(ui.Style { bg: fill(look.ink.lit), radius: 2.0 })
-            v.col("under", ui.Box { h: .Fixed(ACTS), align: .Center, pad: ui.Insets { left: 0.0, top: ACTS / 2.0 + ICON_BTN / 2.0 + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(long), h: .Fixed(3.0), style }) }
-        }
+        let long = (ICON_BTN + PAD + word) * part
+        if long > 0.5 { on_line(mut v, ACTS, long, ICON_BTN / 2.0 + ON_GAP, look) }
     }
 }
 
@@ -254,14 +251,14 @@ fn save_key(a: App, mut v: ui.View<Msg>, w: f32, act: Act, lit: u32) {
         let font = T_SMALL * s * grow
         let word = v.measure_text(name, ui.Font.sized(font, ui.FACE_MEDIUM)) + 1.0
         let icon = ICON_BTN * s
-        let left = (w - icon - (PAD - 1.0) - word) / 2.0
+        let left = (w - icon - PAD - word) / 2.0
         let cx = left + icon / 2.0
         v.canvas("sign", ui.Size { w, h: ACTS }) { mut c, _time =>
             let k = icon * size / 24.0
             save_sign(mut c, cx, ACTS / 2.0, k, tick, turn)
             if rays < 1.0 { burst(mut c, cx, ACTS / 2.0, ICON_BTN / 24.0, rays, lit) }
         }
-        v.col("words", ui.Box { h: .Fixed(ACTS), justify: .Center, pad: ui.Insets { left: left + icon + PAD - 1.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => word_in(mut v, name, word, font, ui.FACE_MEDIUM, WHITE) }
+        v.col("words", ui.Box { h: .Fixed(ACTS), justify: .Center, pad: ui.Insets { left: left + icon + PAD, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => word_in(mut v, name, word, font, ui.FACE_MEDIUM, WHITE) }
     }
 }
 

@@ -216,7 +216,7 @@ fn App.hold_row(a: App, old: Page, mut fresh: Page, from: u64, offset: i64) -> b
     false
 }
 
-/// The row that would play when held, under a finger at `y`; a song's row has its dots instead.
+/// The row whose sheet opens when held, under a finger at `y`; a song's row has its dots instead.
 fn App.held_row(a: App, y: f32) -> Option<u64> {
     if !(a.top_place() is .Search) || a.open() { return .None }
     let .Some(r) = a.row_at(y) else { return .None }
@@ -227,32 +227,16 @@ fn App.held_row(a: App, y: f32) -> Option<u64> {
     }
 }
 
-/// A held row of Search is played at once, and stands first in Recent.
-fn App.play_row(mut a: App, r: u64) {
+/// What stands in this row of Search, for its sheet.
+fn App.row_chosen(a: App, r: u64) -> Option<Chosen> {
     let p = a.pages.view_of()[a.pages.len() - 1]
-    if r >= p.rows.len() { return }
+    // What slid under the finger is not held.
+    if r >= p.rows.len() || a.settling() { return .None }
     match p.rows[r] {
-        .Hit(k) => {
-            // What slid under the finger takes no press.
-            if a.settling() { return }
-            let x: Late = match p.tiles[k] {
-                .FarArtist(x) => Late { kind: "artist", id: p.artists[x].id.clone(), name: p.artists[x].name.clone(), cover: p.artists[x].cover.clone() }
-                .FarAlbum(x) => Late { kind: "album", id: p.albums[x].id.clone(), name: p.albums[x].title.clone(), by: p.albums[x].artist.clone(), cover: p.albums[x].cover.clone() }
-                .FarList(x) => Late { kind: "list", id: p.lists[x].id.clone(), name: p.lists[x].name.clone(), by: p.lists[x].by.clone(), cover: p.lists[x].cover.clone() }
-                _ => return
-            }
-            a.play_tile(k)
-            a.to_recent(move x)
-        }
-        .Recent { at, .. } => {
-            if !a.settled(at) { return }
-            let x = a.kept.lately.view_of()[at].clone()
-            a.play_late(x)
-            a.to_recent(move x)
-        }
-        _ => return
+        .Hit(k) => a.tile_chosen(k)
+        .Recent { at, .. } => if a.settled(at) { .Some(a.chosen_of(a.kept.lately[at].clone(), a.late_thing(a.kept.lately.view_of()[at]), false)) } else { .None }
+        _ => .None
     }
-    a.settles = a.clock + SETTLE_NS
 }
 
 /// Whether one's own songs of this artist are on the phone.
@@ -261,42 +245,7 @@ fn App.on_phone(a: App, name: str) -> bool {
     a.artist_at(name) is .Some(i) && a.artists[i].songs.any({ s => s < phone })
 }
 
-/// A song that was found.
-fn found_song(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
-    let song = p.songs[i]
-    let t = a.tracks.view_of()[song]
-    card_row(a, mut v, r, Card {
-        cover: t.cover.clone(), sort: .Song, name: t.title.clone(), under: if t.artist.is_empty() { "Song" } else { t.artist.clone() }
-        who: if t.artist.is_empty() { .None } else { .Some(.Who(.Song(i))) }, phone: phone_id(t.id), lit: a.playing is .Some(x) && x == song
-        download: a.download_mark(t.id), tap: .Song(i), end: .Dots(i)
-    }, look)
-}
-
 /// An artist, an album or a playlist that was found.
 fn found_thing(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: Look) {
-    let c: Card = match p.tiles[k] {
-        .FarArtist(x) => {
-            let y = p.artists.view_of()[x]
-            Card { cover: y.cover.clone(), sort: .Artist, name: y.name.clone(), under: "Artist", phone: y.id.is_empty() && a.on_phone(y.name), tap: .Tile(k), held: "artist:${y.name}" }
-        }
-        .FarAlbum(x) => {
-            let y = p.albums.view_of()[x]
-            Card { cover: y.cover.clone(), sort: .Album, name: y.title.clone(), under: if y.artist.is_empty() { "Album" } else { y.artist.clone() }, who: if y.artist.is_empty() { .None } else { .Some(.Who(.Tile(k))) }, phone: a.album_on_phone(y.id), tap: .Tile(k), held: y.id.clone() }
-        }
-        .FarList(x) => {
-            let y = p.lists.view_of()[x]
-            Card { cover: y.cover.clone(), sort: .List, name: y.name.clone(), under: if y.by.is_empty() { "Playlist" } else { y.by.clone() }, tap: .Tile(k), held: y.id.clone() }
-        }
-        _ => return
-    }
-    card_row(a, mut v, r, c, look)
-}
-
-/// The small word over Recent's rows, or over an artist's albums that are one's own.
-fn word_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, look: Look) {
-    let (says, size, rgb): (str, f32, u32) = if p.place is .Search { ("Recent", T_SMALL, look.ink.soft) } else { ("Albums of yours", T_PART, WHITE) }
-    v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, .Word)), align: .End, justify: a.near(), pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: if p.place is .Search { 6.0 } else { 1.0 } }, style: look.row }) { mut v =>
-        let w = if p.place is .Search { v.measure_text(says, ui.Font.sized(size, ui.FACE_MEDIUM)) + 1.0 } else { std.num.max<f32>(a.width - 2.0 * SIDES, 0.0) }
-        line(mut v, "name", says, w, size + 6.0, rgb, size, if p.place is .Search { ui.FACE_MEDIUM } else { ui.FACE_BOLD })
-    }
+    thing_row(a, mut v, r, a.thing(p, p.tiles[k]), .Tile(k), a.tile_plays(p, p.tiles[k]), .None, a.tile_key(p, p.tiles[k]), look)
 }

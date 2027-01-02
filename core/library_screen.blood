@@ -17,91 +17,89 @@ fn App.thing_name(a: App, p: Page, t: Tile) -> str {
     }
 }
 
-/// What it is and by whom; `short`, under a cover, without the kind where there is more to say. With it, whether a phone
-/// stands before it, and the kind in one word.
-fn App.thing_under(a: App, p: Page, t: Tile, short: bool) -> (str, bool, str) {
-    let (kind, more, phone): (str, str, bool) = match t {
-        .List(x) => ("Playlist", count(a.kept.lists[x].songs.len(), "song"), false)
-        .Album(x) => ("Album", a.albums[x].artist.clone(), a.album_on_phone(a.albums[x].id))
-        .FarAlbum(x) => ("Album", p.albums[x].artist.clone(), a.album_on_phone(p.albums[x].id))
-        .FarList(x) => ("Playlist", p.lists[x].by.clone(), false)
-        .Artist(_) | .FarArtist(_) => ("Artist", "", false)
-        .Saved => ("Saved songs", count(a.saved_once.len(), "song"), false)
-        .Dir(x) => ("Podcast", count(a.casts.dirs[x].count, "episode"), false)
-        .Episode(x) => ("Episode", a.casts.episodes[x].status(), false)
-        .Gap | .New => ("", "", false)
-    }
-    let said = if more.is_empty() { kind.clone() } else if short || t == .Saved { more } else { "$kind · $more" }
-    let key = match t {
-        .List(x) => "mix:${a.kept.lists[x].id}"
-        .Album(x) => "album:${a.albums[x].id}"
-        .FarAlbum(x) => "album:${p.albums[x].id}"
-        .FarList(x) => "list:${p.lists[x].id}"
-        _ => ""
-    }
-    let offline = !key.is_empty() && a.job_at.lookup(key) is .Some(k) && a.offline.jobs[k].state == "done"
-    (move said, phone || offline, move kind)
+/// What a row, a cover or a card says of one thing, worked out once for all of them.
+struct Thing {
+    name: str
+    sign: Sign
+    /// What the sign says to a screen reader.
+    kind: str
+    /// Whose it is or how much is in it; the kind's word only where there is nothing else.
+    says: str
+    /// `says` is an artist with a page.
+    who: bool = false
+    phone: bool = false
+    art: Art
 }
 
-/// Its picture, `side` a side: a playlist's four, a circle for an artist, a sign where there is none.
-fn thing_art(a: App, mut v: ui.View<Msg>, p: Page, t: Tile, size: Size, side: f32, look: Look) {
-    let lit = a.tile_plays(p, t)
-    let round = t is .Artist(_) | .FarArtist(_)
-    v.stack("art", ui.Box { w: .Fixed(side), h: .Fixed(side) }) { mut v =>
-        match t {
-            .List(x) => v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v => covers(a, mut v, .Row, a.list_covers(x), side, look) }
-            .Saved => {
-                let key = v.style(ui.Style { bg: fill(look.ink.key), radius: CORNER })
-                v.col("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: key }) { mut v => sign_in(mut v, .Tick, side * PLACE_SHARE, WHITE) }
-            }
-            .Dir(_) | .Episode(_) => v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v => blank(mut v, .Podcast, side, look) }
-            .Gap | .New => {}
-            _ => {
-                let cover = a.tile_cover(p, t)
-                if round {
-                    let circle = v.style(ui.Style { corners: .Circle, clip_children: true, bg: fill(look.ink.up) })
-                    v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: circle }) { mut v =>
-                        if !cover.is_empty() && a.covers.get_view(picture(size, cover)) is .Some(image) { v.image("picture", ui.Size { w: side, h: side }, image) }
-                        else { blank(mut v, .Person, side, look) }
-                    }
-                } else {
-                    v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v => shot(a, mut v, size, cover, side, look) }
-                }
-            }
+fn App.thing(a: App, p: Page, t: Tile) -> Thing {
+    let name = a.thing_name(p, t)
+    // On an artist's own page, and among others of his, a record's year says more than his name.
+    let his = a.artist_page(p.place) || a.album_page(p.place)
+    match t {
+        .List(x) => {
+            let l = a.kept.lists.view_of()[x]
+            Thing { name, sign: .Lists, kind: "Playlist", says: count(l.songs.len(), "song"), phone: a.whole_here("mix:${l.id}"), art: Art { covers: a.list_covers(x), sign: .Lists } }
         }
-        if lit { bars(a, mut v, side, round, look) }
+        .FarList(x) => {
+            let l = p.lists.view_of()[x]
+            Thing { name, sign: .Lists, kind: "Playlist", says: if l.by.is_empty() { "Playlist" } else { l.by.clone() }, phone: a.whole_here("list:${l.id}"), art: art_of(l.cover, .Lists) }
+        }
+        .Album(x) => {
+            let y = a.albums.view_of()[x]
+            a.album_thing(Late { kind: "album", id: y.id.clone(), name: move name, by: y.artist.clone(), cover: y.cover.clone() }, if his { y.year } else { 0 })
+        }
+        .FarAlbum(x) => {
+            let y = p.albums.view_of()[x]
+            a.album_thing(Late { kind: "album", id: y.id.clone(), name: move name, by: y.artist.clone(), cover: y.cover.clone() }, if his { y.year } else { 0 })
+        }
+        .Artist(x) => Thing { phone: a.on_phone(name), name, sign: .Person, kind: "Artist", says: "Artist", art: art_of(a.albums[a.artists[x].albums[0]].cover, .Person) }
+        .FarArtist(x) => {
+            let y = p.artists.view_of()[x]
+            Thing { name, sign: .Person, kind: "Artist", says: "Artist", phone: y.id.is_empty() && a.on_phone(y.name), art: art_of(y.cover, .Person) }
+        }
+        .Saved => Thing { name, sign: .Lists, kind: "Playlist", says: count(a.saved_once.len(), "song"), art: Art { sign: .Lists, tick: true } }
+        .Dir(x) => Thing { name, sign: .Podcast, kind: "Podcast", says: count(a.casts.dirs[x].count, "episode"), art: art_of("", .Podcast) }
+        .Episode(x) => {
+            let says = a.casts.episodes[x].status()
+            Thing { name, sign: .Podcast, kind: "Episode", says: if says.is_empty() { "Episode" } else { says }, art: art_of("", .Podcast) }
+        }
+        .Gap | .New => Thing { name, sign: .Lists, kind: "", says: "", art: art_of("", .Lists) }
     }
 }
 
-/// Over a picture `side` square: what it stands for plays.
-fn bars(a: App, mut v: ui.View<Msg>, side: f32, round: bool, look: Look) {
-    let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, veil(0.6))), radius: if round { side / 2.0 } else { CORNER } })
-    v.col("plays", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: dark }) { mut v => sound_bars(a, mut v, look.ink.lit) }
-    v.decorative()
+/// An album; with its `year`, where that is known, rather than its artist.
+fn App.album_thing(a: App, move of: Late, year: u64) -> Thing {
+    let (id, by, cover) = (of.id, of.by, of.cover)
+    let name = of.name.clone()
+    let who = year == 0 && !by.is_empty()
+    let says = if year > 0 { "$year" } else if by.is_empty() { "Album" } else { by.clone() }
+    Thing { name, sign: .Disc, kind: "Album", says, who, phone: a.album_on_phone(id) || a.whole_here("album:$id"), art: art_of(cover, .Disc) }
 }
 
-/// One thing of Library as a list: the one row, with its own tile for a picture and the kind said in its under line.
-fn item_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: Look) {
-    let t = p.tiles[k]
-    let lit = a.tile_plays(p, t)
-    let (under, phone, _kind) = a.thing_under(p, t, false)
-    card_row(a, mut v, r, Card {
-        cover: "", sort: .List, name: a.thing_name(p, t), under: under.clone(), phone, lit
-        face: ui.FACE_MEDIUM, side: LCOVER, kind: false, tap: .Tile(k), tile: .Some((p.clone(), t))
-    }, look)
+/// Whether all of the download under this key is here.
+fn App.whole_here(a: App, key: str) -> bool { a.job_at.lookup(key) is .Some(k) && a.offline.jobs[k].state == "done" }
+
+/// One thing of Library as a list.
+fn item_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, k: u64, look: Look) { thing_row(a, mut v, r, a.thing(p, p.tiles[k]), .Tile(k), a.tile_plays(p, p.tiles[k]), .None, "", look) }
+
+/// A thing as a row; `held` is what it is known by while it is fetched.
+fn thing_row(a: App, mut v: ui.View<Msg>, r: u64, x: Thing, tap: Msg, lit: bool, end: End, held: str, look: Look) {
+    // An album's artist is gone to by his name, wherever that stands.
+    let who: Option<Msg> = if x.who { match tap { .Tile(k) => .Some(.Who(.Tile(k))), .Recent(at) => .Some(.Who(.Recent(at))), _ => .None } } else { .None }
+    card_row(a, mut v, r, Card { art: x.art.clone(), name: x.name.clone(), sign: x.sign, kind: x.kind.clone(), under: x.says.clone(), who, mark: if x.phone { .Some(.Phone) } else { .None }, lit, tap: .Some(tap), end, held: held.clone() }, look)
 }
 
 /// Two cards of Home's grid: the picture flush at the card's edge, the name beside it, on two lines where it needs them.
 /// Those under Earlier are fainter.
 fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) {
     let wide = std.num.max<f32>((a.width - 2.0 * SIDES - GAP) / 2.0, 0.0)
-    let faint = at + 8 < p.tiles.len()
-    let bed = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, if faint { 0.045 } else { 0.09 })), radius: CORNER, clip_children: true })
+    let bed = v.style(ui.Style { bg: fill(if at + GRID < p.tiles.len() { look.ink.dim } else { look.ink.raised }), radius: CORNER, clip_children: true })
     let words = std.num.max<f32>(wide - CARD_H - 2.0 * GAP, 0.0)
     // Each name cut into its lines before the row is drawn.
-    let font = ui.Font.sized(T_CARD, ui.FACE_SEMIBOLD)
+    let font = ui.Font.sized(T_SMALL, ui.FACE_REGULAR)
+    let things = [a.thing(p, p.tiles[at + i]) for i in 0..2]
     let cuts: Vec<Vec<str>> = []
-    for i in 0..2 { cuts.push(broken(a.thing_name(p, p.tiles[at + i]), words, { piece => v.measure_text(piece, font) })) }
+    for x in things { cuts.push(broken(x.name, words, { piece => v.measure_text(piece, font) })) }
     let pressed = CARD_H + 2.0 * CARD_REACH
     v.row_ix(r, ui.Box { h: .Fixed(a.tall(p, p.rows[r])), gap: GAP, pad: ui.Insets.xy(SIDES, GAP / 2.0 - CARD_REACH) }) { mut v =>
         for i in 0..2 {
@@ -112,11 +110,7 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
                 v.spacer("none", .Fixed(wide), .Fixed(pressed))
                 continue
             }
-            let name = a.thing_name(p, t)
-            let (_under, own, kind) = a.thing_under(p, t, true)
-            // As in Search: an artist of whom there is a song on the phone has the phone too.
-            let phone = own || (t is .Artist(_) && a.on_phone(name))
-            let (_sort, sign) = said_sort(match t { .Album(_) | .FarAlbum(_) => .Album, .Artist(_) | .FarArtist(_) => .Artist, _ => .List })
+            let x = things.view_of()[i]
             let lit = a.tile_plays(p, t)
             let cut = cuts.view_of()[i]
             v.stack_ix(k, ui.Box { w: .Fixed(wide), h: .Fixed(pressed) }) { mut v =>
@@ -126,8 +120,8 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
                             for j in 0..2 {
                                 if a.nth(j, 2) == 0 {
                                     v.stack("held", ui.Box { w: .Fixed(CARD_H), h: .Fixed(CARD_H) }) { mut v =>
-                                        thing_art(a, mut v, p, t, .Row, CARD_H, look)
-                                        // Under the picture that was held, the line Search has while the rest is fetched.
+                                        art(a, mut v, x.art, .Row, CARD_H, lit, look)
+                                        // Under its picture, the line Search has while the rest is fetched.
                                         if p.place is .Home && a.fetching() && a.tile_key(p, t) == a.holds {
                                             v.col("comes", ui.Box { h: .Fill, justify: .End }) { mut v => lit_line(mut v, CARD_H, 2.0, !a.reduced, look.ink.lit) }
                                             v.decorative()
@@ -136,23 +130,24 @@ fn cards_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, at: u64, look: Look) 
                                     continue
                                 }
                                 v.col("words", ui.Box { w: .Fixed(words) }) { mut v =>
-                                    let ink = if lit { look.ink.lit } else { WHITE }
-                                    if cut.len() > 0 { line(mut v, "name", cut[0], words, L_SUB, ink, T_CARD, ui.FACE_SEMIBOLD) }
-                                    // The sign of its kind begins the second line: before the rest of a long name, else the kind.
-                                    v.row("kind", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
-                                        sign_in(mut v, sign, T_SUB, look.ink.soft)
-                                        if phone { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
-                                        let room = std.num.max<f32>(words - if phone { 2.0 } else { 1.0 } * (T_SUB + 4.0), 0.0)
-                                        if cut.len() > 1 { line(mut v, "rest", std.text.join(cut.slice(1, cut.len()), " "), room, L_SUB, ink, T_CARD, ui.FACE_SEMIBOLD) }
-                                        else { line(mut v, "rest", kind, room, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
-                                    }
+                                    let rgb = if lit { look.ink.lit } else { WHITE }
+                                    if cut.len() > 0 { line(mut v, "name", cut[0], words, L_SUB, rgb, T_SMALL, ui.FACE_REGULAR) }
+                                    let mark: Option<Sign> = if x.phone { .Some(.Phone) } else { .None }
+                                    if cut.len() > 1 {
+                                        // The rest of a long name goes before what else there is to say; the signs stay.
+                                        v.row("kind", ui.Box { h: .Fixed(L_SUB), gap: SIGN_GAP, align: .Center }) { mut v =>
+                                            sign_in(mut v, x.sign, ICON_INLINE, look.ink.soft)
+                                            if x.phone { sign_in(mut v, .Phone, ICON_INLINE, look.ink.soft) }
+                                            line(mut v, "rest", std.text.join(cut.slice(1, cut.len()), " "), std.num.max<f32>(words - signs_wide(mark), 0.0), L_SUB, rgb, T_SMALL, ui.FACE_REGULAR)
+                                        }
+                                    } else { second_line(mut v, x.sign, mark, x.says, words, look.ink.soft) }
                                 }
                             }
                         }
                     }
                 }
                 v.decorative()
-                v.button_box("press", "$name, $kind${if phone { ", on this phone" } else { "" }}${if lit { if a.paused { ", paused" } else { ", playing" } } else { "" }}", .Fill, .Fixed(pressed), look.press, .Tile(k))
+                v.button_box("press", "${x.name}, ${x.kind}${if x.phone { ", on this phone" } else { "" }}${if lit { if a.paused { ", paused" } else { ", playing" } } else { "" }}", .Fill, .Fixed(pressed), look.press, .Tile(k))
             }
         }
     }
@@ -180,6 +175,10 @@ fn shown_part(k: u64) -> Part {
 /// A chip's room as the rows are cut: its word's given width with the padding round it.
 fn chip_room(k: u64) -> f32 { CHIP_WORDS[k] + 2.0 * CHIP_PAD }
 
+/// Whether Library's order, and list or covers, change what this filter shows. Podcasts stand as their folder is ordered,
+/// Tracks by when they came, Downloads by how they are.
+fn App.orderly(a: App, place: Place) -> bool { a.active_part(place) is .All | .Lists | .Albums | .Artists }
+
 /// Where each chip row begins: the first chip of each, the first row beginning at 0. A row is cut where the next chip
 /// would not fit; every row keeps room for the active chip's cross, and the row with the last chip also for the Order key.
 fn App.chip_breaks(a: App) -> Vec<u64> {
@@ -188,7 +187,7 @@ fn App.chip_breaks(a: App) -> Vec<u64> {
     let used: f32 = 0.0
     for k in 0..SHOWN_PARTS {
         let gap = if used > 0.0 { CHIP_GAP } else { 0.0 }
-        let order = if k + 1 == SHOWN_PARTS { CHIP_GAP + END_KEY } else { 0.0 }
+        let order = if k + 1 == SHOWN_PARTS { CHIP_GAP + END_KEY + THUMB_INSET - CARD_SIDE } else { 0.0 }
         if used > 0.0 && used + gap + chip_room(k) + order > wide - CHIP_CROSS { breaks.push(k); used = 0.0 }
         used += (if used > 0.0 { CHIP_GAP } else { 0.0 }) + chip_room(k)
     }
@@ -214,8 +213,10 @@ fn filter_rows(a: App, mut v: ui.View<Msg>, place: Place, keys: bool, look: Look
             let last = row + 1 == breaks.len()
             let over = row.to_f32() * (FILTER_CHIP + CHIP_GAP)
             // The chips read from the row's start, one spacing between them; the Order key keeps the thumb's end of the last.
-            v.row_ix(row, ui.Box { h: .Fixed(over + FILTER_ROW), pad: ui.Insets { left: 0.0, top: over, right: 0.0, bottom: 0.0 }, align: .Center, justify: a.near() }) { mut v =>
-                if last && hand {
+            // The Order key at the thumb's end stands in from the edge as every control there.
+            let inset = if last { THUMB_INSET - CARD_SIDE } else { 0.0 }
+            v.row_ix(row, ui.Box { h: .Fixed(over + FILTER_ROW), pad: a.sided(0.0, over, inset, 0.0), align: .Center, justify: a.near() }) { mut v =>
+                if last && hand && a.orderly(place) {
                     order_key(a, mut v, keys, look)
                     v.spacer("slack", .Fill, .Fixed(1.0))
                 }
@@ -233,17 +234,11 @@ fn filter_rows(a: App, mut v: ui.View<Msg>, place: Place, keys: bool, look: Look
                             v.button_box(name, name, .Fixed(w), .Fixed(FILTER_ROW), look.press, .Part(part))
                             if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
                         } else {
-                            let bed = v.style(ui.Style { bg: fill(if on { look.ink.key } else { mixed(look.ink.ground, WHITE, 0.1) }), radius: CORNER })
-                            v.row(name, ui.Box { w: .Fixed(w), h: .Fixed(FILTER_CHIP), gap: 3.0, align: .Center, justify: .Center, style: bed }) { mut v =>
-                                if on { sign_in(mut v, .Wipe, ICON_INLINE, WHITE) }
-                                let says = ink(mut v, WHITE, T_SMALL, ui.FACE_SEMIBOLD, .Left)
-                                v.text_box("says", name, .Hug, .Fixed(L_SUB), says)
-                            }
-                            v.decorative()
+                            chip(mut v, name, w, on, true, look)
                         }
                     }
                 }
-                if last && !hand {
+                if last && !hand && a.orderly(place) {
                     v.spacer("slack", .Fill, .Fixed(1.0))
                     order_key(a, mut v, keys, look)
                 }
@@ -257,7 +252,7 @@ fn order_key(_a: App, mut v: ui.View<Msg>, keys: bool, look: Look) {
     if keys {
         v.button_box("order", "Order, list or covers, new playlist", .Fixed(END_KEY), .Fixed(FILTER_ROW), look.press, .Sort)
     } else {
-        let bed = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, 0.1)), radius: CORNER })
+        let bed = v.style(ui.Style { bg: fill(look.ink.raised), radius: CORNER })
         v.col("order", ui.Box { w: .Fixed(END_KEY), h: .Fixed(FILTER_CHIP), align: .Center, justify: .Center, style: bed }) { mut v => sign_in(mut v, .Order, ICON_BTN, WHITE) }
         v.decorative()
     }
@@ -276,15 +271,7 @@ fn filter_keys(a: App, mut v: ui.View<Msg>, place: Place, look: Look) {
 /// The sheet of Library's button: its order, list or covers, and lowest a new playlist.
 fn sort_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
     sheet_head(a, mut v, "Order", "", "", look) { mut v => sign_in(mut v, .Order, CARD_ICON, look.ink.soft) }
-    let across: u64 = if a.in_pairs(SORT_ROWS) { 2 } else { 1 }
-    let wide = a.side(across)
-    for r in 0..(SORT_ROWS + across - 1) / across {
-        v.row_ix(r, ui.Box { h: .Fixed(ITEM), gap: GAP, justify: a.near(), pad: ui.Insets.xy(SIDES, 0.0) }) { mut v =>
-            let from = r * across
-            let n = std.num.min<u64>(from + across, SORT_ROWS) - from
-            for k in 0..n { sort_row(a, mut v, from + a.nth(k, n), wide, look) }
-        }
-    }
+    sheet_cells(a, mut v, SORT_ROWS) { mut v, i, wide => sort_row(a, mut v, i, wide, look) }
 }
 
 const SORT_ROWS: u64 = 6
@@ -300,8 +287,8 @@ fn sort_row(a: App, mut v: ui.View<Msg>, i: u64, wide: f32, look: Look) {
     }
     // What is chosen has the tick, of the orders as of list and covers.
     v.stack(says.clone(), ui.Box { w: .Fixed(wide), h: .Fixed(ITEM) }) { mut v =>
-        sheet_row(mut v, a.kept.left, "row", says, "", wide, msg, on, look, 0.0) { mut v =>
-            if on { sign_in(mut v, .Tick, ICON_ROW, WHITE) } else if i < 5 { v.spacer("mark", .Fixed(ICON_ROW), .Fixed(1.0)) } else { sign_in(mut v, .Plus, ICON_ROW, WHITE) }
+        sheet_row(mut v, "row", says, "", wide, msg, on, look, 0.0) { mut v =>
+            if on { sign_in(mut v, .Tick, ICON_ROW, WHITE) } else if i == 5 { sign_in(mut v, .Plus, ICON_ROW, WHITE) }
         }
     }
 }

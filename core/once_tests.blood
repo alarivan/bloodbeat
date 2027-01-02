@@ -78,7 +78,7 @@ test "an artist's page has each popular song and each album once, a deluxe one b
     does(mut a, .Piece(.Albums))
     let p = a.pages.view_of()[top(a)]
     // The catalogue's plain album, and the phone's deluxe one.
-    assert p.albums.len() == 1 && p.tiles.len() == 2 && p.tiles.any({ t => t is .FarAlbum(_) }) && p.tiles.any({ t => t is .Album(_) })
+    assert p.albums.len() == 1 && p.tiles.len() == 3 && p.tiles.any({ t => t is .FarAlbum(_) }) && p.tiles.any({ t => t is .Album(_) })
 }
 
 fn finds(id: str) -> Source { Source { addon: finder(id) } }
@@ -209,7 +209,7 @@ test "a saved album with a track on the phone stays in Library and Search, with 
     let p = a.pages.view_of()[top(a)]
     assert p.albums.len() == 1 && p.tiles.any({ t => t is .FarAlbum(_) }) && !p.tiles.any({ t => t is .Album(_) })
     // It has the phone's sign.
-    assert a.thing_under(p, .FarAlbum(0), false).1
+    assert a.thing(p, .FarAlbum(0)).phone
     does(mut a, .Do(.Search))
     seek(mut a, "mezzanine")
     assert found_rows(a, .Album) == 1 && a.hits.albums[0].id == "youtube:M"
@@ -420,7 +420,7 @@ test "holding a covered saved album queues only phone files, even with a saved o
         let _ = a.recall(std.json.encode<Kept>(Kept { youtube, songs: [move angel], albums: [saved_album("youtube:M", "Mezzanine", "Massive Attack")] }))
         assert named(a, a.songs_on("Mezzanine", "Massive Attack"))[0] == "youtube:angel"
         does(mut a, .Part(.Albums))
-        a.play_tile(tile_of(a, .FarAlbum(0)))
+        play_held_tile(mut a, tile_of(a, .FarAlbum(0)))
         assert a.queue == ["phone:1", "phone:2"] && a.at == 0 && !a.waits
     }
 }

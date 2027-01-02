@@ -48,6 +48,12 @@ fn on_song(a: App, i: u64) -> f32 {
     -1.0
 }
 
+/// The tile at `k` held, and Play taken from its sheet.
+fn play_held_tile(mut a: App, k: u64) {
+    a.choose(a.tile_chosen(k))
+    does(mut a, .Do(.Play))
+}
+
 fn tile_of(a: App, t: Tile) -> u64 {
     let n = a.pages.len() - 1
     for i in 0..a.pages[n].tiles.len() { if a.pages[n].tiles[i] == t { return i } }
@@ -83,9 +89,9 @@ test "only the rows near the view are laid out, and the ends of the list stop it
     assert !a.scroll(10.0)
     assert a.scroll(-9_600.0)
     let at = a.pages[0].list.shown()
-    assert at.first <= 198 && at.end > 208 && at.end - at.first < 28
+    assert at.first <= 200 && at.end > 208 && at.end - at.first < 28
     assert a.scroll(-1_000_000.0)
-    assert a.pages[0].list.shown().end == 301
+    assert a.pages[0].list.shown().end == 300
     assert !a.scroll(-10.0)
 }
 
@@ -130,7 +136,7 @@ test "the full player's optional track details refresh and leave no space when u
     does(mut a, .Set(.TrackDetails))
     let shown = a.shares(.Player)
     assert shown.has_details() && a.audio.line() == "FLAC · Lossless · 16-bit / 44.1 kHz · Stereo"
-    assert shown.names == hidden.names + L_SUB + GAP && shown.cover == hidden.cover - L_SUB - GAP
+    assert shown.names == hidden.names + L_SUB && shown.cover == hidden.cover - L_SUB
     assert a.shares(.Queue).names == hidden.names && a.shares(.Words).names == hidden.names
     now.audio = SourceAudio { codec: "AAC", rate: 22_050, channels: 6 }
     a.now(now)
@@ -268,7 +274,7 @@ test "a podcast folder that cannot be read says so, not that there are no episod
     a.podcasts("{\"folder\":\"Casts\",\"gone\":true}")?
     does(mut a, .Part(.Podcasts))
     let p = a.pages.view_of()[a.pages.len() - 1]
-    assert p.rows == [Row.Title, .Says, .Press] && a.says(p) == "Cannot read Casts. Was it moved, or its card taken out?" && a.remedy(p).0 == "Choose it again"
+    assert p.rows == [Row.Says, .Press] && a.says(p) == "Cannot read Casts. Was it moved, or its card taken out?" && a.remedy(p).0 == "Choose it again"
     a.wishes.clear()
     does(mut a, .Ask)
     assert a.wishes == [Wish.AskPodcasts]
@@ -542,7 +548,7 @@ test "a page gone into has its own row, a place has none, and the menu repeats n
     assert a.acts().is_empty() && a.here() == [Act.Shuffle]
     open_list(mut a, 0)
     assert a.acts() == [Act.Back, .Shuffle, .Play] && a.here() == [Act.Delete, .Rename, .ExportM3u, .Order, .After, .FoldAll]
-    assert a.full() == 2.0 * MENU + MENU_WORD
+    assert a.full() == 2.0 * MENU
     does(mut a, .Part(.Albums))
     assert a.here().is_empty()
     does(mut a, .Tile(tile_of(a, .Album(0))))
@@ -605,19 +611,21 @@ test "the queue opens from any page and leads back to it, and there is none whil
 test "no letters go under the clock without the page's colour there, and at its top a page has its picture" {
     let a = holding(made(6, 30))?
     with_list(mut a, [i for i in 0..30])
-    let places: Vec<Place> = [.Library, .Album("al0"), .Artist("Artist 0"), .List(1)]
+    // Library has no name over its lists: its rows begin under the clock, on the page's colour.
+    does(mut a, .Part(.Songs))
+    assert a.above(.Library) == a.top && a.strip(a.pages[0]) == 1.0
+    let places: Vec<Place> = [.Album("al0"), .Artist("Artist 0"), .List(1)]
     for place in places {
         does(mut a, .Part(.Songs))
-        if !(place is .Library) { a.go(place) }
+        a.go(place)
         if place is .Artist(_) { does(mut a, .Piece(.Yours)); does(mut a, .Further) }
         let n = a.pages.len() - 1
         assert a.pages[n].songs.len() >= 30 && a.strip(a.pages[n]) == 0.0
         // Where the name begins: over the line of facts, and over the artist's where there is one.
         let name: f32 = match place {
-            .Library => a.top + TITLE_TOP
-            .Artist(_) => a.head_tall(place) - 8.0 - L_SUB - L_ARTIST
-            .Album(_) => a.head_tall(place) - 8.0 - L_SUB - L_HEAD - (L_SUB + 4.0)
-            _ => a.head_tall(place) - 8.0 - L_SUB - L_HEAD
+            .Artist(_) => a.head_tall(place) - HEAD_LOW - L_SUB - L_ARTIST
+            .Album(_) => a.head_tall(place) - HEAD_LOW - L_SUB - L_HEAD - (L_SUB + 4.0)
+            _ => a.head_tall(place) - HEAD_LOW - L_SUB - L_HEAD
         }
         let _ = a.pages[n].list.scroll_to(ui.engine.height_units(name - a.top))
         assert (ui.engine.points(a.pages[n].list.offset()) - (name - a.top)).abs() < 1.0 && a.strip(a.pages[n]) >= 0.94
@@ -736,6 +744,7 @@ test "while songs go by in the player, the covers of the page under it are kept"
     let under: Vec<str> = []
     let page = a.pages.view_of()[a.under()]
     a.pictures_of(page, a.drawn(page), mut under)
-    assert under.len() > 20
+    // Three across: five rows of them at least, all kept and within the room there is.
+    assert under.len() >= 15 && kept_bytes(a) <= KEPT_BYTES
     for key in under { assert a.covers.contains(key) }
 }

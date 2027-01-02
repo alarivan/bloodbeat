@@ -84,6 +84,10 @@ const DOWNLOAD_PROGRESS: i32 = 14
 const OPEN_DOWNLOADS: i32 = 15
 const RESTORE: i32 = 16
 const IMPORT_M3U: i32 = 17
+/// A backup was read and is whole: what is in it, in words.
+const ASK_RESTORE: i32 = 18
+/// A message, in one or two lines; a failure begins with `!`.
+const SAY: i32 = 19
 
 /// `Phone.java`'s commands.
 const TOGGLE: i32 = 1
@@ -117,6 +121,8 @@ const BACKUP_PICKER: i32 = 20
 const RESTORE_FAILED: i32 = 21
 const M3U_PICKER: i32 = 22
 const M3U_FAILED: i32 = 23
+/// Whether the backup that was asked about is to take the place of the library (1).
+const RESTORE_ANSWER: i32 = 24
 
 /// Added to `REQ_WANTS_FRAME`: the frame may wait, at most 30 a second. The host's `BLOOD_ANDROID_REQ_SLOW`.
 const REQ_SLOW: u32 = 128
@@ -201,6 +207,14 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
             if a == RESTORE {
                 if p.app.ready_backup(p.received_downloads) { restore(mut p, text) }
                 else { p.pending_backup = .Some(text.to_vec()) }
+            }
+            if a == ASK_RESTORE {
+                p.app.ask_restore(std.text.from_utf8_slice(text) ?? "")
+                p.surface.inner.window.invalidate()
+            }
+            if a == SAY {
+                p.app.told(std.text.from_utf8_slice(text) ?? "")
+                p.surface.inner.window.invalidate()
             }
             if a == IMPORT_M3U {
                 if p.received_downloads && p.app.ready_m3u() { import_m3u(mut p, text) }
@@ -356,6 +370,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now: u64, reduce
                 .Sleep(timer) => Bridge.command(SLEEP_TIMER, match timer { .Off => 0, .End => 1, .Timed(ms) => ms + 1 })
                 .AskPodcasts => Bridge.command(ASK_PODCASTS, 0)
                 .BackupFile(export) => Bridge.command(BACKUP_PICKER, if export { 1 } else { 0 })
+                .Restore(take) => Bridge.command(RESTORE_ANSWER, if take { 1 } else { 0 })
                 .ImportM3u => Bridge.command(M3U_PICKER, 0)
                 .ExportM3u(id) => Bridge.command(M3U_PICKER, id)
                 .Erase(id) => Bridge.erase(std.bytes.of_str(id))

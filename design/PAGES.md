@@ -6,6 +6,25 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 `build/design/covers/` (so it is served from `build/design/fold/`), which are real ones and not kept here.
 
 ## Everywhere
+- **One piece for one thing** (the owner, 2 January 2027): a row, a button, what is on, a picture, a heading and a sheet are each
+  drawn in one place (`core/pieces.blood`, `core/row.blood`, `core/sheet.blood`) and look the same on every page. His answers:
+  - **One row:** 48 high with a cover of 36, everywhere. A download says how it stands in its second line.
+  - **One second line:** the sign of the kind, the phone sign where it is on the phone, then the words ("◎ Vesna Quarry",
+    "▤ 9 songs"). The kind's word stands only where there is nothing else to say, as under an artist. This holds for songs too,
+    also inside an album; an artist's name that can be pressed has 16 dp less for it.
+  - **What is on has a line:** the word stays white and a short line in the colour of what plays stands under it (buttons,
+    chips, an artist's parts). Switches in Settings, ticks in sheets and the filled signs of the places stay as they are.
+  - **One button:** 28 high and as wide as its words, on a ground; beside a field as high as the field. All and "Show 7 more"
+    are this button too, as Try again is.
+  - **Artists are round** wherever they are shown, Search and a folded photo included.
+  - **Covers stand three across** wherever covers stand in a grid or a sideways row.
+  - **No heading names Library's lists:** the chosen chip says it, at the thumb.
+  - **Holding always opens a sheet,** for albums, artists and playlists on every page: Play, Shuffle, Play next, Add to list,
+    Save, and what belongs there. Playing takes one more press. Songs are still carried.
+  - **Five, always:** More stands beside the four places on every page, faint where the page has nothing more.
+  - **One head:** Saved songs and a download have the head of a playlist: picture, how many, how long, and More.
+  - **One heading:** the same letters and space everywhere; the arrow only where it folds. Recent does not fold.
+  - **A sign stays before its word** in either hand; only what is pressed at the edge changes sides.
 - **The look is "Tint", drawn for the owner and chosen by him on 26 December 2026.** Letters in Schibsted Grotesk, white on dark
   grounds, corners of 5 dp, no lines and no frames, nothing round but artists. It is being built in steps; what is written here
   is what the app does now.
@@ -36,8 +55,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   owner, 27 December).
   Edge controls use the wider thumb inset (`THUMB_INSET`, 20 dp to the ink), mirrored in the left hand. This replaces the
   12 dp edge rule for controls only. The player's buttons move their targets in and keep the signs centered inside them.
-- Shape says the kind: a square is an album or a playlist, a circle an artist; on Search every cover is square and a small sign
-  says the kind. A playlist shows four of its covers.
+- Shape says the kind: a square is an album or a playlist, a circle an artist, and the sign of the kind says it again. A
+  playlist shows four of its covers, on every page the same picture.
 - **The foot,** from its top: what can be done with the page; what plays; the places. What plays and the places are always there.
   The search has its field over what plays.
 - **The page runs on behind the places** (the owner, 28 December 2026), down to the screen's edge, seen through a nearly black
@@ -72,12 +91,12 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   open. What was folded or opened stays so, also when the app is started anew, and for every page of its kind.
 - **A row of covers goes sideways** where a part has one; begun up or down, the finger scrolls the page.
 - **The picture of an album, an artist or a playlist folds too,** by the arrow beside the name: it then stands small before it.
-- **Nothing repeats.** More stays at the thumb end of the bottom bar on pages that have more actions. It opens between what plays
+- **Nothing repeats.** More stands at the thumb end of the bottom bar, faint where the page has nothing more. It opens between what plays
   and the places; there is no Go to group. It holds a playlist's Delete, Rename, Order, Play next; an album's or artist's Add to list
   and Play next; Tracks' Shuffle. Last there, right over More, stands Fold all,
   which becomes Open all; the menu stays, so that a second tap undoes the first: where only some parts were open it is Open again, and
   opens those. On a page without parts it is Fold photo. The page
-  darkens, More has become Close, and a tap beside it shuts it. A slide up that begins on More opens it too, with the finger.
+  darkens, the menu and the places are one colour, More has become Close, and a tap beside it shuts it. A slide up that begins on More opens it too, with the finger.
 - **A slide down puts the places away, a slide up brings them back,** on what plays or on the places, and they go with the finger.
   One slide is one step: up once more on what plays opens the player; down with the menu open shuts only that. 24 dp count, or less
   when it is quick. An arrow at the end of what plays does the same both ways. While the places are away 20 dp stay free under what
@@ -85,7 +104,8 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
 - **What plays:** the cover, the song's name, below it the artist and where the sound comes from; pause, next, and the arrow. How far
   it is runs along the lower edge, without times. The cover and title open the player; the artist's name opens the artist. A slide
   sideways is the song before or after, always another one. An episode has its bin in the place of next.
-- **A sheet** comes up from the bottom edge over everything, with a cross, for: what a song can do, the playlists to add to, the
+- **A sheet** comes up from the bottom edge over everything, with a cross, for: what a held album, artist or playlist can do,
+  what a song can do, the playlists to add to, the
   artists of one song, and a name to type. A slide down, a tap beside it or back shuts it. What is most likely is nearest the thumb.
   Where a low screen has no room for all of it, what a song can do stands two in a row.
 - **The card of Undo** (chosen by him on 27 December 2026, over a red bar, after how Superhuman Mail does it): a small card at the
@@ -98,18 +118,20 @@ Decided with the owner. `prototype.html` is every page to try in a browser, in t
   - **Removals add up:** songs out of playlists and the queue, playlists, episodes, addons, downloads and what was taken out of the library.
     "2 removed", ten seconds from the last, and one Undo brings all of them back to where they were. Anything else done takes the
     card's place, and they stay done.
-  - What cannot be taken back is said on the same card, without Undo and for six seconds; a failure has a red mark. A failure
+  - What cannot be taken back is said on the same card, without Undo and for six seconds; a failure has a red mark. This is
+    also how export, import, restore and a wrong folder are answered, in a short line and one under it; Android's own bubble
+    is used only when no screen of the app is there. A failure
     never takes a way back away: it is said once that has gone. Under a sheet its time runs only once the sheet is shut.
   - **One exception, the owner's wish (27 December 2026): taking something out of Recent on Search has no card and no Undo.**
-- **There is always a picture:** where a song has no cover, or it has not come yet, a note stands in its place, a microphone for an
-  episode. While an episode plays, a small microphone stands after the folder's name and in the player before "From …", with no word
+- **There is always a picture:** where there is no cover, or it has not come yet, the sign of the kind stands in its place: a
+  note for a song, a microphone for an episode, a disc for an album, the list's sign for a playlist. While an episode plays, a small microphone stands after the folder's name and in the player before "From …", with no word
   beside it. A screen reader says "podcast".
 - An episode may be a video (MKV, MP4, WebM, MOV). Its picture plays in the cover's place in the player, as wide as the screen and in
   its own shape, and the screen stays on while it plays. In landscape, the picture takes the safe area in its own shape, with black
   around it and the bars away. Tap to show or hide the episode's name, its progress and times, play or pause, previous, next and the
   way out. They sit directly over the picture without a background or moving it, even when paused. Back leaves the player as before.
   On other pages, and with the screen off, its sound goes on. Music files that are videos are not taken into the music.
-- While a video episode plays, the portrait player has "Audio only" with headphones, in words, under the episode's names. On, it is filled, the
+- While a video episode plays, the portrait player has "Audio only" with headphones, in words, under the episode's names. On, it has the line under it, the
   picture is not even decoded, the microphone stands in the cover's place and the sound goes on from where it was. It stays so for
   later videos until switched off. Songs and sound-only episodes have no such button.
 - **No shape shows under a finger:** no circle or colour behind what is pressed, only the answer of a page's row — what is
@@ -146,8 +168,8 @@ A note whose head is a drop of blood, on Bloodypipe's water with its reflection.
 What was started last stands lowest, right over what plays, in a grid of eight cards, two across: a square picture flush at the
 card's edge (a circle for an artist) and the name beside it, on two lines where it needs them. The second line begins with the
 small sign of its kind, as in Search (album, artist, playlist, and the phone for what is on it), and goes on with the rest of a
-long name, else the kind's word. Newest top left. A tap opens, a hold opens the card's sheet: **Play**, Shuffle, **Remove from
-Home** (the owner, 27 December). What is removed leaves Home only, stays where it was in Library's order, and stands on Home
+long name, else the kind's word. Newest top left. A tap opens, a hold opens its sheet, with **Remove from
+Home** among what can be done (the owner, 27 December). What is removed leaves Home only, stays where it was in Library's order, and stands on Home
 again once he starts it; the card of Undo takes it back. Over the one that plays stand bars, and its name has the cover's colour, also after the app was closed or
 Android made the screen anew; only while one of the songs it was started with plays. The eight before them are under
 **Earlier**, folded, over the grid; the grid does not fold, and while it is in view it stays where it is, whatever comes or
@@ -158,12 +180,12 @@ folded until they are opened.
   artist. A single song from Search or Tracks starts nothing. Podcasts never stand on Home. What 0.7 beta 3 and before wrote
   (every song's album and artist) loads and stands as started.
 - **Nothing reorders while Home is looked at;** what was started meanwhile stands first when it is come to again.
-- **Play or Shuffle** from a card's sheet, and holding a cover of a catalog, plays an album or a playlist, an artist his songs on the phone, else his top songs. A source's album is fetched
+- **Play or Shuffle** from the sheet of a card, a cover or a row plays an album or a playlist, an artist his songs on the phone, else his top songs. A source's album is fetched
   whole, also where some of its songs are saved. What has to be fetched first leaves what plays alone until it comes, with Search's
-  pulsing line at the foot of the held cover; choosing another song meanwhile takes it back. If it does not come, "Could not play …"
+  pulsing line at the foot of that cover; choosing another song meanwhile takes it back. If it does not come, "Could not play …"
   and nothing else starts.
 - **A catalog** is asked when Home is shown, two of them at a time, and kept until the app closes. Albums, artists and playlists are a
-  sideways row; songs are a list, five and then Show more, and a tap plays on into the rest of that catalog only. It gives 100 at a
+  sideways row, three across; songs are a list, five and then Show more, and a tap plays on into the rest of that catalog only. It gives 100 at a
   time; the next are asked at the row's end. One with nothing in it is not there. One that did not come says "not reached", and in it
   Try again.
 - Before anything was played it says so, with a button for the music folder, where none is chosen, and one for Search.
@@ -183,10 +205,11 @@ saved copy, which one Undo returns. An album's own page keeps every file. An art
 own album. A record there is the phone's only where the titles are the same edition.
 Searches one's own music and online at once. The field stands at the bottom, right above the keyboard, and what was found
 stands on it in **one list**, read from the field up: no parts, no headings, nothing folds, no sideways row, nothing large.
-- **Every kind has the same row:** a small square cover (an artist's too), the name, and under it a small sign of the kind
+- **Every kind has the same row:** a small cover (a circle for an artist), the name, and under it a small sign of the kind
   (artist, album, song, playlist), the phone sign where it is on the phone, and whose it is, or the kind's word where that is not
   known. A song has its dots; the others nothing at the end.
-- **A tap** plays a song alone and opens the rest. **Held,** an album, an artist or a playlist plays, and stands first in Recent.
+- **A tap** plays a song alone and opens the rest. **Held,** an album, an artist or a playlist has its sheet; played from
+  there it stands first in Recent.
 - **The best is nearest the thumb,** whatever its kind: the names that fit best first, one's own before others where they fit as
   well, and then each kind's best in turn. The best of each kind is among the eight rows nearest the field.
 - **All that was found is there.** Scrolled to its far end, the sources are asked once for further songs; they come beyond what
@@ -197,7 +220,7 @@ stands on it in **one list**, read from the field up: no parts, no headings, not
   of the foot. When no source answered, that is said over the best of one's own.
 - **Recent** (the owner's decision of 27 December 2026, with Spotify as the guide): before anything is typed, under the small word
   "Recent", the albums, artists and playlists opened from search and the songs played from its results, in the same rows. The
-  newest is nearest the thumb, right over the field. A tap opens one, a song plays alone; held, the others play. Opened or played
+  newest is nearest the thumb, right over the field. A tap opens one, a song plays alone; held, the others have their sheet. Opened or played
   again it moves to the front, never standing twice. It does not fold.
   - **A cross** at the thumb's end of each row (48 dp; "Remove NAME from Recent") takes it out at once, for good: no card, no
     Undo, no question. The keyboard stays as it was. For a moment after the rows moved they take no press, so that a second quick
@@ -256,15 +279,16 @@ Undo is gone: after its ten seconds, or ten seconds from the press where it was 
 each, with a small cover (a circle for an artist), the name, and under it what it is and by whom ("Album · Massive Attack",
 "Playlist · 9 songs", "Podcast · 4 episodes"; the phone sign before what is on the phone). A playlist saved at a source stands with
 one's own, its row saying by whom. **The saved songs stand first;** a tap opens them as a page.
-Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold plays
-at once: a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
+Over the one that plays stand bars, in the list as in the covers, an episode too. A tap opens, a hold brings up its sheet;
+Play on a folder of episodes plays the one last heard part of, else the first not heard, of all below it.
 - **Filters** lie on the foot: Playlists, Albums, Artists, Podcasts, Tracks, Downloads. Each chip hugs its word, taller than
   a button and tightly padded, and the rows are cut where the next chip would not fit: one row where they all have room,
   two tight ones on a narrow screen, one spacing over the first row, between the two and under the last. One shows only its kind and the cross that takes
   it out; tapped again, or Back, it lets go. Under Podcasts the folder stands
   as it is on the phone, its folders opening in place. Downloads lives only in these filters, not above the list or covers.
 - **One button** at the thumb's end of the filter strip brings up a sheet: Lately played (what was started last first, then what was added
-  last), Lately added, By name; as a list or as covers, four across; and, lowest, New playlist. The order and the way of showing
+  last), Lately added, By name; as a list or as covers, three across; and, lowest, New playlist. It stands only over the lists it
+  can order. The order and the way of showing
   are kept, and the one chosen is ticked. **Nothing reorders while Library is looked at;** what was started meanwhile stands first
   when it is come to again. A saved album or artist is added the day it is saved; what was saved before that was written down
   stands after what the last month added, the last saved first; a playlist without a date too. By name, Ё is Е.
@@ -276,7 +300,8 @@ The **Tracks** filter shows songs in parts by when they came: Saved, Added this 
 saved last comes first, the phone's songs go by name. Where all came at one time there are no parts.
 
 ## 6 One playlist
-Like an album: four of its covers with name, number of songs and length, then the songs with covers.
+Like an album: four of its covers with name, number of songs and length, then the songs with covers. Saved songs and a
+download have the same head.
 A song's own sheet also has Remove; held and moved, it changes place, and Order behind More gives all of them handles for it.
 - Add to list, anywhere, brings up one's playlists in a sheet, the newest nearest the thumb and New playlist under it; a tap adds.
   Where the list has the song already from another source, its row says "Already there · press again to add", and a second tap
@@ -380,8 +405,9 @@ One page of rows in two parts, This phone folded; each with its sign, no pages b
 - Import M3U below the backup actions also uses Android's file picker. Each file becomes a new playlist named after the file.
   It matches only known tracks, without asking sources or reading any of the paths listed in the file. Unmatched entries stay
   in order, marked Unmatched, and do not play. Undo removes the imported playlist.
+- Under Similar songs after the queue the line says what is so: that similar songs go on, or that the music stops.
 - **Left hand** mirrors the screen at once, for every page, and stays so: the page's actions, what plays, the places and More, the
-  player's buttons, the sheets, the dots, crosses of Recent and handles with covers on the other side of the names, settings' switches, and the card
+  player's buttons, the sheets, the dots, crosses of Recent and handles with covers on the other side of the names, settings' switches (their signs stay before the words), and the card
   of Undo, which then comes from the left edge and is flicked off over it. Words stay left-aligned. What means a way keeps it:
   previous and next, the song's line and how far a song or episode is, the slide that changes the song, the player's cover going
   with it, Earlier and Later, rows of covers that go sideways (and the covers in a grid, newest first).

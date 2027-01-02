@@ -62,17 +62,17 @@ test "download rows leave room over the foot with and without saved songs" {
     assert a.downloads(std.json.encode(Offline { jobs: [job.clone()] }))
     let p = a.pages.view_of()[top(a)]
     let r = p.rows.len() - 1
-    assert p.rows[r] is .DownloadItem(_) && p.talls[r] == DOWNLOAD_ROW + GAP / 2.0
+    assert p.rows[r] is .DownloadItem(_) && p.talls[r] == ROW + GAP / 2.0
     assert row_top(a, r) + p.talls[r] == a.room(p.place)
     a.go(.OfflineGroup(key))
     let blank = a.pages.view_of()[top(a)]
-    assert blank.rows == [.Title, .DownloadStatus]
+    assert blank.rows == [.Head, .DownloadStatus]
     let card = a.tall(blank, .DownloadStatus)
-    assert row_top(a, 1) + card + GAP == a.room(blank.place)
+    assert blank.talls[1] == card + GAP
     assert a.downloads(std.json.encode(Offline { jobs: [job], copies: [id] }))
     let partial = a.pages.view_of()[top(a)]
-    assert partial.rows == [.Title, .DownloadStatus, .Over(6), .Song(0)]
-    assert row_top(a, 3) + partial.talls[3] == a.room(partial.place)
+    assert partial.rows == [.Head, .DownloadStatus, .Sect(0), .Song(0)]
+    assert partial.talls[3] == ROW + GAP / 2.0
 }
 
 test "a partial group only offers verified copies and retains exact retry and delete targets" {
@@ -176,7 +176,7 @@ test "downloads find known artwork without storing cover URLs in the ledger" {
     song.cover = "https://fixture.invalid/tone.jpg"
     let _ = a.meet(song)
     assert a.downloads(std.json.encode(Offline { jobs: [job] }))
-    assert a.download_cover(a.offline.jobs[0]) == "https://fixture.invalid/tone.jpg"
+    assert a.download_art(a.offline.jobs[0]).covers == ["https://fixture.invalid/tone.jpg"]
 }
 test "downloads regroup when the same jobs change state" {
     let a = App.new()
@@ -186,14 +186,12 @@ test "downloads regroup when the same jobs change state" {
     assert a.downloads(std.json.encode(Offline { jobs: [done.clone(), failed.clone(), waiting.clone()] }))
     a.go(.Downloads)
     let p = a.pages.view_of()[top(a)]
-    assert p.rows == [Row.Title, .DownloadSection(.Active), .DownloadItem(2),
+    assert p.rows == [Row.DownloadSection(.Active), .DownloadItem(2),
         .DownloadSection(.Attention), .DownloadItem(1), .DownloadSection(.Downloaded), .DownloadItem(0)]
-    // After a transfer row, the heading leaves more space than after a short error row.
-    assert p.talls[3] > p.talls[5]
     failed.state = "running"
     waiting.state = "paused"
     assert a.downloads(std.json.encode(Offline { jobs: [done, failed, waiting] }))
-    assert a.pages[a.pages.len() - 1].rows == [Row.Title, .DownloadSection(.Active), .DownloadItem(1),
+    assert a.pages[a.pages.len() - 1].rows == [Row.DownloadSection(.Active), .DownloadItem(1),
         .DownloadSection(.Attention), .DownloadItem(2), .DownloadSection(.Downloaded), .DownloadItem(0)]
 }
 
@@ -230,15 +228,16 @@ test "downloads controls keep their targets through reorder and expire when jobs
     assert a.top_place() == .OfflineGroup("mix:2")
 }
 
-test "the controls of a download have names of their own, so that Remove does not do what stands beside it" {
+test "the buttons of a download have words of their own, so that Remove does not do what stands beside it" {
     for state in ["failed", "paused", "queued", "done"] {
-        let job = DownloadJob { key: "mix:1", name: "Tones", state: state.clone() }
-        let controls: Vec<Act> = []
-        if job.main_op() is .Some(act) { controls.push(act) }
-        if job.removable() { controls.push(.DeleteDownload) }
-        let names: Set<str> = Set.new()
-        for act in controls { assert names.insert(control_key(act)) }
-        assert names.len() == if state == "done" { 1 } else { 2 }
+        let a = App.new()
+        assert a.downloads(std.json.encode(Offline { jobs: [DownloadJob { key: "mix:1", name: "Tones", state: state.clone() }] }))
+        let keys = a.download_keys(0, "Tones")
+        let words: Set<str> = Set.new()
+        // Two of one name beside each other would be one to the toolkit.
+        for k in keys { assert words.insert(k.says.clone()) }
+        assert words.len() == if state == "done" { 1 } else { 2 }
+        assert keys[keys.len() - 1].msg == .DownloadControl { id: a.job_ids[0], act: .DeleteDownload }
     }
 }
 
@@ -466,7 +465,8 @@ test "a playlist saved at a source stands in Library, and saves and goes out as 
     a.go(.Library)
     let p = a.pages.view_of()[top(a)]
     assert p.tiles == [Tile.FarList(0)] && p.lists[0].name == "Fixture list"
-    assert a.thing_under(p, .FarList(0), false) == ("Playlist · Fixture radio", false, "Playlist")
+    let x = a.thing(p, .FarList(0))
+    assert x.says == "Fixture radio" && x.kind == "Playlist" && !x.phone
     does(mut a, .Tile(0))
     assert a.top_place() is .Far("youtube:fixturelist")
     assert a.is_saved(.List("youtube:fixturelist")) && a.save_page(a.top_place()) == .Some(.Saved)

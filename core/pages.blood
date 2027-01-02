@@ -291,7 +291,6 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
         }
         .Library => {
             if a.part == .Songs {
-                p.rows.push(.Title)
                 // Said over what was read last: none of it plays.
                 if a.reading == .Gone { a.nothing(mut p) }
                 a.songs_rows(mut p)
@@ -301,22 +300,16 @@ fn App.page_as(a: App, place: Place, piece: Piece, whole: bool) -> Option<Page> 
         .Downloads => a.download_rows(mut p)
         .OfflineGroup(key) => {
             let .Some(k) = a.job_at.lookup(key) else { return .None }
-            p.rows.push(.Title)
+            p.rows.push(.Head)
             a.download_line(mut p)
-            for t in a.offline.jobs[k].songs {
-                if a.downloaded.contains(t.id) && a.places.lookup(t.id) is .Some(i) {
-                    // The first song already leaves half the gap above its cover.
-                    if p.songs.is_empty() { p.rows.push(.Over((GAP / 2.0).to_u64())) }
-                    p.rows.push(.Song(p.songs.len()))
-                    p.songs.push(i)
-                }
-            }
+            for t in a.offline.jobs[k].songs { if a.downloaded.contains(t.id) && a.places.lookup(t.id) is .Some(i) { p.songs.push(i) } }
+            a.songs_part(mut p, "list:songs", false)
         }
         .Saved => {
-            p.rows.push(.Title)
+            p.rows.push(.Head)
             p.songs = a.saved_once.clone()
             a.offered(mut p.songs)
-            for i in 0..p.songs.len() { p.rows.push(.Song(i)) }
+            a.songs_part(mut p, "list:songs", false)
         }
         .Cast(dir) => {
             if !a.has_dir(dir) { return .None }
@@ -384,31 +377,21 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Over(h) => h.to_f32()
         .Head => a.head_tall(p.place)
         .About(tall) => tall.to_f32()
-        .Song(_) | .Recent { .. } | .Hit(_) => ROW
+        .Song(_) | .Recent { .. } | .Hit(_) | .Item(_) | .DownloadItem(_) => ROW
         .Tiles { across, .. } | .Squares(across) => a.side(across) + NAME + WHOSE + GAP
-        .Item(_) => LROW
         .Cards(_) => CARD_H + GAP
         .Make => ROW
         .Apart => 2.0 * PAD
-        .Sect(i) => {
-            let s = p.sects.view_of()[i]
-            if s.deep > 0 { SECT_IN } else if s.at == 0 { KEY } else {
-                // A folded head without an artist line is too short to lend 20 dp and still fit its fold target.
-                match p.rows[s.at - 1] {
-                    .Title => SECT
-                    .Head => if a.head_by(p.place).is_empty() { KEY } else { SECT }
-                    _ => KEY
-                }
-            }
+        .Sect(i) => a.heading_tall(p, p.sects[i].at)
+        .Word | .DownloadSection(_) => {
+            let at: u64 = 0
+            for i in 0..p.rows.len() { if p.rows[i] == r { at = i; break } }
+            a.heading_tall(p, at)
         }
         .Rail(i) => p.sects[i].wide + RAIL
-        .Word => if p.place is .Search { WORD } else { SECT }
-        .More(_) | .Longer(_) => KEY
-        .Order => ROW
-        .DownloadSection(_) => T_PART + 4.0 + GAP / 2.0
-        .DownloadItem(_) => DOWNLOAD_ROW
+        .More(_) | .Longer(_) | .Order => ROW
         .DownloadStatus => if a.job_at.lookup(a.download_key(p.place)) is .Some(k) {
-            download_status_top(p.place) + a.offline.jobs[k].status_height()
+            OVER_ART + a.offline.jobs[k].status_height()
         } else { 0.0 }
         // Home's words take up to three lines.
         .Says | .Unreached(_) => if p.place is .Home { 60.0 } else if p.place is .Downloads {
@@ -418,6 +401,13 @@ fn App.tall(a: App, p: Page, r: Row) -> f32 {
         .Press | .Find | .Again(_) => ROW
         .Set(_) | .Pick(_) | .BackupNote => ITEM
     }
+}
+
+/// The row of a heading, its line at the row's end: low right under a page's name, whose row lends the rest of what is
+/// pressed; else as high as it is pressed. Under a download's status it is as far from that as from a name.
+fn App.heading_tall(_a: App, p: Page, at: u64) -> f32 {
+    if at == 0 { return KEY }
+    match p.rows[at - 1] { .Title | .Head => SECT, .DownloadStatus => SECT + OVER_ART, _ => KEY }
 }
 
 /// One tile or sheet cell's width after the two margins and the gaps between cells.
@@ -443,13 +433,13 @@ fn App.head_lines(a: App, place: Place) -> u64 {
 /// The height of a head; folded, a small picture stands beside the names.
 fn App.head_tall(a: App, place: Place) -> f32 {
     let open = a.head_open(place)
-    // The names' lines beside the small picture, with 6 dp over and under them.
+    // The names' lines beside the small picture, with 6 dp over and under them, and room for the arrow over the next heading.
     let names = 2.0 * L_SUB + 4.0 + if a.head_by(place).is_empty() { 0.0 } else { L_SUB }
-    let folded = a.top + std.num.max<f32>(names, SMALL_ART) + 12.0
+    let folded = std.num.max<f32>(a.top + std.num.max<f32>(names, SMALL_ART) + GAP, KEY + KEY - SECT)
     // The name stands on an artist's photo's end.
     let whole = if a.artist_page(place) { a.head_art(true) + L_SUB } else {
         let by: f32 = if a.head_by(place).is_empty() { 0.0 } else { L_SUB + 4.0 }
-        a.top + a.head_art(false) + 4.0 + L_HEAD * a.head_lines(place).to_f32() + by + L_SUB + 8.0
+        a.top + a.head_art(false) + 7.0 + L_HEAD * a.head_lines(place).to_f32() + by + L_SUB + HEAD_LOW
     }
     std.f32.floor(folded + (whole - folded) * open)
 }
@@ -459,8 +449,8 @@ fn App.head_open(a: App, place: Place) -> f32 { a.openness(a.head_id(place), tru
 
 /// Where a page's rows begin. Most go under the status bar.
 fn App.above(a: App, place: Place) -> f32 {
-    // Library's list has no name over it that would keep it from under the clock.
-    if place is .Library && !(a.part is .Podcasts | .Songs) { return a.top }
+    // Library's lists have no name over them that would keep them from under the clock: the chosen filter says it.
+    if a.filtered(place) { return a.top }
     match place { .Player => a.top, .Queue | .Words => a.top + a.over_open(place), _ => 0.0 }
 }
 

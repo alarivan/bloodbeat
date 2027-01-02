@@ -151,21 +151,35 @@ struct Inks {
     sung: u32
     /// A switch that is on.
     switched: u32
+    /// A little lighter than what it lies on; `dim` is half of that.
+    raised: u32
+    dim: u32
 }
+
+/// How grey it is, 1 to 0. What is marked by its colour has none then, and is marked by its light.
+fn Hue.grey(h: Hue) -> f32 { 1.0 - std.num.min<f32>(std.f32.hypot(h.x, h.y) / 0.22, 1.0) }
+
+/// The colour of what plays or is on, at this lightness; white where there is no colour, never fainter than what is off.
+fn Hue.glow(h: Hue, light: f32) -> u32 { h.shade(1.9, light + (1.0 - light) * h.grey()) }
 
 fn Hue.page(h: Hue) -> Inks {
     let ground = h.shade(0.55, 0.09)
     let soft = h.shade(0.5, 0.74)
-    Inks { top: h.shade(1.0, 0.21), up: h.shade(0.6, 0.17), soft, lit: h.shade(1.9, 0.76), ground, faint: mixed(ground, soft, 0.5), ..h.foot() }
+    let top = h.shade(1.0, 0.21)
+    let middle = mixed(top, ground, 0.5)
+    Inks { top, up: h.shade(0.6, 0.17), soft, lit: h.glow(0.76), ground, faint: mixed(ground, soft, 0.5), raised: mixed(middle, WHITE, LIGHT), dim: mixed(middle, WHITE, LIGHT / 2.0), ..h.foot() }
 }
 
 fn Hue.foot(h: Hue) -> Inks {
     let ground = h.shade(1.0, 0.17)
+    // The lightest of the foot's grounds: what lies on any of them is seen.
+    let fold = h.shade(1.0, 0.23)
     Inks {
-        ground, top: ground, up: h.shade(0.6, 0.17), soft: h.shade(0.7, 0.77), lit: h.shade(1.9, 0.80), faint: mixed(ground, WHITE, 0.35)
-        card: h.shade(1.0, 0.25), menu: h.shade(1.0, 0.12), sheet: h.shade(0.8, 0.14), fold: h.shade(1.0, 0.23)
+        ground, top: ground, up: h.shade(0.6, 0.17), soft: h.shade(0.7, 0.77), lit: h.glow(0.80), faint: mixed(ground, WHITE, 0.35)
+        card: h.shade(1.0, 0.25), menu: h.shade(1.0, 0.12), sheet: h.shade(0.8, 0.14), fold
         deep: h.shade(1.0, 0.04)
-        key: h.shade(1.9, 0.22), sung: h.shade(0.7, 0.66), switched: h.shade(1.4, 0.45)
+        key: h.shade(1.9, 0.22 + 0.12 * h.grey()), sung: h.shade(0.7, 0.66), switched: h.shade(1.4, 0.45)
+        raised: mixed(fold, WHITE, LIGHT), dim: mixed(fold, WHITE, LIGHT / 2.0)
     }
 }
 

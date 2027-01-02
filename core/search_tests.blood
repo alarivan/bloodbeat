@@ -68,6 +68,8 @@ test "a held album of the list is played at once and stands first in Recent" {
     let _ = a.down(row_top(a, row) + ROW / 2.0)
     later(mut a, 600)
     let _ = a.up()
+    // Its sheet.
+    does(mut a, .Do(.Play))
     assert a.queue == ["phone:3", "phone:4", "phone:5"] && a.kept.lately[0].kind == "album" && a.top_place() is .Search
 }
 

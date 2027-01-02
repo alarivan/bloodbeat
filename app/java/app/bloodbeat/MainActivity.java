@@ -18,7 +18,6 @@ import android.provider.Settings;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.FrameLayout;
-import android.widget.Toast;
 
 import org.bloodlang.ui.BloodView;
 
@@ -204,7 +203,7 @@ public final class MainActivity extends Activity {
         try {
             startActivityForResult(picker, request);
         } catch (ActivityNotFoundException e) {
-            BackupFiles.notice(this, "No file picker is available.");
+            BackupFiles.notice(this, "!No file picker");
         }
     }
 
@@ -235,7 +234,7 @@ public final class MainActivity extends Activity {
         if (request == 0) Music.choose(getApplicationContext(), data.getData());
         else if (request == 1) {
             if (Podcasts.choose(getApplicationContext(), data)) Music.read(getApplicationContext());
-            else Toast.makeText(this, "That folder holds your music. Choose one with only podcasts.", Toast.LENGTH_LONG).show();
+            else Phone.say(this, "!That folder holds your music\nChoose one with only podcasts");
         } else if (request == BackupFiles.EXPORT) BackupFiles.export(getApplicationContext(), data.getData());
         else if (request == BackupFiles.RESTORE) BackupFiles.preview(this, data.getData());
         else if (request == BackupFiles.IMPORT_M3U) BackupFiles.importM3u(getApplicationContext(), data.getData());

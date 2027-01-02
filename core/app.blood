@@ -25,6 +25,8 @@ const HOLD_NS: u64 = 420_000_000
 /// How long a thing done can be undone, and how long what cannot be is said.
 const UNDO_NS: u64 = 10_000_000_000
 const SAID_NS: u64 = 6_000_000_000
+/// What waits to be said with this for its song is no failure.
+const NOTE: str = "note"
 /// How far a finger goes before it is no tap.
 const SLOP: f32 = 8.0
 /// A finger at rest this long no longer flicks.
@@ -173,6 +175,8 @@ pub enum Wish {
     /// Android's own list of folders, for the podcasts.
     AskPodcasts
     BackupFile(bool)
+    /// The backup that was asked about takes the place of the library, or is let go.
+    Restore(bool)
     ImportM3u
     ExportM3u(u64)
     /// Delete this episode's file once the way back is gone, or take that back.
@@ -265,6 +269,8 @@ enum Asking {
     Playlist(u64)
     /// The download to remove without unsaving its item.
     Download(str)
+    /// The backup to put in the place of the library: what is in it.
+    Restore(str)
 }
 
 /// The last thing done: what it says, and what was before.
@@ -295,12 +301,16 @@ struct Undo {
     other: Option<Other> = .None
 }
 
+/// What a finger came down on, by its place: a tile of the page, a row of Search, a song that can be carried, an addon.
+@derive(Copy, Eq)
+enum Under { Tile(u64), Found(u64), Song(u64), Addon(u64) }
+
 /// The finger on the screen.
 @derive(Copy)
 enum Finger {
     Off
-    /// On a song since then, or on Home on a tile; long enough holds it.
-    On { song: u64, since: u64 }
+    /// On something since then that is held once that was long enough.
+    On { on: Under, since: u64 }
     /// It holds the song `App.held`. `moved`: it carries it.
     Holds { moved: bool }
     /// On something it can slide, from where, and how far up that stood. `way` once it moved; `speed` down the screen.
@@ -430,6 +440,8 @@ pub struct App {
     /// As `Now.ended`.
     ended: bool = false
     sleep: SleepTimer = .Off
+    /// The minutes chosen for it: what it says of itself is what is left of them.
+    sleep_chosen: SleepTimer = .Off
     sleep_menu: Option<ui.VList> = .None
     speaker_menu: bool = false
     /// Counts the queues that took another's place: what `App.queue_matches` found no longer holds then. Songs put into
@@ -465,9 +477,10 @@ pub struct App {
     begun: Option<Late> = .None
     /// Library's sheet of order, list or covers, and a new playlist is up.
     sorting: bool = false
-    /// The card of Home whose sheet is up, and whether what was held is to be shuffled once it is there.
-    chosen: Option<Late> = .None
-    shuffles: bool = false
+    /// What a finger held, whose sheet is up.
+    chosen: Option<Chosen> = .None
+    /// What is to be done with what was chosen once its songs are there: play, shuffle, play next or add to a list.
+    then: Act = .Play
     /// What was held to be played and is still being fetched: a shelf's id, or questions after an artist's name.
     awaited: str = ""
     sought: Vec<u64> = []
@@ -625,8 +638,9 @@ pub fn App.typed(mut a: App) {
     if a.top_place() is .Search && a.query.value.trim() != a.search_text { a.typing_query() }
 }
 
-/// He went on to something else: an artist's page still looked for does not come over it.
+/// He went on to something else: an artist's page still looked for does not come over it, nor a list to add to.
 fn App.moved_on(mut a: App) {
+    if a.then == .AddTo { a.then = .Play; a.unawait() }
     // Only going elsewhere counts, not a finger that scrolls or a button for what plays.
     let pending = std.mem.take(mut a.artist_questions)
     a.retire_named(pending)
@@ -798,8 +812,8 @@ pub fn App.down(mut a: App, y: f32) -> bool {
         return true
     }
     a.finger = .Off
-    if !a.open() && a.top_place() is .Home | .Library && a.tile_at(y) is .Some(tile) { a.finger = .On { song: tile, since: a.clock } }
-    if a.held_row(y) is .Some(row) { a.finger = .On { song: row, since: a.clock } }
+    if !a.open() && a.tile_at(y) is .Some(k) { a.finger = .On { on: .Tile(k), since: a.clock } }
+    if a.held_row(y) is .Some(row) { a.finger = .On { on: .Found(row), since: a.clock } }
     if !a.open() && a.gripped(y) is .Some(song) {
         a.finger = .Holds { moved: false }
         a.grips = true
@@ -810,10 +824,10 @@ pub fn App.down(mut a: App, y: f32) -> bool {
     }
     if !a.open() {
         // Only what can be carried, or taken out of Settings, is held.
-        if a.top_place() is .List(_) | .Queue && a.song_at(y) is .Some(song) { a.finger = .On { song, since: a.clock } }
+        if a.top_place() is .List(_) | .Queue && a.song_at(y) is .Some(song) { a.finger = .On { on: .Song(song), since: a.clock } }
         else if a.top_place() is .Settings && a.row_at(y) is .Some(r) {
             let p = a.pages.view_of()[a.pages.len() - 1]
-            if p.rows[r] is .Set(.Addon(i)) { a.finger = .On { song: i, since: a.clock } }
+            if p.rows[r] is .Set(.Addon(i)) { a.finger = .On { on: .Addon(i), since: a.clock } }
         }
     }
     false
@@ -1009,27 +1023,16 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
         anew = true
     }
     if a.words_tick() { anew = true }
-    if a.finger is .On { song, since } && a.clock.saturating_sub(since) >= HOLD_NS {
+    if a.finger is .On { on, since } && a.clock.saturating_sub(since) >= HOLD_NS {
         a.finger = .Holds { moved: false }
         a.wishes.push(.Thud)
-        if a.top_place() is .Home && a.is_card(song) {
-            // A card of the grid asks first; a catalog's covers play.
-            a.moved_on()
-            let p = a.pages.view_of()[a.pages.len() - 1]
-            a.chosen = a.tile_late(p, p.tiles[song])
-            a.fold.go(1.0, a.clock)
-        } else if a.top_place() is .Home || (a.top_place() is .Library && a.part != .Songs) {
-            // What is held now is not to be shuffled, whatever was chosen before.
-            a.shuffles = false
-            a.play_tile(song)
-        } else if a.top_place() is .Search {
-            a.shuffles = false
-            a.play_row(song)
-        } else {
-            a.held = .Some(song)
-            a.grabbed(song)
-            // A song is held to be carried; its menu has a button.
-            if a.top_place() is .Settings { a.fold.go(1.0, a.clock) }
+        match on {
+            // An album, an artist, a playlist or a folder asks what to do with it, wherever it stands.
+            .Tile(k) => a.choose(a.tile_chosen(k))
+            .Found(r) => a.choose(a.row_chosen(r))
+            // A song is held to be carried; its sheet has a button.
+            .Song(i) => { a.held = .Some(i); a.grabbed(i) }
+            .Addon(i) => { a.held = .Some(i); a.fold.go(1.0, a.clock) }
         }
         anew = true
     }
@@ -1079,7 +1082,7 @@ pub fn App.tick(mut a: App, still: bool) -> bool {
     if !a.after.is_empty() && a.undo.is_none() {
         let next = a.after.view_of()[0].clone()
         a.after.retain({ x => x.1 != next.1 })
-        a.failed_song(next.0, next.1)
+        if next.0 == NOTE { a.told(next.1) } else { a.failed_song(next.0, next.1) }
         anew = true
     }
     anew
@@ -1321,7 +1324,10 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
 }
 
 fn App.act(mut a: App, act: Act) {
-    if a.chosen is .Some(x) && act is .Play | .Shuffle | .Remove { return a.card_act(x.clone(), act) }
+    if a.chosen.is_some() {
+        let .Some(x) = std.mem.replace<Option<Chosen>>(mut a.chosen, .None) else { return }
+        return a.chosen_act(x.of, std.mem.replace<Option<Shelf>>(mut x.shelf, .None), act)
+    }
     match act {
         .Back => if a.open() { a.shut() } else { a.leave() }
         .Play => {
@@ -1381,18 +1387,7 @@ fn App.act(mut a: App, act: Act) {
             if a.top_place() is .Queue && a.held is .Some(i) { return a.queue_next(i) }
             let songs = a.meant()
             a.shut()
-            if songs.is_empty() { return }
-            if a.playing is .None { return a.start(songs, 0) }
-            let at = std.num.min<u64>(a.at + 1, a.queue.len())
-            a.added = [a.tracks[i].id.clone() for i in songs]
-            let rest = a.queue.slice(at, a.queue.len())
-            a.queue.truncate(at)
-            for id in a.added { a.queue.push(id.clone()) }
-            for id in rest { a.queue.push(id.clone()) }
-            a.wishes.push(.Add(at))
-            a.last = false
-            let what = if songs.len() == 1 { a.tracks[songs[0]].title.clone() } else { "${songs.len()} songs" }
-            a.say(.Some(Undo { says: "Plays next: $what", short: "Plays next", added: .Some((at, songs.len())), until: a.clock + UNDO_NS }))
+            a.goes_next(songs)
         }
         .AddTo => {
             let songs = a.meant()
@@ -1445,6 +1440,22 @@ fn App.act(mut a: App, act: Act) {
     }
 }
 
+/// These songs come right after what plays; where nothing does, they begin.
+fn App.goes_next(mut a: App, songs: Vec<u64>) {
+    if songs.is_empty() { return }
+    if a.playing is .None { return a.start(songs, 0) }
+    let at = std.num.min<u64>(a.at + 1, a.queue.len())
+    a.added = [a.tracks[i].id.clone() for i in songs]
+    let rest = a.queue.slice(at, a.queue.len())
+    a.queue.truncate(at)
+    for id in a.added { a.queue.push(id.clone()) }
+    for id in rest { a.queue.push(id.clone()) }
+    a.wishes.push(.Add(at))
+    a.last = false
+    let what = if songs.len() == 1 { a.tracks[songs[0]].title.clone() } else { "${songs.len()} songs" }
+    a.say(.Some(Undo { says: "Plays next: $what", short: "Plays next", added: .Some((at, songs.len())), until: a.clock + UNDO_NS }))
+}
+
 /// Delete the playlist after confirming and staging any audio it has.
 fn App.delete_list(mut a: App, id: u64) {
     let .Some(at) = a.list_at(id) else { return }
@@ -1469,7 +1480,22 @@ fn App.take_out(mut a: App) {
             if a.job_at.contains(key) { a.remove_downloads([key], .Playlist(id)) } else { a.delete_list(id) }
         }
         .Download(key) => if a.job_at.contains(key) { a.remove_downloads([key.clone()], .None) }
+        .Restore(_) => a.wishes.push(.Restore(true))
     }
+}
+
+/// A backup was read: what is in it is shown, and whether it is to take the place of the library.
+pub fn App.ask_restore(mut a: App, summary: str) {
+    a.shut_now()
+    a.rise()
+    a.asking = .Some(Asking.Restore(summary.clone()))
+}
+
+/// What the phone has to say, in one or two lines; a failure begins with `!`. It waits for a way back that is still up.
+pub fn App.told(mut a: App, text: str) {
+    if text.starts_with("!") { return a.failed(text[1..text.len()].clone()) }
+    if a.card.to > 0.0 && a.undoable() { a.after.push((NOTE, text.clone())); return }
+    a.say(.Some(Undo { says: text.clone(), note: true, until: a.clock + SAID_NS }))
 }
 
 /// An artist's page shows another of its parts, from its start.
@@ -1750,6 +1776,7 @@ impl ui.App<Msg> for App {
             }
             .Sleep(timer) => if a.open() && a.sleep_menu is .Some(_) {
                 a.shut()
+                a.sleep_chosen = timer
                 a.wishes.push(.Sleep(timer))
             }
             .Who(who) => if a.open() { a.shut() } else {
@@ -1820,6 +1847,7 @@ fn App.pictures(a: App) -> Vec<str> {
         if of_song(p.place) || a.swing.at > 0.0 { shows(mut out, .Large, a.tracks[i].cover) }
     }
     if a.picking is .Some(q) { a.pictures_of(q, q.list.shown(), mut out) }
+    if a.chosen is .Some(x) { x.thing.art.shows(.Row, mut out) }
     a.pictures_of(p, a.drawn(p), mut out)
     // Last, what stands under the player: it is drawn as the player slides away, and the large covers would push it out.
     if of_song(p.place) || a.swing.at > 0.0 {
@@ -1839,12 +1867,10 @@ fn App.pictures_of(a: App, p: Page, range: ui.ListAt, mut out: Vec<str>) {
     for r in range.first..range.end {
         match p.rows[r] {
             .Head => {
-                let size: Size = if p.place is .List(_) { .Tile } else { .Large }
                 let open = a.head_open(p.place)
-                for cover in a.head_covers(p) {
-                    if open > 0.0 { shows(mut out, size, cover) }
-                    if open < 1.0 { shows(mut out, .Row, cover) }
-                }
+                let x = a.head_picture(p)
+                if open > 0.0 { x.shows(.Large, mut out) }
+                if open < 1.0 { x.shows(.Row, mut out) }
             }
             .Sect(i) => if a.openness(p.sects[i].id, p.sects[i].open) < 1.0 {
                 match p.sects[i].peek { .Covers(all) | .Faces(all) => for cover in all { shows(mut out, .Row, cover) }, _ => {} }
@@ -1854,15 +1880,14 @@ fn App.pictures_of(a: App, p: Page, range: ui.ListAt, mut out: Vec<str>) {
                 for k in p.sects[i].from + first..p.sects[i].from + end { a.tile_pictures(p, k, mut out) }
             }
             .Song(i) => if p.songs[i] != GONE && !a.album_page(p.place) { shows(mut out, .Row, a.tracks[p.songs[i]].cover) }
-            .Hit(k) => shows(mut out, .Row, a.tile_cover(p, p.tiles[k]))
-            .DownloadItem(k) => shows(mut out, .Row, a.download_cover(a.offline.jobs[k]))
-            .Recent { at, song } => shows(mut out, .Row, a.recent_cover(at, song))
-            .Item(k) => a.thing_pictures(p, p.tiles[k], mut out)
-            .Cards(at) => for k in at..at + 2 { a.thing_pictures(p, p.tiles[k], mut out) }
+            .DownloadItem(k) => a.download_art(a.offline.jobs[k]).shows(.Row, mut out)
+            .Recent { at, song } => a.recent_thing(at, song).art.shows(.Row, mut out)
+            .Hit(k) | .Item(k) => a.thing(p, p.tiles[k]).art.shows(.Row, mut out)
+            .Cards(at) => for k in at..at + 2 { a.thing(p, p.tiles[k]).art.shows(.Row, mut out) }
             .Tiles { at, across } => for i in at..at + across { a.tile_pictures(p, i, mut out) }
             .Pick(i) => match p.tiles[i] {
                 .List(x) => for cover in a.list_covers(x) { shows(mut out, .Row, cover) }
-                .FarArtist(x) => shows(mut out, .Round, p.artists[x].cover)
+                .FarArtist(x) => shows(mut out, .Row, p.artists[x].cover)
                 _ => {}
             }
             _ => {}
@@ -1870,23 +1895,18 @@ fn App.pictures_of(a: App, p: Page, range: ui.ListAt, mut out: Vec<str>) {
     }
 }
 
-/// The small pictures of a thing in a row or a card.
-fn App.thing_pictures(a: App, p: Page, t: Tile, mut out: Vec<str>) {
-    match t {
-        .List(x) => for cover in a.list_covers(x) { shows(mut out, .Row, cover) }
-        _ => shows(mut out, .Row, a.tile_cover(p, t))
-    }
-}
+fn App.tile_pictures(a: App, p: Page, i: u64, mut out: Vec<str>) { a.thing(p, p.tiles[i]).art.shows(.Tile, mut out) }
 
-fn App.tile_pictures(a: App, p: Page, i: u64, mut out: Vec<str>) {
-    match p.tiles[i] {
-        .Album(x) => shows(mut out, .Tile, a.albums[x].cover)
-        .Artist(x) => shows(mut out, .Round, a.albums[a.artists[x].albums[0]].cover)
-        .List(x) => for cover in a.list_covers(x) { shows(mut out, .Row, cover) }
-        .FarAlbum(x) => shows(mut out, .Tile, p.albums[x].cover)
-        .FarArtist(x) => shows(mut out, .Round, p.artists[x].cover)
-        .FarList(x) => shows(mut out, .Tile, p.lists[x].cover)
-        _ => {}
+/// The picture of a page's head.
+fn App.head_picture(a: App, p: Page) -> Art {
+    match p.place {
+        .Saved => Art { sign: .Lists, tick: true }
+        .OfflineGroup(key) => if a.job_at.lookup(key) is .Some(k) { a.download_art(a.offline.jobs.view_of()[k]) } else { art_of("", .Lists) }
+        .List(_) => Art { covers: a.head_covers(p), sign: .Lists }
+        _ => {
+            let all = a.head_covers(p)
+            art_of(if all.is_empty() { "" } else { all[0] }, if a.artist_page(p.place) { .Person } else if a.album_page(p.place) { .Disc } else { .Lists })
+        }
     }
 }
 

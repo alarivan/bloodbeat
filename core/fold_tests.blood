@@ -310,7 +310,7 @@ test "a slide down shuts the menu before the places go, and a sheet too" {
     let a = sounding()?
     does(mut a, .Fold)
     later(mut a, 320)
-    assert a.out() == a.full() && a.full() == MENU + MENU_WORD
+    assert a.out() == a.full() && a.full() == MENU
     flick(mut a, 800.0, 40.0, 300, 0)
     assert !a.open() && a.nav.at == 1.0
     options(mut a, 0)
@@ -404,7 +404,7 @@ test "a touch Android takes away changes nothing" {
     // Up from the edge, for going home.
     assert a.down(860.0) && a.moved(790.0) && a.nav.at > 0.5 && a.taken()
     later(mut a, 400)
-    assert a.nav.at == 0.0 && a.room(.Library) == 900.0 - 24.0 - FOOT_TOP - CARD - a.filter_height() && a.pages.len() == 1
+    assert a.nav.at == 0.0 && a.room(.Library) == 900.0 - a.top - 24.0 - FOOT_TOP - CARD - a.filter_height() && a.pages.len() == 1
     does(mut a, .Open)
     later(mut a, 400)
     // What the player asked for meanwhile is not the touch's doing.
@@ -438,4 +438,29 @@ test "every thing a song can do fits a phone on its side" {
     a.fit(800.0, 300.0, 24.0, 20.0)
     options(mut a, 1)
     assert a.full() == SHEET_TOP + 3.0 * ITEM + SHEET_END + 20.0 && a.full() <= 300.0 - 24.0
+}
+
+test "the sleep timer's sheet ticks what was chosen while its minutes run" {
+    let a = sounding()?
+    does(mut a, .Open)
+    later(mut a, 400)
+    does(mut a, .SleepMenu)
+    later(mut a, 400)
+    does(mut a, .Sleep(.Timed(900_000)))
+    a.sleep = .Timed(893_000)
+    assert a.sleep_ticked(.Timed(900_000)) && !a.sleep_ticked(.Timed(600_000)) && !a.sleep_ticked(.Off)
+    a.sleep = .Off
+    assert a.sleep_ticked(.Off) && !a.sleep_ticked(.Timed(900_000))
+}
+
+test "a backup is taken only when that is answered: closing the question lets it go" {
+    for takes in [false, true] {
+        let a = sounding()?
+        a.ask_restore("2 playlists")
+        later(mut a, 400)
+        a.wishes.clear()
+        does(mut a, if takes { .Do(.TakeOut) } else { .Do(.Back) })
+        later(mut a, 400)
+        assert a.wishes == [Wish.Restore(takes)]
+    }
 }

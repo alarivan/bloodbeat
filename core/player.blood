@@ -8,9 +8,13 @@ fn App.controls(a: App) -> f32 { SEEK + (if a.height < LOW { LOW_KEYS } else { K
 
 fn App.one_row(a: App) -> bool { a.height < LOW && a.player_width() >= ONE_ROW }
 
+/// The names with what stands under them: `GAP` to the rows, where there are any. A low screen has no room to spare:
+/// the gap would take the lyrics' row.
+fn App.names_tall(a: App) -> f32 { NAMES + if a.rows_two() && a.height >= LOW { GAP } else { 0.0 } }
+
 /// What of the player there is room for under the cover and the names: the row of the lyrics and that of what comes next.
 fn App.fits(a: App) -> (bool, bool) {
-    let left = a.room(.Player) - NAMES
+    let left = a.room(.Player) - a.names_tall()
     (a.rows_two() && left >= LYRICS_ROW + FOLD_ROW, a.rows_two() && left >= FOLD_ROW)
 }
 
@@ -19,7 +23,7 @@ fn App.rows_two(a: App) -> bool { a.playing is .Some(i) && !is_cast(a.tracks[i].
 
 /// What stands over the open row's content on the queue's page and the lyrics': on a low screen only the row itself.
 fn App.over_open(a: App, place: Place) -> f32 {
-    let names: f32 = if a.height < LOW { 0.0 } else { NAMES + if place is .Queue && a.rows_two() { LYRICS_ROW } else { 0.0 } }
+    let names: f32 = if a.height < LOW { 0.0 } else { a.names_tall() + if place is .Queue && a.rows_two() { LYRICS_ROW } else { 0.0 } }
     names + (if place is .Words { LYRICS_ROW } else { FOLD_ROW }) + TOOLS
 }
 
@@ -83,6 +87,8 @@ fn App.unfolds(mut a: App, still: bool) -> bool {
 struct Shares {
     cover: f32 = 0.0
     names: f32 = 0.0
+    /// The line about the sound, under the names.
+    details: f32 = 0.0
     sound: f32 = 0.0
     sung: f32 = 0.0
     words: f32 = 0.0
@@ -90,7 +96,7 @@ struct Shares {
     queue: f32 = 0.0
 }
 
-fn Shares.has_details(s: Shares) -> bool { s.names > NAMES }
+fn Shares.has_details(s: Shares) -> bool { s.details > 0.0 }
 
 /// How it is with this open and nothing moving. What is open has its tools over it.
 fn App.shares(a: App, place: Place) -> Shares {
@@ -98,25 +104,26 @@ fn App.shares(a: App, place: Place) -> Shares {
     let low = a.height < LOW
     match place {
         .Queue => {
-            let s = Shares { names: if low { 0.0 } else { NAMES }, sung: if low || !a.rows_two() { 0.0 } else { LYRICS_ROW }, next: FOLD_ROW }
+            let s = Shares { names: if low { 0.0 } else { a.names_tall() }, sung: if low || !a.rows_two() { 0.0 } else { LYRICS_ROW }, next: FOLD_ROW }
             s.queue = std.num.max<f32>(all - s.names - s.sung - s.next, 0.0)
             s
         }
         .Words => {
-            let s = Shares { names: if low { 0.0 } else { NAMES }, sung: LYRICS_ROW, next: if low { 0.0 } else { FOLD_ROW } }
+            let s = Shares { names: if low { 0.0 } else { a.names_tall() }, sung: LYRICS_ROW, next: if low { 0.0 } else { FOLD_ROW } }
             s.words = std.num.max<f32>(all - s.names - s.sung - s.next, 0.0)
             s
         }
         _ => {
             let (sung, next) = a.fits()
-            let s = Shares { names: NAMES, sound: if a.watches() { FOLD_ROW + a.card_room() } else { 0.0 }, sung: if sung { LYRICS_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
+            let s = Shares { names: a.names_tall(), sound: if a.watches() { FOLD_ROW + a.card_room() } else { 0.0 }, sung: if sung { LYRICS_ROW } else { 0.0 }, next: if next { FOLD_ROW } else { 0.0 } }
             s.cover = std.num.max<f32>(all - s.names - s.sound - s.sung - s.next, 0.0)
-            let details = L_SUB + GAP
+            let details = L_SUB + if a.names_tall() > NAMES { 0.0 } else { GAP }
             if a.wants_details() && s.cover >= details {
                 // The optional line takes only the space that can be spared by the picture.
                 let (_, side) = a.cover_place(s.cover - details)
                 if side >= COVER_MIN {
                     s.names += details
+                    s.details = details
                     s.cover -= details
                 }
             }
@@ -134,7 +141,7 @@ fn App.shared(a: App) -> Shares {
     let q = a.shares(.Queue)
     Shares {
         cover: p.cover * shut, sound: p.sound * shut, words: w.words * words, queue: q.queue * queue
-        names: p.names * shut + w.names * words + q.names * queue
+        names: p.names * shut + w.names * words + q.names * queue, details: p.details * shut
         sung: p.sung * shut + w.sung * words + q.sung * queue
         next: p.next * shut + w.next * words + q.next * queue
     }
@@ -210,9 +217,8 @@ fn cover_of(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, all: f32, mu
         v.row("cover", ui.Box { h: .Fixed(side), justify: if a.slid > 0.0 { .Start } else { .End }, pad }) { mut v =>
             // The row's small one stands in until the large one is here.
             let size: Size = if a.covers.contains(picture(.Large, t.cover)) { .Large } else { .Row }
-            v.stack("cut", ui.Box { w: .Fixed(side), h: .Fixed(side), style: look.square }) { mut v =>
-                if is_cast(t.id) { blank(mut v, .Podcast, side, look) } else { shot(a, mut v, size, t.cover, side, look) }
-            }
+            let cast = is_cast(t.id)
+            art(a, mut v, art_of(if cast { "" } else { t.cover }, if cast { .Podcast } else { .Song }), size, side, false, look)
         }
     }
 }
@@ -269,7 +275,7 @@ fn audio_details(a: App, mut v: ui.View<Msg>, look: Look) {
         std.num.clamp<f32>(a.player_width() - SIDES - span, SIDES, PLAYER_EDGE + buttons)
     } else { SIDES }
     let width = std.num.max<f32>(a.player_width() - edge - SIDES, 0.0)
-    v.col("audio", ui.Box { pad: ui.Insets { left: edge, top: 0.0, right: SIDES, bottom: GAP } }) { mut v =>
+    v.col("audio", ui.Box { pad: ui.Insets { left: edge, top: 0.0, right: SIDES, bottom: 0.0 } }) { mut v =>
         line(mut v, "details", text, width, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR)
     }
 }
@@ -289,7 +295,7 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
                     let comes = v.style(ui.Style { opacity: small, clip_children: true })
                     v.row("small", ui.Box { w: .Fixed(lead), h: .Fixed(SMALL_ART), justify: a.near(), style: comes }) { mut v =>
                         v.stack("cut", ui.Box { w: .Fixed(SMALL_ART), h: .Fixed(SMALL_ART) }) { mut v =>
-                            framed(a, mut v, "cover", .Row, t.cover, SMALL_ART, look.square, look)
+                            art(a, mut v, art_of(if cast { "" } else { t.cover }, if cast { .Podcast } else { .Song }), .Row, SMALL_ART, false, look)
                             v.button_box("press", "Show the picture", .Fixed(SMALL_ART), .Fixed(SMALL_ART), look.press, .Open)
                         }
                     }
@@ -299,9 +305,9 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
                         line(mut v, "title", t.title, wide, T_SONG + 4.0, WHITE, T_SONG, ui.FACE_BOLD)
                         if !t.artist.is_empty() { line(mut v, "artist", t.artist, wide, L_NAME, WHITE, T_BY, ui.FACE_REGULAR) }
                         let from = a.from()
-                        v.row("from", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
-                            if cast { sign_in(mut v, .Podcast, T_SUB, look.ink.soft) } else if a.from_phone() { sign_in(mut v, .Phone, T_SUB, look.ink.soft) }
-                            if !from.is_empty() { line(mut v, "name", "From $from", std.num.max<f32>(wide - T_SUB - 4.0, 0.0), L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) }
+                        v.row("from", ui.Box { h: .Fixed(L_SUB), gap: SIGN_GAP, align: .Center }) { mut v =>
+                            if cast { sign_in(mut v, .Podcast, ICON_INLINE, look.ink.soft) } else if a.from_phone() { sign_in(mut v, .Phone, ICON_INLINE, look.ink.soft) }
+                            if !from.is_empty() { line(mut v, "name", "From $from", std.num.max<f32>(wide - ICON_INLINE - SIGN_GAP, 0.0), L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) }
                         }
                     }
                     v.decorative()
@@ -316,8 +322,7 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
                 }
                 2 => {
                     let sign: Sign = if cast { .Bin } else { .AddTo }
-                    let size: f32 = if cast { ICON_ROW + 2.0 } else { PLAYER_ICON }
-                    sign_button(mut v, "keep", sign, PLAYER_BTN, PLAYER_BTN, size, WHITE, if cast { .EraseNow } else { .Keep }, if cast { "Delete ${t.title}" } else { "Add to list" }, look)
+                    sign_button(mut v, "keep", sign, PLAYER_BTN, PLAYER_BTN, PLAYER_ICON, WHITE, if cast { .EraseNow } else { .Keep }, if cast { "Delete ${t.title}" } else { "Add to list" }, look)
                 }
                 _ => if saves is .Some(saved) {
                     let sign: Sign = if saved { .Saved } else { .Plus }
@@ -329,24 +334,10 @@ fn names_row(a: App, mut v: ui.View<Msg>, t: bloodbeat.sources.Song, small: f32,
 }
 
 /// A video episode: its picture can be left out. In words, so that it is not to be looked for.
+fn audio_key(on: bool) -> Key { Key { says: "Audio only", sign: .Some(.Headphones), spoken: if on { "Audio only, on" } else { "Audio only, off" }, msg: .AudioOnly, on } }
+
 fn audio_only(a: App, mut v: ui.View<Msg>, look: Look) {
-    let on = a.kept.sound_only
-    let ground = v.style(ui.Style { bg: fill(if on { look.ink.key } else { mixed(look.ink.ground, WHITE, 0.12) }), radius: CORNER })
-    let rgb = WHITE
-    v.col("sound", ui.Box { h: .Fixed(FOLD_ROW + a.card_room()), align: if a.kept.left { .End } else { .Start }, pad: ui.Insets { left: SIDES, top: 0.0, right: SIDES, bottom: 0.0 } }) { mut v =>
-        v.stack("only", ui.Box { w: .Fixed(SOUND_KEY), h: .Fixed(KEY) }) { mut v =>
-            v.col("seen", ui.Box { h: .Fixed(KEY), justify: .Center, style: press_mark(mut v) }) { mut v =>
-                v.row("mark", ui.Box { h: .Fixed(BOX), gap: PAD, align: .Center, justify: .Center, style: ground }) { mut v =>
-                    sign_in(mut v, .Headphones, ICON_BTN, rgb)
-                    let word = ink(mut v, rgb, T_SMALL, ui.FACE_MEDIUM, .Left)
-                    v.text_box("says", "Audio only", .Hug, .Fixed(L_SUB), word)
-                }
-            }
-            v.decorative()
-            v.button_box("press", if on { "Audio only, on" } else { "Audio only, off" }, .Fixed(SOUND_KEY), .Fixed(KEY), look.press, .AudioOnly)
-            if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
-        }
-    }
+    v.col("sound", ui.Box { h: .Fixed(FOLD_ROW + a.card_room()), align: if a.kept.left { .End } else { .Start }, pad: ui.Insets.xy(SIDES, 0.0) }) { mut v => button(mut v, "only", audio_key(a.kept.sound_only), look) }
 }
 
 /// What the row of the lyrics says, and whether there are any to open. Words without times are there to be read.
@@ -399,13 +390,13 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
     let color = if on || toggle { WHITE } else { look.ink.faint }
     v.stack(name, ui.Box { h: .Fixed(tall) }) { mut v =>
         v.rect("bed", ui.Box { h: .Fixed(if open > 0.0 { tall } else { mark }), style: ground })
-        v.row("mark", ui.Box { h: .Fixed(mark), gap: PAD + 2.0, align: .Center, pad: a.sided(SIDES, 0.0, end, 0.0), style: press_mark(mut v) }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(mark), gap: PAD, align: .Center, pad: a.sided(SIDES, 0.0, end, 0.0), style: press_mark(mut v) }) { mut v =>
             sign_in(mut v, sign, ICON_ROW, color)
             let font = ui.Font.sized(T_NAME, ui.FACE_SEMIBOLD)
             let word = v.measure_text(name, font) + 1.0
             line(mut v, "name", name, word, L_NAME, color, T_NAME, ui.FACE_SEMIBOLD)
-            let room = std.num.max<f32>(a.width - SIDES - end - ICON_ROW - 3.0 * (PAD + 2.0) - word, 0.0)
-            if msg == .Queue && a.order.is_some() { room = std.num.max<f32>(room - shuffled_mark(mut v, look) - PAD - 2.0, 0.0) }
+            let room = std.num.max<f32>(a.width - SIDES - end - ICON_ROW - 3.0 * PAD - word, 0.0)
+            if msg == .Queue && a.order.is_some() { room = std.num.max<f32>(room - shuffled_mark(mut v, look) - PAD, 0.0) }
             line(mut v, "says", says, room, L_NAME, look.ink.soft, T_NAME, ui.FACE_REGULAR)
             v.spacer("between", .Fill, .Fixed(1.0))
         }
@@ -446,46 +437,46 @@ fn fold_row(a: App, mut v: ui.View<Msg>, name: str, sign: Sign, says: str, open:
 /// That what comes is shuffled: the word, its sign and the line under them in the colour of what plays. Its width.
 fn shuffled_mark(mut v: ui.View<Msg>, look: Look) -> f32 {
     let word = v.measure_text("Shuffled", ui.Font.sized(T_NAME, ui.FACE_BOLD)) + 1.0
-    let wide = ICON_ROW + PAD - 1.0 + word
-    v.stack("mixed", ui.Box { w: .Fixed(wide), h: .Fixed(FOLD_ROW - 2.0) }) { mut v =>
-        v.row("sign", ui.Box { h: .Fixed(FOLD_ROW - 2.0), gap: PAD - 1.0, align: .Center }) { mut v =>
+    let wide = ICON_ROW + PAD + word
+    let tall = FOLD_ROW - 2.0
+    v.stack("mixed", ui.Box { w: .Fixed(wide), h: .Fixed(tall) }) { mut v =>
+        v.row("sign", ui.Box { h: .Fixed(tall), gap: PAD, align: .Center }) { mut v =>
             sign_in(mut v, .Shuffle, ICON_ROW, WHITE)
             let white = ink(mut v, WHITE, T_NAME, ui.FACE_BOLD, .Left)
             v.text_box("word", "Shuffled", .Fixed(word), .Fixed(L_NAME), white)
         }
-        let lit = v.style(ui.Style { bg: fill(look.ink.lit), radius: 2.0 })
-        v.col("under", ui.Box { h: .Fixed(FOLD_ROW - 2.0), pad: ui.Insets { left: 0.0, top: (FOLD_ROW - 2.0) / 2.0 + L_NAME / 2.0 + 5.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(wide), h: .Fixed(3.0), style: lit }) }
+        on_line(mut v, tall, wide, ICON_ROW / 2.0 + ON_GAP, look)
     }
     wide
 }
 
-/// What can be done with what is open, right over it. What is switched on has the colour of what plays.
+/// A sign and its word, to press in the middle of a box; a line under both while it is on. The sign stands before its word
+/// in either hand.
+fn signed_key(mut v: ui.View<Msg>, key: str, sign: Sign, says: str, spoken: str, w: ui.Sizing, h: f32, on: bool, msg: Msg, look: Look) {
+    v.stack(key, ui.Box { w, h: .Fixed(h) }) { mut v =>
+        v.row("mark", ui.Box { h: .Fixed(h), gap: PAD, align: .Center, justify: .Center, style: press_mark(mut v) }) { mut v =>
+            sign_in(mut v, sign, ICON_BTN, WHITE)
+            let word = ink(mut v, WHITE, T_SMALL, ui.FACE_MEDIUM, .Left)
+            v.text_box("says", says, .Hug, .Fixed(L_SUB), word)
+        }
+        v.decorative()
+        if on { on_line(mut v, h, v.measure_text(says, ui.Font.sized(T_SMALL, ui.FACE_MEDIUM)) + ICON_BTN + PAD + 1.0, ICON_BTN / 2.0 + ON_GAP, look) }
+        v.button_box("press", spoken, .Fill, .Fixed(h), look.press, msg)
+        if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
+    }
+}
+
+/// What can be done with what is open, right over it.
 fn tools_row(a: App, mut v: ui.View<Msg>, acts: Vec<Act>, look: Look) {
     let ground = v.style(ui.Style { bg: fill(look.ink.fold) })
-    v.row("tools", ui.Box { h: .Fixed(TOOLS), pad: ui.Insets.xy(6.0, 0.0), style: ground }) { mut v =>
+    v.row("tools", ui.Box { h: .Fixed(TOOLS), pad: ui.Insets.xy(SIDES, 0.0), style: ground }) { mut v =>
         // Earlier and later keep their sides: they are ways in time.
         let turned = !acts.contains(Act.Earlier)
         for k in 0..acts.len() {
             let act = acts[if turned { a.nth(k, acts.len()) } else { k }]
-        let (name, sign) = said(act)
-        let on = act == .Continue && a.kept.similar
-        let rgb = WHITE
-        v.stack(name, ui.Box { h: .Fixed(TOOLS) }) { mut v =>
-            v.row("mark", ui.Box { h: .Fixed(TOOLS), gap: PAD, align: .Center, justify: .Center, style: press_mark(mut v) }) { mut v =>
-                sign_in(mut v, sign, ICON_BTN, rgb)
-                let word = ink(mut v, rgb, T_SMALL, ui.FACE_MEDIUM, .Left)
-                v.text_box("says", name, .Hug, .Fixed(L_SUB), word)
-            }
-            // What is on has the colour of what plays in a line under it, as everywhere in the player.
-            if on {
-                let wide = v.measure_text(name, ui.Font.sized(T_SMALL, ui.FACE_MEDIUM)) + ICON_BTN + PAD + 1.0
-                let lit = v.style(ui.Style { bg: fill(look.ink.lit) })
-                v.col("under", ui.Box { h: .Fixed(TOOLS), align: .Center, pad: ui.Insets { left: 0.0, top: TOOLS / 2.0 + ICON_BTN / 2.0 + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(wide), h: .Fixed(3.0), style: lit }) }
-            }
-            v.decorative()
-                v.button_box("press", if act == .Continue { if on { "Continue, on" } else { "Continue, off" } } else { name.clone() }, .Fill, .Fixed(TOOLS), look.press, .Do(act))
-                if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
-            }
+            let (name, sign) = said(act)
+            let on = act == .Continue && a.kept.similar
+            signed_key(mut v, name, sign, name, if act == .Continue { if on { "Continue, on" } else { "Continue, off" } } else { name }, .Fill, TOOLS, on, .Do(act), look)
         }
     }
 }
@@ -502,7 +493,7 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
             let h: f32 = if low { LOW_KEYS } else { KEYS }
             let one = a.one_row()
             // On a very narrow screen the buttons stand closer.
-            let timer = 88.0
+            let timer = SLEEP_KEY
             let ends = if one { 3.0 * PLAYER_BTN + timer } else { 0.0 }
             let room = a.player_width() - 2.0 * PLAYER_EDGE
             let w = std.num.min<f32>((room - PLAY_W - ends) / 4.0, 60.0)
@@ -531,7 +522,7 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
                             }
                             switched(mut v, "repeat", sign, a.repeat != .Off, w, h, .Do(.Repeat), name, look)
                         }
-                        6 => if one { sign_button(mut v, "speakers", .Speaker, PLAYER_BTN, h, ICON_ROW + 2.0, WHITE, .Speaker, "Speakers", look) }
+                        6 => if one { sign_button(mut v, "speakers", .Speaker, PLAYER_BTN, h, ICON_ROW, WHITE, .Speaker, "Speakers", look) }
                         7 => if one { sleep_button(a, mut v, timer, h, look) }
                         _ => if one { more_button(a, mut v, h, look) }
                     }
@@ -539,22 +530,14 @@ fn player_foot(a: App, mut v: ui.View<Msg>, look: Look) {
             }
             if one { return }
             v.row("last", ui.Box { h: .Fixed(LAST_ROW), align: .Center, justify: .SpaceBetween, pad }) { mut v =>
-                let speakers = std.num.clamp<f32>(room - 2.0 * PLAYER_BTN - timer, PLAYER_BTN, 120.0)
+                let speakers = std.num.clamp<f32>(room - 2.0 * PLAYER_BTN - timer, PLAYER_BTN, SPEAKERS_KEY)
                 for k in 0..4 {
                     match a.nth(k, 4) {
                         0 => sign_button(mut v, "close", .Down, PLAYER_BTN, LAST_ROW, PLAYER_ICON, WHITE, .Close, "Close the player", look)
                         1 => if speakers < 80.0 {
                             sign_button(mut v, "speakers", .Speaker, speakers, LAST_ROW, ICON_ROW, WHITE, .Speaker, "Speakers", look)
                         } else {
-                            v.stack("speakers", ui.Box { w: .Fixed(speakers), h: .Fixed(LAST_ROW) }) { mut v =>
-                                v.row("mark", ui.Box { h: .Fixed(LAST_ROW), gap: PAD, align: .Center, justify: .Center, style: press_mark(mut v) }) { mut v =>
-                                    sign_in(mut v, .Speaker, ICON_ROW, WHITE)
-                                    let word = ink(mut v, WHITE, T_SMALL, ui.FACE_MEDIUM, .Left)
-                                    v.text_box("says", "Speakers", .Hug, .Fixed(L_SUB), word)
-                                }
-                                v.decorative()
-                                v.button_box("press", "Speakers", .Fixed(speakers), .Fixed(LAST_ROW), look.press, .Speaker)
-                            }
+                            signed_key(mut v, "speakers", .Speaker, "Speakers", "Speakers", .Fixed(speakers), LAST_ROW, false, .Speaker, look)
                         }
                         2 => sleep_button(a, mut v, timer, LAST_ROW, look)
                         _ => more_button(a, mut v, LAST_ROW, look)
@@ -575,22 +558,7 @@ fn sleep_button(a: App, mut v: ui.View<Msg>, w: f32, h: f32, look: Look) {
         .End => ("At end", "Sleep timer, $SLEEP_END_LABEL")
         .Timed(ms) => { let left = sleep_left(ms); (left.clone(), "Sleep timer, $left") }
     }
-    // On, its colour is in a line under it, as everywhere in the player; the sign stays before its word in either hand.
-    let on = a.sleep != .Off
-    v.stack("sleep", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        v.row("mark", ui.Box { h: .Fixed(h), gap: 4.0, align: .Center, justify: .Center, style: press_mark(mut v) }) { mut v =>
-            sign_in(mut v, .Clock, ICON_ROW, WHITE)
-            let word = ink(mut v, WHITE, T_SMALL, ui.FACE_MEDIUM, .Left)
-            v.text_box("says", label, .Hug, .Fixed(L_SUB), word)
-        }
-        if on {
-            let wide = v.measure_text(label, ui.Font.sized(T_SMALL, ui.FACE_MEDIUM)) + ICON_ROW + 5.0
-            let lit = v.style(ui.Style { bg: fill(look.ink.lit) })
-            v.col("under", ui.Box { h: .Fixed(h), align: .Center, pad: ui.Insets { left: 0.0, top: h / 2.0 + ICON_ROW / 2.0 + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(wide), h: .Fixed(3.0), style: lit }) }
-        }
-        v.decorative()
-        v.button_box("press", name, .Fixed(w), .Fixed(h), look.press, .SleepMenu)
-    }
+    signed_key(mut v, "sleep", .Clock, label, name, .Fixed(w), h, a.sleep != .Off, .SleepMenu, look)
 }
 
 const SLEEP_ROWS: u64 = 8
@@ -615,9 +583,14 @@ fn App.scroll_sleep(mut a: App, dy: f32) -> bool {
 
 fn speaker_sheet(a: App, mut v: ui.View<Msg>, look: Look) {
     sheet_head(a, mut v, "Speakers", "", "", look) { mut v => sign_in(mut v, .Speaker, CARD_ICON, look.ink.soft) }
-    sheet_row(mut v, a.kept.left, "output", "Choose audio output", "", a.width, .ChooseOutput, false, look) { mut v =>
+    sheet_row(mut v, "output", "Choose audio output", "", a.width, .ChooseOutput, false, look) { mut v =>
         sign_in(mut v, .Speaker, ICON_ROW, WHITE)
     }
+}
+
+/// Whether the sheet ticks `timer`. While the minutes run, what was chosen is no longer what is left.
+fn App.sleep_ticked(a: App, timer: SleepTimer) -> bool {
+    if a.sleep is .Timed(_) && timer is .Timed(_) { a.sleep_chosen == timer } else { a.sleep == timer }
 }
 
 fn sleep_sheet(a: App, mut v: ui.View<Msg>, list: ui.VList, look: Look) {
@@ -629,10 +602,10 @@ fn sleep_sheet(a: App, mut v: ui.View<Msg>, list: ui.VList, look: Look) {
         for i in at.first..at.end {
             let (label, timer): (str, SleepTimer) = if i < 6 { ("${minutes[i]} min", .Timed(minutes[i] * 60_000)) }
                 else if i == 6 { (SLEEP_END_LABEL, .End) } else { (if a.sleep == .Off { "Off" } else { "Cancel timer" }, .Off) }
-            let selected = a.sleep == timer
+            let selected = a.sleep_ticked(timer)
             v.stack_ix(i, ui.Box { h: .Fixed(ITEM) }) { mut v =>
-                sheet_row(mut v, a.kept.left, "timer", label, "", a.width, .Sleep(timer), selected, look) { mut v =>
-                    sign_in(mut v, if selected { .Tick } else if i == 7 { .Wipe } else { .Clock }, ICON_ROW, if selected { WHITE } else { look.ink.soft })
+                sheet_row(mut v, "timer", label, "", a.width, .Sleep(timer), selected, look) { mut v =>
+                    sign_in(mut v, if selected { .Tick } else if i == 7 { .Wipe } else { .Clock }, ICON_ROW, WHITE)
                 }
             }
         }
@@ -649,10 +622,7 @@ fn more_button(a: App, mut v: ui.View<Msg>, h: f32, look: Look) {
 /// A button of the player that is on or off; on, it stays white with a line in the colour of what plays under it.
 fn switched(mut v: ui.View<Msg>, key: str, sign: Sign, on: bool, w: f32, h: f32, msg: Msg, name: str, look: Look) {
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        if on {
-            let lit = v.style(ui.Style { bg: fill(look.ink.lit) })
-            v.col("on", ui.Box { pad: ui.Insets { left: (w - ICON_ROW) / 2.0, top: h / 2.0 + PLAYER_ICON / 2.0 + 4.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("line", ui.Box { w: .Fixed(ICON_ROW), h: .Fixed(3.0), style: lit }) }
-        }
+        if on { on_line(mut v, h, ICON_ROW, PLAYER_ICON / 2.0 + ON_GAP, look) }
         sign_button(mut v, "button", sign, w, h, PLAYER_ICON, WHITE, msg, name, look)
         if on { v.describe(ui.SELECTABLE | ui.SELECTED, "") }
     }

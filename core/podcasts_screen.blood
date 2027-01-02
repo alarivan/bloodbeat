@@ -10,9 +10,10 @@ fn episode_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look)
     let .Some(n) = a.episode_at(t.id) else { return }
     let e = a.casts.episodes.view_of()[n]
     let lit = a.playing is .Some(x) && x == song
+    let says = e.status()
     card_row(a, mut v, r, Card {
-        cover: "", sort: .List, name: t.title.clone(), under: e.status(), lit, kind: false, inset: left - SIDES, mark: .Some(.Podcast)
+        art: art_of("", .Podcast), name: t.title.clone(), sign: .Podcast, kind: "Episode", under: if says.is_empty() { "Episode" } else { says }, lit, inset: left - SIDES
         rail: if e.at > 0 && e.ms > 0 { std.num.min<f32>(e.at.to_f32() / e.ms.to_f32(), 1.0) } else { -1.0 }
-        tap: .Song(i), end: .Bin(i)
+        tap: .Some(.Song(i)), end: .Bin(i)
     }, look)
 }

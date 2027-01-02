@@ -1,108 +1,216 @@
-/// The one row of everything that is listed: Search, Recent, Library, the podcasts' episodes.
+/// The one row of everything that is listed: songs on every page, what Search found, Recent, Library, episodes, downloads.
 namespace bloodbeat.core
 
-/// One row: what it shows, and what its parts do.
+/// One row: what it shows, and what its parts do. 48 high, with a cover of 36.
 struct Card {
-    cover: str
-    sort: Sort
+    art: Art
+    /// Of an album's song: its number stands in the cover's place, in a column this wide, close to the edge.
+    number: str = ""
+    column: f32 = 0.0
     name: str
-    /// Whose it is, or the kind where that is not known; `who` where that is an artist to go to.
+    /// The sign of its kind and what that says to a screen reader.
+    sign: Sign
+    kind: str
+    /// Whose it is, or whatever else is to be said; the kind's word only where there is nothing else.
     under: str
+    /// Where `under` is an artist to go to.
     who: Option<Msg> = .None
-    phone: bool = false
-    download: Option<Sign> = .None
+    /// The phone for what is on it; of a download, how it stands.
+    mark: Option<Sign> = .None
     lit: bool = false
-    tap: Msg
+    /// It is gone, and can only be taken out.
+    faint: bool = false
+    carried: bool = false
+    /// A song's length, where its page tells it.
+    length: str = ""
+    tap: Option<Msg>
     end: End = .None
-    /// What it is known by while what was held of it is fetched.
+    /// What it is known by while what was asked of it is fetched.
     held: str = ""
-    /// Its cover's side; the row stands `side` over the common row's height.
-    side: f32 = COVER
-    /// Its name's face; Library's names are the heavier one.
-    face: u8 = ui.FACE_REGULAR
-    /// Whether the kind's sign stands before the under line, as in Search; Library says the kind in the line itself.
-    kind: bool = true
     /// How much deeper in its directories it stands, at the left in either hand.
     inset: f32 = 0.0
-    /// How far it has played, -1 where it has not; a rail under the words then.
+    /// How far it has played or come, -1 where that is not to be said; a line at the row's foot then.
     rail: f32 = -1.0
-    /// Its own tile, drawn as Library draws one, where the common cover cannot draw it.
-    tile: Option<(Page, Tile)> = .None
-    /// The sign that stands where there is no picture, where the kind does not say it, as an episode's podcast sign.
-    mark: Option<Sign> = .None
 }
 
+/// What stands at the thumb's end of a row.
 @derive(Copy, Eq)
-enum End { None, Dots(u64), Cross(u64), Bin(u64) }
+enum End {
+    None
+    /// A song's dots, and its handle where songs are carried by it. What plays has neither on top of Up next.
+    Song { at: u64, dots: bool, room: bool, handle: bool }
+    Cross(u64), Bin(u64)
+    /// A download's buttons, by its place among them.
+    Download(u64)
+}
 
 fn said_sort(s: Sort) -> (str, Sign) {
     match s { .Artist => ("Artist", .Person), .Album => ("Album", .Disc), .Song => ("Song", .Song), .List => ("Playlist", .Lists) }
 }
 
-/// The same small square cover for every kind, the name, and under it a sign for the kind, the phone for what is on it,
-/// and whose it is; at the thumb's end its dots, its cross or its bin, or nothing.
+/// The room what stands at the end takes, with the edge.
+fn end_width(a: App, mut v: ui.View<Msg>, end: End) -> f32 {
+    match end {
+        .None => SIDES
+        .Song { room, .. } => END_KEY + if room { GRIP } else { 0.0 }
+        .Cross(_) | .Bin(_) => END_KEY
+        .Download(k) => {
+            let all = THUMB_INSET - GAP
+            for x in a.download_keys(k, "") { all += x.wide(mut v) + GAP }
+            all
+        }
+    }
+}
+
+/// A row's cover or number, its name, under it the sign of its kind and whose it is, and what stands at its end.
 fn card_row(a: App, mut v: ui.View<Msg>, r: u64, c: Card, look: Look) {
-    let (kind, drawn) = said_sort(c.sort)
-    let sign = if c.mark is .Some(m) { m } else { drawn }
-    let ends: f32 = if c.end == .None { SIDES } else { END_KEY }
-    let row = c.side + ROW - COVER
-    // What stands between the parts: one gap to the words, and another only where something ends the row.
-    let gaps: f32 = if c.end == .None { GAP } else { 2.0 * GAP }
-    let wide = std.num.max<f32>(a.width - SIDES - c.inset - c.side - gaps - ends, 0.0)
-    let above = (row - L_NAME - L_SUB) / 2.0
-    let below = row - above - L_NAME
-    let signs: f32 = if c.kind { if c.phone || c.download.is_some() { 2.0 * (T_SUB + 4.0) } else { T_SUB + 4.0 } } else if c.phone || c.download.is_some() { T_SUB + 4.0 } else { 0.0 }
-    let edges = if c.end == .None { ui.Insets.xy(SIDES, 0.0) } else { a.sided(SIDES, 0.0, 0.0, 0.0) }
+    let numbered = c.column > 0.0
+    // An album's numbers stand close to the edge and to the names.
+    let edge = if numbered { DENSE } else { SIDES }
+    let lead = if numbered { c.column + DENSE } else { COVER }
+    let gap: f32 = if numbered { PAD } else { GAP }
+    let end = end_width(a, mut v, c.end)
+    let length = if c.length.is_empty() { 0.0 } else { v.measure_text(c.length, ui.Font.sized(T_SMALL, ui.FACE_REGULAR)) + 1.0 }
+    let wide = std.num.max<f32>(a.width - edge - c.inset - lead - gap - end - if c.end == .None { 0.0 } else { gap } - if length > 0.0 { length + gap } else { 0.0 }, 0.0)
+    let edges = if c.end == .None { ui.Insets.xy(edge, 0.0) } else { a.sided(edge, 0.0, 0.0, 0.0) }
     // Ordinary edges mirror; the directory's depth is always measured from the left.
     let pad = ui.Insets { left: edges.left + c.inset, ..edges }
-    let place = ui.Box { h: .Fixed(row), gap: GAP, align: .Center, justify: a.near(), pad, style: look.row }
-    v.row_ix(r, place) { mut v =>
-        v.on_click(c.tap)
-        for k in 0..3 {
-            match a.nth(k, 3) {
-                0 => v.stack("art", ui.Box { w: .Fixed(c.side), h: .Fixed(c.side) }) { mut v =>
-                    if c.tile is .Some((p, t)) { thing_art(a, mut v, p, t, .Row, c.side, look) } else { row_cover(a, mut v, c.cover, c.lit, sign, c.side, look) }
-                    if !c.held.is_empty() && a.holds == c.held && a.fetching() {
-                        v.col("comes", ui.Box { h: .Fill, justify: .End }) { mut v => lit_line(mut v, c.side, 2.0, !a.reduced, look.ink.lit) }
-                        v.decorative()
+    let name_rgb = if c.faint { look.ink.faint } else if c.lit { look.ink.lit } else { WHITE }
+    let under_rgb = if c.faint { look.ink.faint } else { look.ink.soft }
+    let above = (ROW - L_NAME - L_SUB) / 2.0
+    v.row_ix(r, ui.Box { h: .Fixed(ROW), gap, align: .Center, justify: a.near(), pad, style: if c.carried { look.held } else { look.row } }) { mut v =>
+        if c.tap is .Some(msg) { v.on_click(msg) }
+        for k in 0..4 {
+            match a.nth(k, 4) {
+                0 => if numbered {
+                    v.col("no", ui.Box { w: .Fixed(lead), h: .Fixed(ROW), align: .Center, justify: .Center, pad: a.sided(0.0, 0.0, lead - c.column, 0.0) }) { mut v =>
+                        if c.lit { sound_bars(a, mut v, look.ink.lit) } else {
+                            let style = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_REGULAR, .Center)
+                            v.text_box("number", c.number, .Fixed(c.column), .Fixed(L_SUB), style)
+                        }
+                    }
+                } else {
+                    v.stack("picture", ui.Box { w: .Fixed(COVER), h: .Fixed(COVER) }) { mut v =>
+                        art(a, mut v, c.art, .Row, COVER, c.lit, look)
+                        if !c.held.is_empty() && a.holds == c.held && a.fetching() {
+                            v.col("comes", ui.Box { h: .Fill, justify: .End }) { mut v => lit_line(mut v, COVER, 2.0, !a.reduced, look.ink.lit) }
+                            v.decorative()
+                        }
                     }
                 }
-                1 => v.col("words", ui.Box { w: .Fixed(wide), h: .Fixed(row), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
-                    line(mut v, "title", c.name, wide, L_NAME, if c.lit { look.ink.lit } else { WHITE }, T_NAME, c.face)
-                    v.stack("under", ui.Box { w: .Fixed(wide), h: .Fixed(below) }) { mut v =>
-                        // The kind, said since a sign says nothing to a screen reader; outside what the artist's name silences.
-                        if c.kind {
+                1 => v.stack("words", ui.Box { w: .Fixed(wide), h: .Fixed(ROW) }) { mut v =>
+                    v.col("lines", ui.Box { h: .Fixed(ROW), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        line(mut v, "title", c.name, wide, L_NAME, name_rgb, T_NAME, ui.FACE_REGULAR)
+                        v.stack("under", ui.Box { h: .Fixed(L_SUB) }) { mut v =>
+                            // The kind, said since a sign says nothing to a screen reader; outside what the artist's name silences.
                             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, ui.FACE_REGULAR), clip_children: true })
-                            v.text_box("said", kind, .Fixed(T_SUB), .Fixed(T_SUB), unseen)
+                            v.text_box("said", c.kind, .Fixed(ICON_INLINE), .Fixed(ICON_INLINE), unseen)
+                            second_line(mut v, c.sign, c.mark, c.under, wide, under_rgb)
+                            if c.who.is_some() { v.decorative() }
                         }
-                        v.row("mark", ui.Box { h: .Fixed(L_SUB), gap: 4.0, align: .Center }) { mut v =>
-                            if c.kind { sign_in(mut v, sign, ICON_INLINE, look.ink.soft) }
-                            if c.download is .Some(mark) { sign_in(mut v, mark, ICON_INLINE, if mark == .Failed { ALARM } else { look.ink.soft }) }
-                            else if c.phone { sign_in(mut v, .Phone, ICON_INLINE, look.ink.soft) }
-                            line(mut v, "text", c.under, std.num.max<f32>(wide - signs, 0.0), L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
-                        }
-                        if c.who is .Some(msg) {
-                            v.decorative()
-                            // Less than the row's height, so that the name above still opens the row.
-                            let most = std.num.max<f32>(wide - signs, 48.0)
-                            let w = who_width(mut v, c.under, T_SUB, most)
-                            v.col("who", ui.Box { pad: ui.Insets { left: signs, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                                v.button_box("press", "Artist, ${c.under}${if c.phone { ", on this phone" } else { "" }}", .Fixed(w), .Fixed(below), look.press, msg)
-                            }
+                    }
+                    if c.who is .Some(msg) {
+                        // A third of it lies over the name, the rest of which still opens the row.
+                        let signs = signs_wide(c.mark)
+                        let w = who_width(mut v, c.under, T_SMALL, std.num.max<f32>(wide - signs, 48.0))
+                        v.col("who", ui.Box { pad: ui.Insets { left: signs, top: ROW - WHO_TALL, right: 0.0, bottom: 0.0 } }) { mut v =>
+                            v.button_box("press", "Artist, ${c.under}${if c.mark == .Some(.Phone) { ", on this phone" } else { "" }}", .Fixed(w), .Fixed(WHO_TALL), look.press, msg)
                         }
                     }
                     if c.rail >= 0.0 {
                         let rail = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, RAIL_SHARE)) })
-                        v.stack("far", ui.Box { h: .Fixed(2.0), style: rail }) { mut v => lit_line(mut v, wide * c.rail, 2.0, false, look.ink.lit) }
+                        v.col("far", ui.Box { h: .Fixed(ROW), justify: .End }) { mut v =>
+                            v.stack("rail", ui.Box { h: .Fixed(2.0), style: rail }) { mut v => lit_line(mut v, wide * std.num.min<f32>(c.rail, 1.0), 2.0, false, look.ink.lit) }
+                        }
                     }
                 }
-                _ => match c.end {
-                    .None => {}
-                    .Dots(i) => dots(a, mut v, i, c.name, true, look)
-                    .Cross(at) => nudged(mut v, "cross", .Wipe, END_KEY, row, ICON_ROW, WHITE, edge_nudge(.Wipe, ICON_ROW, END_KEY, !a.kept.left), .Unrecent(at), "Remove ${c.name} from Recent", look)
-                    .Bin(i) => nudged(mut v, "bin", .Bin, END_KEY, row, ICON_ROW, WHITE, edge_nudge(.Bin, ICON_ROW, END_KEY, !a.kept.left), .Erase(i), "Delete ${c.name}", look)
+                2 => if length > 0.0 { line(mut v, "length", c.length, length, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR) }
+                _ => ending(a, mut v, c.end, c.name, end, look)
+            }
+        }
+    }
+}
+
+/// What stands at a row's end, `wide` with the edge.
+fn ending(a: App, mut v: ui.View<Msg>, end: End, name: str, wide: f32, look: Look) {
+    let right = !a.kept.left
+    match end {
+        .None => {}
+        .Cross(at) => nudged(mut v, "cross", .Wipe, END_KEY, ROW, ICON_ROW, WHITE, edge_nudge(.Wipe, ICON_ROW, END_KEY, right), .Unrecent(at), "Remove $name from Recent", look)
+        .Bin(i) => nudged(mut v, "bin", .Bin, END_KEY, ROW, ICON_ROW, WHITE, edge_nudge(.Bin, ICON_ROW, END_KEY, right), .Erase(i), "Delete $name", look)
+        .Song { at, dots, room, handle } => v.row("ending", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), align: .Center }) { mut v =>
+            for k in 0..2 {
+                if a.nth(k, 2) == 0 {
+                    // The dots are the last thing of the row where no handle stands beside them.
+                    let nudge = if room { 0.0 } else { edge_nudge(.Dots, ICON_ROW, END_KEY, right) }
+                    if dots { nudged(mut v, "more", .Dots, END_KEY, ROW, ICON_ROW, WHITE, nudge, .More(at), "Options for $name", look) }
+                    else { v.spacer("more", .Fixed(END_KEY), .Fixed(1.0)) }
+                } else if room {
+                    let nudge = edge_nudge(.Grip, ICON_ROW, GRIP, right)
+                    let side = (GRIP - ICON_ROW) / 2.0
+                    v.col("grip", ui.Box { w: .Fixed(GRIP), h: .Fixed(ROW), justify: .Center, pad: ui.Insets { left: side + nudge, top: 0.0, right: side - nudge, bottom: 0.0 } }) { mut v => if handle { sign_in(mut v, .Grip, ICON_ROW, WHITE) } }
+                    v.decorative()
+                }
+            }
+        }
+        .Download(k) => {
+            let keys = a.download_keys(k, name)
+            v.row("keys", ui.Box { w: .Fixed(wide), h: .Fixed(ROW), gap: GAP, align: .Center, justify: a.far(), pad: a.sided(0.0, 0.0, THUMB_INSET, 0.0) }) { mut v =>
+                for i in 0..keys.len() {
+                    let x = keys.view_of()[a.nth(i, keys.len())]
+                    // Each under its own words: two of one name would be one button.
+                    button(mut v, x.says, x, look)
                 }
             }
         }
     }
+}
+
+/// The song at `i` of the page, as a row of it.
+fn song_row(a: App, mut v: ui.View<Msg>, p: Page, r: u64, i: u64, look: Look) {
+    let song = p.songs[i]
+    let end = a.song_end(p, i)
+    let carried = a.held == .Some(i) && (a.finger is .Holds { .. })
+    if song == GONE {
+        // Only a playlist keeps a song that is gone.
+        let .List(id) = p.place else { return }
+        let .Some(at) = a.list_at(id) else { return }
+        let e = a.kept.lists[at].songs.view_of()[i]
+        return card_row(a, mut v, r, Card { art: art_of("", .Song), name: e.title.clone(), sign: .Song, kind: "Song", under: e.missing_note(), faint: true, carried, tap: .None, end }, look)
+    }
+    let t = a.tracks.view_of()[song]
+    let cast = is_cast(t.id)
+    let c = Card {
+        art: art_of(if cast { "" } else { t.cover }, if cast { .Podcast } else { .Song }), name: t.title.clone()
+        sign: if cast { .Podcast } else { .Song }, kind: if cast { "Episode" } else { "Song" }, under: if t.artist.is_empty() { "Song" } else { t.artist.clone() }
+        who: if t.artist.is_empty() { .None } else { .Some(.Who(.Song(i))) }, mark: a.phone_mark(t.id)
+        lit: a.playing is .Some(x) && x == song, carried, tap: .Some(.Song(i)), end
+    }
+    if a.album_page(p.place) {
+        let whole = a.wholes.get_view(a.whole_key(p.place)) is .Some(w) && !w.songs.is_empty()
+        // One column down the page, so the names stay in line: as wide as three figures where a song has them.
+        c.column = if a.three_figures(p, whole) { v.measure_text("000", ui.Font.sized(T_SMALL, ui.FACE_REGULAR)) + 1.0 } else { BARS_WIDE }
+        c.number = "${album_no(t.number, i, whole)}"
+        if t.ms > 0 { c.length = clock(t.ms) }
+    }
+    card_row(a, mut v, r, c, look)
+}
+
+/// The phone for a song that is on it, or how its download stands; an episode is always on it.
+fn App.phone_mark(a: App, id: str) -> Option<Sign> { if phone_id(id) { .Some(.Phone) } else { a.download_mark(id) } }
+
+/// What plays stays on top of Up next: it has no handle, and no dots where it leads nowhere.
+fn App.song_end(a: App, p: Page, i: u64) -> End {
+    let top = p.place is .Queue && i == 0
+    let dots = p.songs[i] == GONE || !top || !a.leads(p.songs[i]).is_empty()
+    .Song { at: i, dots, room: a.grippy(p), handle: a.grippy(p) && !top }
+}
+
+/// The number before a song of an album: its place, where the file does not say its number, or where the catalogue's
+/// whole album is shown: a file's own number there may be another song's.
+fn album_no(number: u64, i: u64, whole: bool) -> u64 { if number > 0 && !whole { number } else { i + 1 } }
+
+fn App.three_figures(a: App, p: Page, whole: bool) -> bool {
+    for k in 0..p.songs.len() { if album_no(a.tracks[p.songs[k]].number, k, whole) >= 100 { return true } }
+    false
 }

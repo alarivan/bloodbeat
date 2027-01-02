@@ -1171,8 +1171,8 @@ fn App.remedy(a: App, p: Page) -> (str, Sign) {
         if a.reading != .Done || a.phone_count > 0 { return ("", .Folder) }
         return (if a.folder.is_empty() { "Choose your music folder" } else { "Choose another folder" }, .Folder)
     }
-    if p.place is .Artist(_) || (p.place is .Search && a.missed()) { return ("Try again", .Repeat) }
-    if p.place is .Far(_) | .Search { return match a.trouble_on(p) { "off" | "nothing" | "" => ("", .Repeat), _ => ("Try again", .Repeat) } }
+    if p.place is .Artist(_) || (p.place is .Search && a.missed()) { return ("Try again", .Again) }
+    if p.place is .Far(_) | .Search { return match a.trouble_on(p) { "off" | "nothing" | "" => ("", .Repeat), _ => ("Try again", .Again) } }
     ("", .Repeat)
 }
 
@@ -1262,6 +1262,8 @@ fn App.save_target(a: App) -> Option<ToSave> {
 fn App.page_target(a: App) -> Option<ToSave> { a.target_at(a.pages[a.pages.len() - 1].place) }
 
 fn App.target_at(a: App, place: Place) -> Option<ToSave> {
+    // A record opened from Library, where it stands for a saved song of it.
+    if place is .Album(id) && online_id(id) { return .Some(ToSave.Album(id.clone())) }
     let .Far(id) = place else { return .None }
     let .Some(s) = a.shelves.get_view(id) else { return .None }
     if s.kind == "album" { return .Some(ToSave.Album(id.clone())) }
@@ -1316,6 +1318,13 @@ fn App.save_page(a: App, place: Place) -> Option<Act> {
 }
 
 fn App.save(mut a: App, item: ToSave) {
+    if item is .Album(id) && !a.shelves.contains(id) {
+        for x in a.albums.view_of() {
+            if x.id != id { continue }
+            a.shelves.insert(id.clone(), Shelf { id: id.clone(), kind: "album", name: x.title.clone(), by: x.artist.clone(), cover: x.cover.clone(), year: x.year })
+            break
+        }
+    }
     let saved = a.is_saved(item)
     let before = SavedMusic { songs: a.kept.songs.clone(), albums: a.kept.albums.clone(), artists: a.kept.artists.clone(), far_lists: a.kept.far_lists.clone() }
     let what = match item {

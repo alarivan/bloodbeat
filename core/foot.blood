@@ -34,14 +34,14 @@ fn foot(a: App, mut v: ui.View<Msg>, p: Page, look: Look, lit: u32) {
 }
 
 /// The foot's ground: solid down to the places, under which the page that runs on is seen. While More's menu is out they
-/// are solid too, one piece with it.
+/// have its ground, one piece with it.
 fn grounds(a: App, mut v: ui.View<Msg>, place: Place, out: f32, tall: f32, look: Look) {
     // With the keyboard up there are no places: what stands under the field is behind it.
     let places = if a.aside(place) { a.bottom } else { NAV * a.nav.at + std.num.max<f32>(KEEP - a.bottom, 0.0) * (1.0 - a.nav.at) + a.bottom }
     v.col("grounds", ui.Box { h: .Fixed(tall) }) { mut v =>
         let solid = v.style(ui.Style { bg: fill(look.ink.ground) })
         v.rect("over", ui.Box { h: .Fixed(std.num.max<f32>(tall - places, 0.0)), style: solid })
-        let under: Option<ui.Color> = if out > 0.0 || a.aside(place) { fill(look.ink.ground) } else { .Some(ui.Color.from_rgb(look.ink.deep, veil(MENU_HIDES))) }
+        let under: Option<ui.Color> = if out > 0.0 { fill(look.ink.menu) } else if a.aside(place) { fill(look.ink.ground) } else { .Some(ui.Color.from_rgb(look.ink.deep, veil(MENU_HIDES))) }
         let style = v.style(ui.Style { bg: under })
         v.rect("places", ui.Box { h: .Fixed(places), style })
     }
@@ -126,44 +126,41 @@ fn card(a: App, mut v: ui.View<Msg>, look: Look) {
     let .Some(i) = a.playing else { return }
     let t = a.tracks.view_of()[i]
     let cast = is_cast(t.id)
-    // With the cover at the right the names need a little room before them, clear of pause.
-    let lead: f32 = if a.kept.left { 6.0 } else { 0.0 }
-    let names = std.num.max<f32>(a.width - CARD_SIDE - CARD_COVER - PAD - 3.0 * END_KEY - lead, 0.0)
-    let wide = CARD_SIDE + CARD_COVER + PAD + names + lead
+    let names = std.num.max<f32>(a.width - CARD_SIDE - CARD_COVER - GAP - 3.0 * END_KEY - if a.kept.left { GAP } else { 0.0 }, 0.0)
+    let wide = std.num.max<f32>(a.width - 3.0 * END_KEY, 0.0)
     let away = a.nav.to < 0.5
     let fold: Sign = if away { .Up } else { .Down }
     let ground = v.style(ui.Style { bg: fill(look.ink.card) })
+    // Its kind and the phone, as in every row; then whose it is, and where a song's sound is from.
+    let kind: Sign = if cast { .Podcast } else { .Song }
+    let mark = a.phone_mark(t.id)
+    let signs = signs_wide(mark)
+    let from = if cast { "" } else { a.from() }
+    let font = ui.Font.sized(T_SMALL, ui.FACE_REGULAR)
+    let room = std.num.max<f32>(names - signs, 0.0)
+    let source: f32 = if from.is_empty() { 0.0 } else { std.num.min<f32>(v.measure_text(from, font) + 1.0, std.num.min<f32>(SOURCE, room / 2.0)) }
+    let between: f32 = if source == 0.0 || t.artist.is_empty() { 0.0 } else { 10.0 }
+    let artist = std.num.min<f32>(v.measure_text(t.artist, font) + 1.0, std.num.max<f32>(room - source - between, 0.0))
     v.stack("card", ui.Box { h: .Fixed(CARD), style: ground }) { mut v =>
         v.row("all", ui.Box { h: .Fixed(CARD_BODY), justify: a.near() }) { mut v =>
             for part in 0..4 {
                 match a.nth(part, 4) {
                     0 => v.stack("now", ui.Box { w: .Fixed(wide), h: .Fixed(CARD_BODY) }) { mut v =>
-                        // An episode has a microphone there, since the player behaves otherwise with it; a song says where it is from.
-                        let from = if cast { "" } else { a.from() }
-                        let font = ui.Font.sized(T_SUB, ui.FACE_REGULAR)
-                        let source: f32 = if cast { T_SUB + 1.0 } else if from.is_empty() { 0.0 } else {
-                            std.num.min<f32>(v.measure_text(from, font) + 1.0, std.num.min<f32>(SOURCE, names / 2.0))
-                        }
-                        let between: f32 = if source == 0.0 || t.artist.is_empty() { 0.0 } else { 10.0 }
-                        let artist = std.num.min<f32>(v.measure_text(t.artist, font) + 1.0, std.num.max<f32>(names - source - between, 0.0))
-                        let pad = ui.Insets { left: if a.kept.left { lead } else { CARD_SIDE }, top: 0.0, right: if a.kept.left { CARD_SIDE } else { 0.0 }, bottom: 0.0 }
-                        v.row("mark", ui.Box { h: .Fixed(CARD_BODY), gap: PAD, align: .Center, pad }) { mut v =>
+                        v.row("mark", ui.Box { h: .Fixed(CARD_BODY), gap: GAP, align: .Center, pad: ui.Insets { left: if a.kept.left { GAP } else { CARD_SIDE }, top: 0.0, right: if a.kept.left { CARD_SIDE } else { 0.0 }, bottom: 0.0 } }) { mut v =>
                             for side in 0..2 {
                                 if a.nth(side, 2) == 0 {
-                                    v.stack("cover", ui.Box { w: .Fixed(CARD_COVER), h: .Fixed(CARD_COVER), style: look.square }) { mut v =>
-                                        if cast { blank(mut v, .Podcast, CARD_COVER, look) } else { shot(a, mut v, .Row, t.cover, CARD_COVER, look) }
-                                    }
+                                    art(a, mut v, art_of(if cast { "" } else { t.cover }, kind), .Row, CARD_COVER, false, look)
                                 } else {
                                     v.col("words", ui.Box { w: .Fixed(names) }) { mut v =>
-                                        line(mut v, "title", t.title, names, L_NAME, WHITE, T_NAME, ui.FACE_SEMIBOLD)
+                                        line(mut v, "title", t.title, names, L_NAME, WHITE, T_NAME, ui.FACE_REGULAR)
                                         v.row("under", ui.Box { h: .Fixed(L_SUB), align: .Center }) { mut v =>
-                                            if !t.artist.is_empty() { line(mut v, "artist", t.artist, artist, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR) }
-                                            if between > 0.0 {
-                                                let dot = ink(mut v, look.ink.soft, T_SUB, ui.FACE_REGULAR, .Center)
-                                                v.text_box("dot", "·", .Fixed(between), .Fixed(L_SUB), dot)
-                                            }
-                                            if cast { sign_in(mut v, .Podcast, T_SUB, look.ink.soft) } else if source > 0.0 {
-                                                line(mut v, "from", from, source, L_SUB, look.ink.soft, T_SUB, ui.FACE_REGULAR)
+                                            if t.artist.is_empty() { second_line(mut v, kind, mark, from, names, look.ink.soft) } else {
+                                                v.row("who", ui.Box { w: .Fixed(signs + artist), h: .Fixed(L_SUB) }) { mut v => second_line(mut v, kind, mark, t.artist, signs + artist, look.ink.soft) }
+                                                if between > 0.0 {
+                                                    let dot = ink(mut v, look.ink.soft, T_SMALL, ui.FACE_REGULAR, .Center)
+                                                    v.text_box("dot", "·", .Fixed(between), .Fixed(L_SUB), dot)
+                                                    line(mut v, "from", from, source, L_SUB, look.ink.soft, T_SMALL, ui.FACE_REGULAR)
+                                                }
                                             }
                                         }
                                     }
@@ -171,13 +168,13 @@ fn card(a: App, mut v: ui.View<Msg>, look: Look) {
                             }
                         }
                         v.decorative()
-                        let kind = if cast { ", podcast" } else { "" }
-                        let spoken = if t.artist.is_empty() { "Player, ${t.title}$kind" } else { "Player, ${t.title}, ${t.artist}$kind" }
+                        let what = if cast { ", podcast" } else { "" }
+                        let spoken = if t.artist.is_empty() { "Player, ${t.title}$what" } else { "Player, ${t.title}, ${t.artist}$what" }
                         v.button_box("press", spoken, .Fixed(wide), .Fixed(CARD_BODY), look.press, .Open)
                         if !t.artist.is_empty() {
-                            let target = std.num.max<f32>(artist, 48.0)
-                            v.col("who", ui.Box { pad: ui.Insets { left: if a.kept.left { lead } else { CARD_SIDE + PAD + CARD_COVER }, top: CARD_BODY / 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                                v.button_box("press", "${if cast { "Folder" } else { "Artist" }}, ${t.artist}", .Fixed(target), .Fixed(26.0), look.press, .Who(.Playing))
+                            // As high as an artist's name is pressed in every row, and no wider than it: the rest opens the player.
+                            v.col("who", ui.Box { pad: ui.Insets { left: (if a.kept.left { GAP } else { CARD_SIDE + CARD_COVER + GAP }) + signs, top: CARD_BODY - WHO_TALL, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                v.button_box("press", "${if cast { "Folder" } else { "Artist" }}, ${t.artist}", .Fixed(std.num.max<f32>(artist, 48.0)), .Fixed(WHO_TALL), look.press, .Who(.Playing))
                             }
                         }
                     }
@@ -192,7 +189,7 @@ fn card(a: App, mut v: ui.View<Msg>, look: Look) {
         }
         let rail = v.style(ui.Style { bg: fill(mixed(look.ink.card, WHITE, RAIL_SHARE)) })
         v.col("line", ui.Box { h: .Fixed(CARD), justify: .End }) { mut v =>
-            v.stack("rail", ui.Box { h: .Fixed(3.0), style: rail }) { mut v => reached(a, mut v, a.width, 3.0, look) }
+            v.stack("rail", ui.Box { h: .Fixed(CARD - CARD_BODY), style: rail }) { mut v => reached(a, mut v, a.width, CARD - CARD_BODY, look) }
         }
         v.decorative()
     }
@@ -204,19 +201,18 @@ fn reached(a: App, mut v: ui.View<Msg>, whole: f32, h: f32, look: Look) {
     lit_line(mut v, if a.waits && at == 0.0 { std.num.min<f32>(48.0, whole) } else { at }, h, false, look.ink.lit)
 }
 
-/// The menu behind More holds only what this page can do that is not already above.
+/// The menu behind More holds only what this page can do that is not already above, each over one of the five places.
 fn menu(a: App, mut v: ui.View<Msg>, out: f32, look: Look) {
     let here = a.here()
     let rows = menu_rows(here.len())
     let ground = v.style(ui.Style { bg: fill(look.ink.menu), clip_children: true })
     v.stack("menu", ui.Box { h: .Fixed(out), style: ground }) { mut v =>
-        v.col("all", ui.Box { h: .Fixed(MENU_WORD + rows.to_f32() * MENU) }) { mut v =>
-            menu_word(mut v, "Actions", look)
-            let w = (a.width - 8.0) / MENU_COLUMNS.to_f32()
+        v.col("all", ui.Box { h: .Fixed(rows.to_f32() * MENU) }) { mut v =>
+            let w = a.width / MENU_COLUMNS.to_f32()
             for row in 0..rows {
                 let first = row * MENU_COLUMNS
                 let count = std.num.min<u64>(here.len() - first, MENU_COLUMNS)
-                v.row_ix(row, ui.Box { h: .Fixed(MENU), justify: a.far(), pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+                v.row_ix(row, ui.Box { h: .Fixed(MENU), justify: a.far() }) { mut v =>
                     for k in 0..count {
                         let act = here[first + a.nth(k, count)]
                         let (name, sign) = said(act)
@@ -231,15 +227,10 @@ fn menu(a: App, mut v: ui.View<Msg>, out: f32, look: Look) {
     }
 }
 
-fn menu_word(mut v: ui.View<Msg>, word: str, look: Look) {
-    let style = ink(mut v, look.ink.soft, T_SUB, ui.FACE_MEDIUM, .Left)
-    v.col(word, ui.Box { h: .Fixed(MENU_WORD), pad: ui.Insets { left: SIDES, top: 4.0, right: SIDES, bottom: 0.0 } }) { mut v => v.text_box("word", word, .Fill, .Fixed(L_SUB), style) }
-}
-
 fn under_sign(mut v: ui.View<Msg>, name: str, sign: Sign, size: f32, h: f32, rgb: u32, solid: bool) {
     v.col("mark", ui.Box { gap: 1.0, align: .Center, pad: ui.Insets { left: 0.0, top: (h - size - 1.0 - L_SUB) / 2.0, right: 0.0, bottom: 0.0 }, style: press_mark(mut v) }) { mut v =>
         sign_as(mut v, sign, size, rgb, solid)
-        let word = ink(mut v, rgb, T_WORD, ui.FACE_MEDIUM, .Center)
+        let word = ink(mut v, rgb, T_SMALL, ui.FACE_MEDIUM, .Center)
         v.text_box("word", name, .Fill, .Fixed(L_SUB), word)
     }
     v.decorative()
@@ -259,21 +250,23 @@ fn App.spot(a: App) -> Option<Spot> {
     .None
 }
 
-/// The places. They go down into the edge as far as they are slid.
+/// The places, and More at the thumb's end, faint where the page has nothing more: each stands where it always stands. They
+/// go down into the edge as far as they are slid.
 fn nav(a: App, mut v: ui.View<Msg>, look: Look) {
     let at = a.spot()
     let shown = v.style(ui.Style { opacity: a.nav.at, clip_children: true })
     v.row("places", ui.Box { h: .Fixed(NAV * a.nav.at), style: shown }) { mut v =>
         let spots = [Spot.Home, .Search, .Library, .Settings]
-        let count = spots.len() + if a.has_more() { 1 } else { 0 }
+        let count = spots.len() + 1
+        let more = a.has_more()
         for k in 0..count {
             let n = a.nth(k, count)
             if n == spots.len() {
                 let open = a.open() && !a.sheeted()
                 let (name, sign): (str, Sign) = if open { ("Close", .Wipe) } else { ("More", .Menu) }
                 v.stack("more", ui.Box { h: .Fixed(NAV) }) { mut v =>
-                    under_sign(mut v, name, sign, NAV_ICON, NAV, WHITE, false)
-                    v.button_box("press", name, .Fill, .Fixed(NAV), look.press, .Fold)
+                    under_sign(mut v, name, sign, NAV_ICON, NAV, if more { WHITE } else { look.ink.faint }, false)
+                    if more { v.button_box("press", name, .Fill, .Fixed(NAV), look.press, .Fold) }
                 }
                 continue
             }
@@ -294,17 +287,21 @@ fn nav(a: App, mut v: ui.View<Msg>, look: Look) {
     }
 }
 
-/// The search's field without its text, which is drawn over the page by `query_field`: Android looks for it there.
+/// The search's field without its text, which is drawn over the page by `query_field`: Android looks for it there. In the
+/// left hand the cross takes the sign's place, so that the words never move.
 fn field_ground(a: App, mut v: ui.View<Msg>, look: Look) {
-    let bed = v.style(ui.Style { bg: fill(mixed(look.ink.ground, WHITE, 0.1)), radius: CORNER, clip_children: true })
+    let bed = v.style(ui.Style { bg: fill(look.ink.raised), radius: CORNER, clip_children: true })
+    let typed = !a.query.value.is_empty()
     v.col("field", ui.Box { h: .Fixed(FIELD), pad: ui.Insets.xy(CARD_SIDE, GAP) }) { mut v =>
         v.stack("bed", ui.Box { h: .Fixed(FIELD_BOX), style: bed }) { mut v =>
-            v.col("sign", ui.Box { align: if a.kept.left { .End } else { .Start }, pad: ui.Insets.xy(10.0, (FIELD_BOX - ICON_FIELD) / 2.0) }) { mut v => sign_in(mut v, .Search, ICON_FIELD, look.ink.soft) }
+            if !(typed && a.kept.left) { v.col("sign", ui.Box { pad: ui.Insets.xy(THUMB_INSET - CARD_SIDE, (FIELD_BOX - ICON_FIELD) / 2.0) }) { mut v => sign_in(mut v, .Search, ICON_FIELD, look.ink.soft) } }
             if a.seeks {
                 v.col("fetches", ui.Box { h: .Fill, justify: .End }) { mut v => lit_line(mut v, std.num.max<f32>(a.width - 2.0 * CARD_SIDE, 0.0), 2.0, !a.reduced, look.ink.lit) }
             }
-            if !a.query.value.is_empty() {
-                v.col("wipe", ui.Box { h: .Fill, align: if a.kept.left { .Start } else { .End } }) { mut v => sign_button(mut v, "button", .Wipe, FIELD_BOX, FIELD_BOX, ICON_FIELD, WHITE, .Wipe, "Clear", look) }
+            if typed {
+                // In the field its own edge is `CARD_SIDE` from the screen's.
+                let out = edge_nudge(.Wipe, ICON_FIELD, FIELD_BOX + 2.0 * CARD_SIDE, !a.kept.left)
+                v.col("wipe", ui.Box { h: .Fill, align: if a.kept.left { .Start } else { .End } }) { mut v => nudged(mut v, "button", .Wipe, FIELD_BOX, FIELD_BOX, ICON_FIELD, WHITE, out, .Wipe, "Clear", look) }
             }
         }
     }
@@ -313,7 +310,8 @@ fn field_ground(a: App, mut v: ui.View<Msg>, look: Look) {
 /// The text of the search, over the foot. Its id is `query_id()`.
 fn query_field(a: App, mut v: ui.View<Msg>, look: Look) {
     let bottom = a.bottom + a.foot_height(.Search) - FOOT_TOP - FIELD + GAP + (if a.sheeted() { 0.0 } else { a.out() })
-    let pad = a.sided(CARD_SIDE + 36.0, 0.0, CARD_SIDE + (FIELD_BOX - ICON_FIELD) / 2.0 + ICON_FIELD + GAP, bottom)
+    let clear = THUMB_INSET + ICON_FIELD + GAP
+    let pad = ui.Insets { left: clear, top: 0.0, right: if a.kept.left { THUMB_INSET } else { clear }, bottom }
     v.col("search", ui.Box { h: .Fill, justify: .End, pad }) { mut v => editor(mut v, a.query, "query", "Search") }
     if a.query.value.is_empty() { field_hint(mut v, a.query, pad, "Songs, albums, artists", look) }
 }
@@ -389,9 +387,9 @@ fn said(act: Act) -> (str, Sign) {
         .Album => ("Album", .Disc)
         .Remove => ("Remove", .Minus)
         .Rename => ("Rename", .Rename)
-        .ExportM3u => ("Export M3U", .Up)
+        .ExportM3u => ("Export M3U", .Export)
         .Delete => ("Delete", .Bin)
-        .New => ("New list", .Plus)
+        .New => ("New playlist", .Plus)
         .Search => ("Search", .Search)
         .Settings => ("Settings", .Settings)
         .Save => ("Save", .Plus)
@@ -411,8 +409,8 @@ fn said(act: Act) -> (str, Sign) {
         .From(_) => ("Play from", .Play)
         .Download => ("Download", .Download)
         .CancelDownload => ("Cancel download", .Wipe)
-        .DeleteDownload => ("Delete download", .Bin)
-        .RetryDownload => ("Try again", .Repeat)
+        .DeleteDownload => ("Remove download", .Bin)
+        .RetryDownload => ("Try again", .Again)
         .DownloadGroup => ("View download", .Phone)
         .TakeOut => ("Take out", .Bin)
     }

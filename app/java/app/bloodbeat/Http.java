@@ -2,9 +2,6 @@ package app.bloodbeat;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Handler;
-import android.os.Looper;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -163,8 +160,7 @@ final class Http {
     private static void hint(String host) {
         Context on = app;
         if (on == null || !hinted.add(host)) return;
-        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(on,
-                host + " now leads into your home network. If it is yours, add the addon again at home.", Toast.LENGTH_LONG).show());
+        Phone.say(on, host + " leads home now\nYours? Add the addon again at home");
     }
 
     /** An addon's host and port, the host as {@link Reach#spelled}. */

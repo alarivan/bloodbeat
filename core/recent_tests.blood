@@ -117,7 +117,7 @@ test "a song that nothing on can play, or whose file is gone, is not shown but k
 }
 
 test "eight are kept, and as many as stand over the keyboard without scrolling where that is more, twelve at the most" {
-    for (height, keys, most) in [(900.0f32, 320.0f32, 8u64), (1000.0, 300.0, 10), (1400.0, 300.0, 12)] {
+    for (height, keys, most) in [(900.0f32, 320.0f32, 8u64), (1000.0, 300.0, 11), (1400.0, 300.0, 12)] {
         let a = holding([])?
         a.fit(412.0, height, 40.0, keys)
         for i in 0..13 { a.to_recent(Late { kind: "album", id: "youtube:$i", name: "A$i" }) }

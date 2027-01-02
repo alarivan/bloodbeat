@@ -13,6 +13,9 @@ fn App.card_words(a: App) -> (str, str) {
     if !u.short.is_empty() { return (u.short.clone(), "") }
     let not = "Could not play "
     if u.says.starts_with(not) { return ("Could not play", u.says[not.len()..u.says.len()].clone()) }
+    // What the phone has to say comes in two lines.
+    let cut = std.bytes.find(u.says, 0, u.says.len(), "\n")
+    if cut < u.says.len() { return (u.says[0..cut].clone(), u.says[cut + 1..u.says.len()].clone()) }
     (u.says.clone(), "")
 }
 
@@ -63,7 +66,7 @@ fn App.card_rise(a: App) -> f32 {
 
 /// Under a video it stands in the row of "Audio only", which makes room for it where the two would not pass each other.
 fn App.card_room(a: App) -> f32 {
-    if a.undo is .None || !a.watches() || a.kept.sound_only || a.card_width() <= a.width - SIDES - SOUND_KEY { return 0.0 }
+    if a.undo is .None || !a.watches() || a.kept.sound_only || a.card_width() <= a.width - SIDES - (letters("Audio only") + ICON_BTN + PAD + 2.0 * GAP) { return 0.0 }
     (CARD_SAYS + 6.0) * a.card.at
 }
 
@@ -88,7 +91,7 @@ fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
     let hand = a.kept.left
     // Flush with its edge: the corners there are square.
     let radii = if hand { ui.CornerRadii { tr: CORNER, br: CORNER } } else { ui.CornerRadii { tl: CORNER, bl: CORNER } }
-    let ground = v.style(ui.Style { bg: fill(mixed(look.ink.card, WHITE, 0.09)), radii: .Some(radii), clip_children: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.6 })
+    let ground = v.style(ui.Style { bg: fill(mixed(look.ink.card, WHITE, LIGHT)), radii: .Some(radii), clip_children: true, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.6 })
     // In its place, or `away` further toward its edge.
     let beside = a.width - w + away
     v.row("said", ui.Box { h: .Fill, align: .End, justify: a.near(), pad: ui.Insets { left: if hand { 0.0 } else { beside }, top: 0.0, right: if hand { beside } else { 0.0 }, bottom: a.card_rise() } }) { mut v =>
@@ -101,14 +104,14 @@ fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
                             let red = v.style(ui.Style { bg: fill(ALARM), radius: 4.0 })
                             v.row("failed", ui.Box { w: .Fixed(mark), h: .Fixed(MARK), justify: a.near() }) { mut v =>
                                 v.col("bed", ui.Box { w: .Fixed(MARK), h: .Fixed(MARK), justify: .Center, style: red }) { mut v =>
-                                    let bang = ink(mut v, WHITE, T_SUB, ui.FACE_BOLD, .Center)
+                                    let bang = ink(mut v, WHITE, T_SMALL, ui.FACE_BOLD, .Center)
                                     v.text_box("bang", "!", .Fill, .Fixed(L_SUB), bang)
                                 }
                             }
                         }
                         1 => v.col("words", ui.Box { w: .Fixed(words), h: .Fixed(CARD_SAYS), justify: .Center }) { mut v =>
                             line(mut v, "says", says, words, L_NAME, WHITE, T_NAME, ui.FACE_SEMIBOLD)
-                            if !under.is_empty() { line(mut v, "under", under, words, L_SUB, mixed(look.ink.card, WHITE, 0.85), T_SUB, ui.FACE_REGULAR) }
+                            if !under.is_empty() { line(mut v, "under", under, words, L_SUB, mixed(look.ink.card, WHITE, 0.85), T_SMALL, ui.FACE_REGULAR) }
                         }
                         2 => if back {
                             v.stack("take", ui.Box { w: .Fixed(UNDO_KEY), h: .Fixed(CARD_SAYS) }) { mut v =>
@@ -119,7 +122,7 @@ fn undo_card(a: App, mut v: ui.View<Msg>, look: Look) {
                             }
                         } else if u.other is .Some(o) {
                             v.stack("offer", ui.Box { w: .Fixed(offer), h: .Fixed(CARD_SAYS) }) { mut v =>
-                                let lead = ink(mut v, WHITE, T_SUB, ui.FACE_REGULAR, .Center)
+                                let lead = ink(mut v, WHITE, T_SMALL, ui.FACE_REGULAR, .Center)
                                 let word = ink(mut v, WHITE, T_NAME, ui.FACE_BOLD, .Center)
                                 v.col("mark", ui.Box { h: .Fixed(CARD_SAYS), justify: .Center }) { mut v =>
                                     v.text_box("lead", "Play from", .Fill, .Fixed(L_SUB), lead)

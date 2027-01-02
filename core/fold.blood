@@ -94,7 +94,7 @@ fn App.here(a: App) -> Vec<Act> {
             if p.songs.len() > 1 { row.push(.Order) }
             if some { row.push(.After) }
         }
-        .Album(_) | .Artist(_) | .Far(_) => {
+        .Album(_) | .Artist(_) | .Far(_) | .Saved | .OfflineGroup(_) => {
             if some { row.push(.AddTo); row.push(.After) }
         }
         _ => {}
@@ -128,7 +128,7 @@ fn menu_rows(actions: u64) -> u64 { (actions + MENU_COLUMNS - 1) / MENU_COLUMNS 
 fn App.full(a: App) -> f32 {
     if a.sheeted() { return a.sheet_height() }
     let rows = menu_rows(a.here().len())
-    if rows == 0 { 0.0 } else { MENU_WORD + rows.to_f32() * MENU }
+    rows.to_f32() * MENU
 }
 
 /// How much of it is out now.
@@ -173,6 +173,7 @@ fn App.let_go(mut a: App) {
     a.chosen = .None
     a.held = .None
     a.picking = .None
+    if a.asking is .Some(Asking.Restore(_)) { a.wishes.push(.Restore(false)) }
     a.asking = .None
     a.warned = .None
     // The pages were not laid anew while a name was typed.
