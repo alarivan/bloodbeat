@@ -1324,10 +1324,8 @@ fn App.start(mut a: App, songs: Vec<u64>, from: u64) {
 }
 
 fn App.act(mut a: App, act: Act) {
-    if a.chosen.is_some() {
-        let .Some(x) = std.mem.replace<Option<Chosen>>(mut a.chosen, .None) else { return }
-        return a.chosen_act(x.of, std.mem.replace<Option<Shelf>>(mut x.shelf, .None), act)
-    }
+    // What was held stays up while its sheet slides away.
+    if a.open() && a.chosen is .Some(x) { return a.chosen_act(x.of.clone(), x.shelf.clone(), act) }
     match act {
         .Back => if a.open() { a.shut() } else { a.leave() }
         .Play => {
@@ -1486,6 +1484,8 @@ fn App.take_out(mut a: App) {
 
 /// A backup was read: what is in it is shown, and whether it is to take the place of the library.
 pub fn App.ask_restore(mut a: App, summary: str) {
+    // A second backup takes the place of the first: that one is not refused, or the file held for it would go with it.
+    if a.asking is .Some(Asking.Restore(_)) { a.asking = .None }
     a.shut_now()
     a.rise()
     a.asking = .Some(Asking.Restore(summary.clone()))

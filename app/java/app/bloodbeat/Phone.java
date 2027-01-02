@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.graphics.drawable.Drawable;
 import android.view.HapticFeedbackConstants;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.Toast;
 
@@ -105,7 +106,8 @@ final class Phone {
     static void say(Context context, String message) {
         main.post(() -> {
             BloodView to = view;
-            if (to == null || !to.postEvent(SAY, message.getBytes(StandardCharsets.UTF_8)))
+            // A screen that is not looked at would let the card run out unseen.
+            if (to == null || to.getWindowVisibility() != View.VISIBLE || !to.postEvent(SAY, message.getBytes(StandardCharsets.UTF_8)))
                 Toast.makeText(context, message.startsWith("!") ? message.substring(1) : message, Toast.LENGTH_LONG).show();
         });
     }

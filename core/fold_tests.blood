@@ -464,3 +464,21 @@ test "a backup is taken only when that is answered: closing the question lets it
         assert a.wishes == [Wish.Restore(takes)]
     }
 }
+
+test "a second backup asked about does not refuse the first" {
+    let a = sounding()?
+    a.ask_restore("2 playlists")
+    a.ask_restore("3 playlists")
+    assert !a.wishes.contains(Wish.Restore(false))
+}
+
+test "a held thing's sheet stays while it slides away" {
+    let a = sounding()?
+    does(mut a, .Part(.Albums))
+    a.choose(a.tile_chosen(tile_of(a, .Album(0))))
+    later(mut a, 400)
+    does(mut a, .Do(.After))
+    assert a.sheeted()
+    later(mut a, 400)
+    assert !a.sheeted()
+}
