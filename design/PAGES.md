@@ -1,5 +1,7 @@
 # Bloodbeat, page by page
 
+What each page is drawn from, and every feature: [SYSTEM.md](SYSTEM.md). What does not fit yet: [INCONSISTENCIES.md](INCONSISTENCIES.md).
+
 Decided with the owner. `prototype.html` is every page to try in a browser, in the look of 0.6; it needs the covers in
 `build/design/covers/` (so it is served from `build/design/fold/`), which are real ones and not kept here.
 
