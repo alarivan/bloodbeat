@@ -55,8 +55,12 @@ All in dp, in `core/measures.blood` unless another file is named. "=" means it f
 ### Room
 | Value | Is | Changes |
 |---|---|---|
-| `GAP` | 12 | The one padding: `SIDES`, `SECT`, `RAIL`, `FIELD`, `CARD_BODY`, `CARD_SIDE`, `ACTS`, `PIECES`, `PIECES_TOP`, `SHEET_END`, `TYPED`; between covers; cover to words in the row, the song row, the sheets, Downloads, Home's cards; over a page's end |
-| `SIDES`, `CARD_SIDE` | = `GAP` | Every page's and the foot's side edge, also of switches, Retry, Remove, Done and the order button |
+| `GAP` | 12 | The one padding: `SIDES`, `SECT`, `RAIL`, `FIELD`, `CARD_SIDE`, `ACTS`, `PIECES`, `SHEET_END`, `TYPED`, `FIELD_IN`; between covers; cover to words |
+| `SIDES`, `CARD_SIDE` | = `GAP` | Every page's and the foot's side edge |
+| `SIGN_GAP` | 4 | A small sign to the small words after it |
+| `ON_LINE`, `ON_GAP` | 3, 4 | The line under what is on: its height, and how far under |
+| `LIGHT` | 0.08 | The white in a ground that is a little lighter (`raised`); half of it is `dim` |
+| `FIELD_IN` | = `GAP` | Where typing begins in its field |
 | `THUMB_INSET` | 20 | Edge to the ink of dots, crosses, bins, handles, Back, Play, the sheets' close, the arrow of what plays; `PLAYER_EDGE` |
 | `PAD` | 6 | Half a gap: cover to words in what plays, sign to word in buttons, in an album's song rows |
 | `DENSE` | 4 | Between the page's actions |
@@ -69,25 +73,23 @@ All in dp, in `core/measures.blood` unless another file is named. "=" means it f
 ### Heights and widths
 | Value | Is | Changes |
 |---|---|---|
-| `ROW` | 48 | Songs, Search, Recent, episodes, the texts and buttons of an empty page; = `LROW` |
-| `LROW` | = 60 | Library as a list |
-| `DOWNLOAD_ROW` (`downloads.blood`) | 72 | A row of Downloads |
+| `ROW` | 48 | Every row of a list, Downloads included; the texts and buttons of an empty page |
 | `ITEM` | 44 | Rows of every sheet and of Settings |
-| `SECT`, `SECT_IN`, `WORD` | = 24, 44, 28 | A part's heading right under a name, and Albums of yours; of a directory in another; the word Recent. A heading further down is `KEY` high |
+| `SECT` | = 24 | A heading's line; `GAP` is seen over and under it |
 | `KEY` | 44 | The height pressed of buttons, links, part headings, fields; = `TYPED`, `FILTER_ROW` |
 | `BOX` | 28 | The height seen of buttons with a ground; = `FILTER_CHIP`, `PIECES` |
 | `FILTER_CHIP`, `FILTER_ROW`, `CHIP_WORDS` | = 32, = 44, six widths | Library's chips, and on which line each lands |
 | `END_KEY`, `CROSS_REACH`, `GRIP` | 48, = 48, 48 | What is pressed at a row's end |
 | `CARD_H`, `CARD_REACH` | 44, 2 | Home's cards, and how far what is pressed reaches over them |
 | `FIELD_BOX`, `FIELD`, `DONE` | 44, = 68, 72 | The search's field; the button beside a typed name |
-| `CARD_BODY`, `CARD` | = 64, = 67 | What plays |
+| `CARD_BODY`, `CARD` | | What plays |
 | `NAV`, `ACTS`, `PIECES`, `PIECES_UP`, `PIECES_TOP`, `FOOT_TOP` | 60, = 63, = 40, 12, = 12, 0 | The places; the page's actions; an artist's parts and how far they are pressed upward |
 | `MENU`, `MENU_WORD`, `MENU_COLUMNS` (`fold.blood`) | 48, 20, 5 | The menu behind More |
 | `SHEET_HEAD`, `SHEET_TOP`, `SHEET_END`, `TYPED` | 60, = 64, = 12, = 68 | Every sheet; the part a name is typed in |
 | `CARD_SAYS`, `UNDO_KEY`, `CROSS`, `MARK` | 48, 60, 44, 18 | The card of Undo |
 | `SW_W`, `SW_H` | 40, 22 | Switches in Settings and of Lyrics |
 | `NAMES`, `FOLD_ROW`, `LYRICS_ROW`, `TOOLS`, `SEEK` | 62, 44, 48, 44, 44 | The player: names, Up next, Lyrics, the tools of both, the song's line |
-| `KEYS`, `LOW_KEYS`, `LAST_ROW`, `PLAYER_BTN`, `PLAY_W`, `PLAY_H`, `SOUND_KEY`, `PLAYER_EDGE` | 58, 48, 48, 48, 64, 48, 140, = 8 | The player's buttons; Audio only |
+| `KEYS`, `LOW_KEYS`, `LAST_ROW`, `PLAYER_BTN`, `PLAY_W`, `PLAY_H`, `SLEEP_KEY`, `SPEAKERS_KEY`, `PLAYER_EDGE` | 58, 48, 48, 48, 64, 48, = 8 | The player's buttons; Audio only |
 | `LOW`, `ONE_ROW` (`app.blood`) | 512, 488 | From which screen height the player is low, and from which width its buttons stand in one row |
 | `SOURCE` (`foot.blood`) | 110 | The most the source's name takes in what plays |
 | `BARS_WIDE`, `BARS_HIGH` (`sound_bars.blood`) | 16, 14 | The three bars; the width also an album's number column |
@@ -98,15 +100,14 @@ one's own songs on an artist's page · `RECENT` 8, at most `RECENT_MOST` 12.
 ### Pictures
 | Value | Is | Changes |
 |---|---|---|
-| `COVER` | 36 | Covers of songs, Search, Recent, episodes, Downloads, playlists and artists in sheets |
-| `LCOVER` | 48 | Covers in Library's list |
-| `CARD_COVER` | 40 | Cover of what plays and in a sheet's head |
+| `COVER` | 36 | Covers of every row and sheet; what plays (`CARD_COVER`) |
 | `SMALL_ART` | 44 | The folded picture of a page, the player's small cover |
-| `WIDE`, `NAME`, `WHOSE`, `WHOSE_UP`, `RAIL` | 96, 21, 16, 8, = 51 | A sideways row: its covers, the lines under them, how far an artist's name there is pressed upward |
-| `ACROSS_LIBRARY` | 4 | Covers across in Library; 2 and 3 on an artist's page are in `App.artist_rows` |
+| `COVERS_ACROSS`, `NAME`, `WHOSE`, `WHOSE_UP`, `OVER_ART`, `RAIL` | 3, 21, 16, 8, = 6, | Covers across on every page; the lines under them |
+| `WHO_TALL` | 32 | An artist's name in a row, as pressed |
+| `HEAD_LOW` | 2 | Under a head's last line |
 | `HEAD_ART`, `ARTIST_PHOTO` | 160, 190 | The picture of an album or a playlist; an artist's photo |
 | `COVER_MOST`, `COVER_MIN` | 300, 48 | The player's cover |
-| `PEEK` | 16 | The small covers at a folded part's end |
+| `PEEK`, `PEEK_GAP` | 16, 3 | The small covers at a folded part's end |
 | `PLACE_SHARE` | 0.44 | How much of an empty picture its sign takes |
 
 ### Signs' sizes
@@ -157,9 +158,8 @@ for the foot, the player, the sheets and the card (what plays). `Look.of` hands 
 | `ALARM` | The one red: the bang |
 | `RAIL_SHARE` 0.15 | The empty part of a progress line |
 
-"A little lighter than the ground" has no name. It is written out with seven strengths of white: 4.5% Earlier's cards · 8% backup
-rows · 9% Home's cards, download status, card of Undo · 10% chips, order button, fields · 12% light buttons, Done, Audio only ·
-14% an artist's part · 17% a switch that is off.
+"A little lighter than the ground" is `raised` (`LIGHT`); what is fainter, as the cards under Earlier, is `dim`. With a grey cover
+`key` and `lit` are lifted (`Hue.glow`), so that what is on is never darker or fainter than what is off.
 
 ### Time
 | Value | Is | Changes |
@@ -186,20 +186,21 @@ and signs of actions are paired in `said` (`foot.blood`), kinds in `said_sort` (
 | `Phone` | On this phone, and downloaded | Before second lines; the player's "From"; View download |
 | `Download`, `Wifi`, `Failed` | Downloading or to download, waiting, did not come | Songs, Downloads, the status; `Wifi` also in Settings. The card of Undo draws its own "!" |
 | `Play`, `Pause`, `Next`, `Previous` | Playing | What plays, the player, sheets; `Play` also for YouTube Music in Settings. The page's Play is drawn apart (`play_key`) |
-| `Shuffle`, `Repeat`, `RepeatOne`, `Eight` | Shuffle, repeat, repeat one, similar songs go on | Player, actions, sheets, Settings; `Repeat` also on Try again. The page's Shuffle is drawn apart (`shuffle_sign`) |
+| `Shuffle`, `Repeat`, `RepeatOne`, `Eight` | Shuffle, repeat, repeat one, similar songs go on | Player, actions, sheets, Settings. The page's Shuffle is drawn apart (`shuffle_sign`) |
+| `Film` | YouTube Music | Settings |
+| `Again`, `Export`, `Import`, `Info` | Try again; export; import; track details | Buttons and sheets; Settings |
 | `After`, `AddTo`, `Clear` | Play next, add to list, clear the queue | Menu, sheets, player |
 | `Plus`, `Saved` | Save, saved | Player, sheets; `Plus` also New playlist and Add an addon; `Saved` also Keep. The page's Save is drawn apart (`save_sign`) |
 | `Tick` | Chosen, done | Sheets, Done, Saved songs' picture |
 | `Minus`, `Bin`, `Wipe` | Take out of a list; delete; close, clear, dismiss | Sheets; episodes and Delete; sheets, field, card, Recent, chip, Cancel |
 | `Rename`, `Key`, `Plug` | Type a name; a key; an addon | Sheets, Settings |
 | `Dots`, `Grip`, `Menu` | Options; carry; More | Rows, player; rows; places |
-| `Back`, `Up`, `Down` | Back; up; down | Actions; what plays, Export; what plays, the player's way out, Restore, Import. Folding arrows are `arrow_in` |
+| `Back`, `Up`, `Down` | Back; up; down | Actions; what plays; what plays, the player's way out. Folding arrows are `arrow_in` |
 | `FoldUp`, `OpenUp`, `Order` | Fold all, open all; order | Menu; also Library's order button |
-| `Home`, `Search`, `Library`, `Settings` | The places | Places; `Search` also in the field and on buttons. `Home` and `Search` have a filled form, `Library` and `Settings` have none |
+| `Home`, `Search`, `Library`, `Settings` | The places, each with a filled form | Places; `Search` also in the field and on buttons |
 | `Queue`, `Words`, `Earlier`, `Later` | Up next, lyrics, words sooner or later | Player; `Words` also in Settings |
-| `Speaker`, `Clock`, `Headphones` | Speakers, sleep timer, sound only | Player; `Headphones` also for Show track details |
+| `Speaker`, `Clock`, `Headphones` | Speakers, sleep timer, sound only | Player |
 | `Folder`, `Hand` | Folder, left hand | Podcasts, Settings, buttons; Settings |
-| `Film` | Nothing: it is not used | |
 
 Where a sign stands at the edge, `ink_in`, `edge_nudge` and `end_mark_nudge` move it so its ink and not its box keeps the distance:
 a sign drawn anew needs its number in `ink_in`.
@@ -214,147 +215,85 @@ Android has its own: the app's icon (`icon_mark.xml`) and the mark of the downlo
 ### Rows
 | Piece | Code | Changes | Not reached |
 |---|---|---|---|
-| **The row**: cover, name, second line, something at the end | `card_row` (`row.blood`), filled through `Card` | Search (`found_song`, `found_thing`), Recent (`recent_row`), Library's list (`item_row`), episodes (`episode_row`) | Songs everywhere but Search and Recent; Downloads; what plays; sheets |
-| **The song row**: cover or number, name, artist, length, dots, handle | `song_row`, with `who_line`, `dots`, `ending` (`screen.blood`) | Home's catalogs, Tracks, Saved songs, album, artist, playlist, a download's page, Up next; also a song that is gone | Songs in Search and Recent |
-| **The download row**: cover, name, up to three lines, one or two buttons, progress | `download_item` (`downloads.blood`) | Library's Downloads | The status on an album's or a playlist's page |
-| **The settings row**: sign, name, second line, switch | `setting_row`, `setting_switch` (`screen.blood`) | Settings. The switch also in the player's Lyrics | The note under the backup rows (`.BackupNote` in `row_of`) |
-| **The sheet row**: sign or cover, one or two lines | `sheet_row` (`sheet.blood`) | Every sheet: `sheet_act`, `card_sheet`, `ask_sheet`, `picking`, `sort_row`, `speaker_sheet`, `sleep_sheet` | |
-| **A line of text**, cut with dots and read whole | `line`, `fitted` (`screen.blood`), `ink` | Nearly every name | `text_box` with `ink` alone: numbers, buttons, messages. Two-line names use `broken` (`words_screen.blood`) |
-| **A small line** after a phone | `artist_line` | Under covers, song rows | `card_row`, `cards_row`, `card` lay the same line by hand |
+| **The row**: cover or number, name, second line, something at the end | `card_row` (`row.blood`), filled through `Card`; its end through `End`, `end_width`, `ending` | Every list: `song_row`, `thing_row` (Library, Search, Recent, a held thing), `episode_row`, `download_row` | Settings; sheets; what plays; Home's grid |
+| **The second line**: sign of the kind, phone or download sign, words | `second_line`, `signs_wide` (`pieces.blood`) | Rows, covers, Home's cards, what plays | Settings and sheets, which have words only |
+| **The settings row** | `setting_row`, `setting_switch`, with `signed_words` | Settings. The switch also in the player's Lyrics | The note under the backup rows |
+| **The sheet row** | `sheet_row`, in `sheet_cells` | Every sheet | |
+| **A line of text**, cut with dots and read whole | `line`, `fitted`, `ink` | Nearly every name | Numbers, buttons, messages. Two-line names use `broken` |
 
 ### Covers and cards
 | Piece | Code | Changes | Not reached |
 |---|---|---|---|
-| **The cover with its words** | `tile`, `tile_words`, `album_words` (`screen.blood`); laid by `tile_row` and `rail_row` | Library as covers, an artist's Albums, Singles, Similar and albums of yours, Home's catalogs, More by | Home's grid |
-| **Home's card** | `cards_row` (`library_screen.blood`) | Home's eight and Earlier | |
-| **What plays** | `card`, `reached` (`foot.blood`) | The foot of every page | The player |
-| **A picture**, or a sign where there is none | `shot`, `blank`; cut by `framed`; four in one `covers` | All of them | |
-| **A round picture** | `round_cover` | Covers, sheets | `thing_art` cuts its own circle, a heading's faces a third |
-| **A row's picture with bars** | `row_cover`; `thing_art` with `bars` | `row_cover`: songs, Search, Recent, episodes. `thing_art`: Library, Home's cards, a card's sheet | They are two drawings of one thing |
-| **The bars** of what plays | `sound_bars` (`sound_bars.blood`) | Everywhere | |
+| **A picture**: one cover or four, a circle for an artist, the kind's sign where there is none, bars while it plays | `Art`, `art`, `shot` | Every picture on every page and sheet | |
+| **The cover with its words** | `tile`; laid by `tile_row` and `rail_row`, `COVERS_ACROSS` | Every grid and sideways row | Home's grid |
+| **Home's card** | `cards_row` | Home's eight and Earlier | |
+| **What plays** | `card`, `reached` | The foot of every page | The player |
+| **The bars** of what plays | `sound_bars` | Everywhere | |
 
 ### Buttons and choices
 | Piece | Code | Changes | Not reached |
 |---|---|---|---|
-| **A sign to press** | `sign_button`, `nudged` (`foot.blood`) | Row ends, field, sheets' close, card, what plays, player, video | Places, menu, tools |
-| **A button with a ground** | `button_row` (`screen.blood`): filled or light | Empty and failed pages: folder, Search, New playlist, Try again | Four more by hand: Done (`order_row`), Audio only (`audio_only`), Retry, Cancel, Remove and Try again (`download_button`), Make, Save and Add (`naming`) |
-| **A word to press** with a line | `linked`, `more_row` (`sections.blood`) | Show more, All | |
-| **The page's actions** | `acts_row` draws, `foot_keys` is pressed; `plain_key`, `save_key`, `shuffle_key`, `play_key`, `word_in` (`press.blood`) | Every page gone into | |
-| **A player's button that can be on** | `switched` (`player.blood`) | Shuffle and Repeat in the player | The line of "on" is drawn by hand in `shuffle_key`, `shuffled_mark`, `tools_row`, `sleep_button` too |
-| **Library's chips** | `filter_rows`, `filter_keys`, `order_key` (`library_screen.blood`) | Library and Downloads | |
-| **An artist's parts** | `pieces_row` (`sections.blood`), pressed by `foot_keys` | Artist | Chips do the same job and look otherwise |
-| **The places** | `nav`, `under_sign` (`foot.blood`) | All pages | |
-| **The menu behind More** | `menu`, `menu_word`, `under_sign` | All pages that have more | |
-| **Speakers, Sleep timer** | In `player_foot`; `sleep_button`, `more_button` | Player | `tools_row` draws the same sign and word for Lyrics and Up next |
-| **A dim while pressed** | `press_mark` (`screen.blood`) | Places, menu, sheets, player, Home's cards, download buttons | Rows of a list: the toolkit gives the press to the list. The page's actions move instead (`App.posed`). Backup rows have a copy of it |
+| **A sign to press** | `sign_button`, `nudged` | Row ends, field, sheets' close, card, what plays, player, video | Places, menu, tools |
+| **The button**: words on a ground | `Key`, `button` (`pieces.blood`), in a list `button_row` | All, Show more, Try again, folder, Search, New playlist, Done, Make, Save, Add, Retry, Cancel, Remove, Audio only | |
+| **The chip** | `chip` | Library's filters, an artist's parts | |
+| **The line under what is on** | `on_line` | Buttons, chips, Shuffle, Repeat, Shuffled, Speakers, Sleep timer, Lyrics, Up next | |
+| **A sign with its word under or beside it** | `signed_key`, `signed_words` | The player's last row, settings and sheet rows | Places and menu (`under_sign`) |
+| **The page's actions** | `acts_row` draws, `foot_keys` is pressed (`press.blood`) | Every page gone into | |
+| **A player's button that can be on** | `switched` | Shuffle and Repeat | |
+| **The places and the menu** | `nav`, `menu`, `menu_word`, `under_sign` | All pages | |
+| **A dim while pressed** | `press_mark` | Places, menu, sheets, player, cards, buttons | Rows of a list get the toolkit's |
 
 ### Headings and heads
 | Piece | Code | Changes | Not reached |
 |---|---|---|---|
-| **The page's name** | `title_row` (`screen.blood`) | Home, Search, Settings, Saved songs, a folder, a download, Library's Podcasts, Tracks and Downloads | Library's other lists have none |
-| **The page's head**: picture, name, artist, facts, arrow | `page_head` | Album, artist, playlist, also folded | Saved songs and a download's page have only a name |
-| **A part that folds** | `sect_row` (`sections.blood`), `arrow_in` | Home, Settings, Tracks, album, playlist, podcast directories | Lyrics and Up next (`fold_row`) |
-| **A word over rows that do not fold** | `word_row` (`search.blood`); `.DownloadSection` in `row_of`; `menu_word` | Recent and Albums of yours; Downloads' three; Actions | Three drawings, two sizes |
+| **The heading** | `heading`; one that folds is `sect_row` with `arrow_in` | Every part of every page, Recent, Downloads' groups | |
+| **The page's name** | `title_row` | Home, Search, Settings, a folder | Library's lists have none |
+| **The page's head**: picture, name, artist, facts | `page_head` | Album, artist, playlist, Saved songs, a download | |
 | **About** | `about_row` | Album | |
 
 ### Sheets, fields and messages
 | Piece | Code | Changes | Not reached |
 |---|---|---|---|
-| **The sheet** | `sheet`, `sheet_head` (`sheet.blood`) | All sheets in 7 | Android's own question before a restore |
-| **The field** | `editor`, `field_hint` (`foot.blood`) hold the text; grounds are `field_ground` with `query_field`, and `naming` with `name_field` | Search; names, key, address | The two grounds are two drawings with the same values |
-| **The card of Undo** | `undo_card` (`card.blood`) | Everything done, said or failed | Android's toasts: backup, restore, M3U, a folder that cannot be used, settings that could not be kept |
-| **Why there is nothing** | `says_row`, words in `App.says`, the button in `App.remedy` (`online.blood`) | All empty and failed pages, a catalog, a directory | Lyrics' "No lyrics" (`words_page`) |
-| **What is still coming** | `wait_row`, `squares_row`; `lit_line` breathing | Songs, covers; Search's field, a held cover | |
+| **The sheet** | `sheet`, `sheet_head` | All sheets, also a held thing's (`thing_sheet`) and the question before a restore | |
+| **The field** | `editor`, `field_hint`; grounds `field_ground` with `query_field`, and `naming` with `name_field` | Search; names, key, address | The two grounds are two drawings with the same values |
+| **The card** | `undo_card` | Everything done, said or failed, also what Android's side has to say | Android's bubble when no screen of the app is there |
+| **Why there is nothing** | `says_row`, `App.says`, `App.remedy` | All empty and failed pages | Lyrics' "No lyrics" (`words_page`) |
+| **What is still coming** | `wait_row`, `squares_row`; `lit_line` | Songs, covers; Search's field, a held cover | |
 | **The download's status** | `download_status` | Album, playlist, a download's page | |
-| **A progress line** | `lit_line`, `reached`, `download_progress_line` | What plays 3 high, the player 6, an episode 2, a download 2, Undo 2, Search 2 | The rail under it is drawn by each |
+| **A progress line** | `lit_line`, `reached` | What plays, the player, an episode, a download, the card, Search | The rail under it is drawn by each |
 | **The order hint** | `order_row` | A playlist while Order is on | |
 
 ### The player
 | Piece | Code |
 |---|---|
-| The whole, and how its heights are shared | `player_page`, `App.shares` (`player.blood`) |
+| The whole, and how its heights are shared | `player_page`, `App.shares` |
 | Cover, names, sound details | `cover_of`, `names_row`, `audio_details` |
 | Lyrics and Up next, opening in place | `fold_row` by `lyrics_row` and `next_row`; `shuffled_mark`; `tools_row` |
-| The words | `words_page` (`words_screen.blood`) |
+| The words | `words_page` |
 | The song's line with times; the buttons | `track`, `player_foot` |
 | A video on its side | `video_player`, `video_text` |
 
 ### What holds it together
-`screen` (a page on its ground, the foot over it, the sheet over all), `foot` and `grounds`, `blocks` (stops a press from going
-through), `rows_of`, `list_rows`, `row_of`, `track_row` (the list and which piece a row is), `shifted` (a row on its way), `who_width`,
-`Look`, `fill`, `mixed`, `veil`. Heights of rows are not in the pieces but in `App.tall` (`pages.blood`).
+`screen`, `foot` and `grounds`, `blocks`, `rows_of`, `list_rows`, `row_of`, `track_row`, `shifted`, `who_width`, `Look`, `fill`,
+`mixed`, `veil`. Heights of rows are not in the pieces but in `App.tall`. Lists and keys of one page: `item_row`, `filter_rows`,
+`filter_keys`, `order_key`, `pieces_row`, `sheet_act`, `word_in`, `plain_key`, `save_key`, `shuffle_key`, `sleep_button`,
+`more_button`, `audio_only`.
 
 ## 5 Each kind of thing, place by place
 
-Cover in dp; "kind" and "phone" are the small signs.
+Every kind has one row (`card_row`, cover 36, 48 high) and one cover with words (`tile`, three across). The second line is the
+sign of the kind, the phone or download sign, then the words; artists are round.
 
-### A song
-| Where | Piece | Cover | Second line | Kind | Phone | End |
-|---|---|---|---|---|---|---|
-| Search | `card_row` | 36 | artist | yes | yes | dots |
-| Recent | `card_row` | 36 | artist | yes | yes | cross |
-| Home, a catalog | `song_row` | 36 | artist | no | only a downloaded one | dots |
-| Tracks, Saved songs, artist's Yours | `song_row` | 36 | artist | no | no, but for a downloaded one; on Yours where others are among them | dots |
-| Artist's Popular, playlist | `song_row` | 36 | artist | no | yes, where others are among them | dots |
-| Playlist while ordering, Up next | `song_row` | 36 | artist | no | yes | dots and handle |
-| Album | `song_row` | number | artist, length | no | yes, where others are among them | dots |
-| A download's page | `song_row` | 36 | artist | no | yes | dots |
-| What plays | `card` | 40 | artist · source | no | no | pause, next, arrow |
-| Player | `names_row` | up to 300, or 44 | artist; From … | no | yes | add, save |
-| A song's sheet | `sheet_head` | 40 | artist; From …, length, download | no | no | close |
-| Downloads | `download_item` | 36 | kind, state, song at fault | yes | no | buttons |
+| Kind | Words under its name | Where it differs |
+|---|---|---|
+| A song | artist; in an album also its length | A number stands for the cover in an album. At the end: dots, a cross in Recent, a handle while ordering and in Up next |
+| An album | artist; year among an artist's own | |
+| A playlist | how many songs, or by whom | Four covers; the saved songs have a tick |
+| An artist | "Artist" | Round; his page has a photo, round once folded |
+| A podcast folder or episode | episodes, or what is left | Thin line of how far; a bin at the end |
+| A download | how it stands, how much | One or two buttons at the end, a line at its foot |
 
-### An album
-| Where | Piece | Cover | Second line | Kind | Phone |
-|---|---|---|---|---|---|
-| Home's cards | `cards_row` | 44 | rest of the name, or "Album" | yes | yes |
-| Home's catalogs, More by | `tile` | 96 | artist; year | no | More by: yes |
-| Library's list | `card_row` | 48 | Album · artist | no | yes |
-| Library's covers | `tile` | 4 across | artist | no | no |
-| Artist: Albums, Singles | `tile` | 2, 3 across | year | no | yes |
-| Search, Recent | `card_row` | 36 | artist | yes | yes |
-| Its page | `page_head` | 160, or 44 | artist; facts | word | no |
-| Downloads | `download_item` | 36 | kind, state | yes | no |
-
-### A playlist
-| Where | Piece | Cover | Second line | Kind | Phone |
-|---|---|---|---|---|---|
-| Home's cards | `cards_row` | 44, four | rest of the name, or "Playlist" | yes | if downloaded |
-| Home's catalogs | `tile` | 96 | by whom | no | no |
-| Library's list | `card_row` | 48, four | Playlist · songs, or by whom | no | if downloaded |
-| Library's covers | `tile` | 4 across | songs, or by whom | no | no |
-| Search, Recent | `card_row` | 36, one | by whom | yes | no |
-| Add to list | `sheet_row` | 36, four | songs | no | no |
-| Its page | `page_head` | 160 or 44, four | facts | word | no |
-| Downloads | `download_item` | 36, its first song's | kind, state | yes | no |
-
-Saved songs stand in Library as one more playlist: a tick on `key`, "Saved songs", the count.
-
-### An artist
-| Where | Piece | Picture | Second line | Kind | Phone |
-|---|---|---|---|---|---|
-| Home's cards | `cards_row` | 44 round | "Artist" | yes | yes |
-| Home's catalogs | `tile` | 96 round | none | no | no |
-| Library's list | `card_row` | 48 round | "Artist" | no | no |
-| Library's covers | `tile` | 4 across, round | "Artist"; none for a source's | no | no |
-| Similar | `tile` | 3 across, round | none | no | no |
-| Search, Recent | `card_row` | 36 square | "Artist" | yes | yes |
-| Several of one song | `sheet_row` | 36 round | none | no | no |
-| His page | `page_head` | photo, folded 44 square | facts | no | no |
-
-### A podcast
-| Where | Piece | Picture | Second line | End |
-|---|---|---|---|---|
-| A top folder in Library | `card_row`, `tile` | 48, 4 across: the sign | Podcast · episodes | |
-| A folder on the Podcasts page | `sect_row` | the folder's sign | count beside the name | arrow |
-| An episode there | `card_row` | 36: the sign | what is left, a thin line | bin |
-| An episode in Library | `card_row`, `tile` | 48, 4 across | Episode · what is left | |
-| What plays | `card` | 40: the sign | folder · sign | pause, bin, arrow |
-| Player | `names_row`, `cover_of` | the sign or the film | folder; From … | bin |
-| Up next | `song_row` | 36: a note | folder | dots, handle |
-
-### A source, an addon, a setting
-`setting_row` in Settings; its name in "From …" in the player, in a song's sheet, beside a catalog's name on Home.
+What plays (`card`) and Home's grid (`cards_row`) have the same picture and second line in their own shape.
 
 ## 6 States
 
@@ -362,12 +301,11 @@ Saved songs stand in Library as one more playlist: a tick on `key`, "Saved songs
 |---|---|---|
 | Plays | Name in `lit`, three bars over the picture or in the number's place | `sound_bars`, `App.tile_plays` |
 | Plays, paused | The bars at rest | `bars_pose` |
-| On, in the player and the page's Shuffle | White, a 3 high line in `lit` under it | `switched`, `shuffle_key`, `tools_row`, `sleep_button`, `shuffled_mark` |
+| On | White, a 3 high line in `lit` under the word or sign | `on_line` |
 | On, a setting | The switch's ground in `switched`, the knob at the right | `setting_switch` |
-| Chosen, a chip | Ground in `key`, a cross | `filter_rows` |
-| Chosen, an artist's part | A light ground | `pieces_row` |
+| Chosen, a chip or an artist's part | The line; Library's chip also has a cross | `chip` |
 | Chosen, in a sheet | A tick | `sort_row`, `sleep_sheet` |
-| Here, a place | The sign filled, where it has such a form | `nav` |
+| Here, a place | The sign filled | `nav` |
 | This page is the queue | Play's border in `lit`, its sign Pause | `play_key` |
 | Cannot be done | `faint`; on an empty page not pressed | `acts_row`, `player_foot` |
 | Gone | `faint`, "No longer to be found" or "Unmatched" | `song_row` |
@@ -391,14 +329,14 @@ places; pages gone into have the row of actions.
 |---|---|---|---|
 | `Home` | `Title`, catalogs as `Sect` with `Rail`, `Song`, `Longer`, `Wait`, `Squares`, `Unreached`, `Again`; Earlier; `Cards`, `Apart`. With nothing yet `Says`, `Press`, `Find` | | Fold all |
 | `Search` | `Title`, `Hit`, `Song`, or `Word` and `Recent`; `Wait`, `Says`, `Press` | the field | |
-| `Library` | `Over`, `Item` or `Tiles`; `Says`, `Press`, `Make`. Podcasts: `Title`, `Sect`, `Song`, `Empty`. Tracks: `Title`, `Sect`, `Song` | chips, order | Tracks: Shuffle. Fold all |
-| `Downloads` | `Title`, `DownloadSection`, `DownloadItem`, `Says` | chips, order | |
+| `Library` | `Over`, `Item` or `Tiles`; `Says`, `Press`, `Make`. Podcasts: `Sect`, `Song`, `Empty`. Tracks: `Sect`, `Song` | chips; order where it orders | Tracks: Shuffle. Fold all |
+| `Downloads` | `DownloadSection`, `DownloadItem`, `Says` | chips, order | |
 | `Album`, `Far` album | `Head`, `DownloadStatus`, `Sect` with `Song` and `Wait`, About (`About`), More by (`Rail`) | Back, Save (only `Far`), Shuffle, Play | Add to list, Play next, the download's, Fold all |
 | `Artist`, `Far` artist | `Head`; one of five parts: `Song`, `More`, `Word`, `Tiles`, `Wait`, `Squares`, `Says`, `Press` | the parts; Back, Save (only `Far`), Shuffle, Play | Add to list, Play next, Fold photo |
 | `List` | `Head`, `DownloadStatus`, `Order`, `Sect`, `Song`, `Says` | Back, Shuffle, Play | Delete, Rename, Export M3U, Order, Play next, the download's, Fold all |
 | `Far` playlist | As an album without its parts | Back, Save, Shuffle, Play | Add to list, Play next, the download's, Fold all |
-| `Saved` | `Title`, `Song` | Back, Shuffle, Play | |
-| `OfflineGroup` | `Title`, `DownloadStatus`, `Over`, `Song` | Back, Shuffle, Play | the download's |
+| `Saved` | `Head`, `Sect`, `Song` | Back, Shuffle, Play | |
+| `OfflineGroup` | `Head`, `DownloadStatus`, `Sect`, `Song` | Back, Shuffle, Play | the download's |
 | `Cast` | `Title`, `Sect`, `Song`, `Empty`, `Says`, `Press` | Back | Fold all |
 | `Settings` | `Title`, `Sect`, `Set`, `Apart`, `BackupNote` | | Fold all |
 | `Player`, `Queue`, `Words` | One page with its rows open or shut, see 4 | | its dots |
@@ -410,44 +348,33 @@ places; pages gone into have the row of actions.
 | Of a song (`song_sheet`, `App.sheet_acts`) | its dots | Go to artist or Artists, Go to album, Play from …, Download or Cancel, Delete, Try again, View download, Remove (playlist, Up next), Save or Saved, Add to list, Play next |
 | Of what plays | the player's dots | Go to artist, Go to album, Play from …, the download's |
 | Of an addon (`song_sheet`) | holding it in Settings | Remove |
-| Of a Home card (`card_sheet`) | holding it | Remove from Home, Shuffle, Play |
+| Of a held thing (`thing_sheet`) | holding an album, artist, playlist, folder or episode on any page | Remove from Home, Delete, Save or Saved, Add to list, Play next, Shuffle, Play, as fits it |
 | Add to list (`picking`) | the menu, a song's sheet, player, Up next | the playlists, New playlist |
 | Artists (`picking`) | a name that stands for several | the artists |
 | Order (`sort_sheet`) | Library's order button | Lately played, Lately added, By name, As a list, As covers, New playlist |
 | Speakers (`speaker_sheet`) | player | Choose audio output |
 | Sleep timer (`sleep_sheet`) | player | 5 to 60 min, End of current item, Off or Cancel timer |
 | A name, key or address (`naming`) | New playlist, Rename, TorBox, Add an addon | the field and Make, Save or Add |
-| The ask (`ask_sheet`) | taking out or deleting what is downloaded; Remove | Take out or Remove download, Keep |
+| The ask (`ask_sheet`) | taking out or deleting what is downloaded; Remove; a backup that was read | Take out or Remove download, Keep; Restore backup |
 
-Android draws: the folder and file pickers, the choice of speakers, the permission for notifications, the question before a restore
-(`BackupFiles.java`), toasts (`BackupFiles`, `Kept`, `Http`, `MainActivity`), the media controls (`Session`), the download
+Android draws: the folder and file pickers, the choice of speakers, the permission for notifications, a bubble for a message only
+when no screen of the app is there (`Phone.say`), the media controls (`Session`), the download
 notification (`DownloadService`), the keyboard, the film's picture (`Video`).
 
 ## 8 What passes the shared pieces by
 
 A change of the piece at the left does not reach what is at the right.
 
-1. **The row** (`card_row`): `song_row`, `download_item`, `card`, `sheet_row`, `setting_row` each lay out cover, name and second
-   line themselves. Make the cover larger: `COVER` reaches rows, songs, Downloads and sheets, not Library (`LCOVER`), what plays
-   (`CARD_COVER`) or Home (`CARD_H`).
-2. **The button with a ground** (`button_row`): `order_row`, `audio_only`, `download_button`, `naming`.
-3. **The line under what is on** (`switched`): `shuffle_key`, `shuffled_mark`, `tools_row`, `sleep_button`.
-4. **Save, Shuffle and Play of a page** (`save_sign`, `shuffle_sign`, `play_key`) are drawn apart from `sign_as`, as they move.
-5. **The round picture**: `round_cover`, `thing_art`, `sect_row`.
-6. **The light ground**: seven strengths written out (2, Colours).
-7. **The sign with its word** has its distance written in place: 3 in chips, 4 before small words and in Sleep timer, 5 in the
-   page's actions, 6 in buttons, 8 in Lyrics and Up next, 12 in sheets and Settings.
-8. **Headings that do not fold**: `word_row`, `.DownloadSection`, `menu_word`.
-9. **Heights**: a piece does not know its own. `App.tall`, `App.head_tall`, `App.foot_height`, `App.shares`, `App.sheet_height` and
+1. **The row** (`card_row`): `setting_row`, `sheet_row`, `card` and `cards_row` lay out picture or sign and words themselves.
+2. **Save, Shuffle and Play of a page** (`save_sign`, `shuffle_sign`, `play_key`) are drawn apart from `sign_as`, as they move.
+3. **The two fields' grounds** are two drawings with the same values.
+4. **The places and the menu** set a sign over its word by `under_sign`, the player's last row by `signed_key`.
+5. **Heights**: a piece does not know its own. `App.tall`, `App.head_tall`, `App.foot_height`, `App.shares`, `App.sheet_height` and
    `DownloadJob.status_height` hold them apart from the drawing.
-10. **What a finger hits without a button** is worked out from the same layout a second time: `App.tile_at`, `App.act_at`,
+6. **What a finger hits without a button** is worked out from the same layout a second time: `App.tile_at`, `App.act_at`,
     `App.zone`, `App.gripped`, `App.held_row`, `App.on_cross`, `App.on_card`, `App.on_field`, `App.lyrics_thumb`.
-11. **Numbers in the drawing** that no value names: the head's 7, 8, 10 and 15 (`page_head`, `App.strip`); `+ 6` of a part's line
-    (`sect_row`); 26 of the artist in what plays (`card`); 14, 6, 18 and 3 of the song's line (`track`); 88 of the sleep timer and
-    120 of Speakers (`player_foot`); 60 and 80 of Downloads' buttons; 80 of Done; the sheet's round 10.
-12. **Android's** surfaces (7) know none of it but the mark's stroke and the colour of the typing mark.
-
-Nothing leads to these any more: the sign `Film`, the hint `Peek.Mic`, the tile `New` in `tile`, the words "New list" in `said`.
+7. **Numbers in the drawing** that no value names: a few distances in `page_head`, `App.strip`, `track` and the player's foot.
+8. **Android's** surfaces (7) know none of it but the mark's stroke and the colour of the typing mark.
 
 ## 9 Every feature, whatever the design
 
